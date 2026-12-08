@@ -1,0 +1,1173 @@
+// index.js
+import { Application } from "@webviewjs/webview";
+import path from "path";
+import { fileURLToPath } from "url";
+import os from "os";
+import {
+  readFile,
+  readdir,
+  stat,
+  mkdir,
+  writeFile,
+  copyFile,
+  access,
+} from "node:fs/promises";
+import { constants as FS_CONST } from "node:fs";
+import { exec } from "node:child_process";
+import { promisify } from "node:util";
+
+const execAsync = promisify(exec);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+
+const userDataPath = path.join(
+  os.homedir(),
+  "AppData",
+  "Local",
+  "AICodeHelper",
+  "WebView2Data",
+);
+process.env["WEBVIEW2_USER_DATA_FOLDER"] = userDataPath;
+
+// ---------- Провайдеры ----------
+const AI_PROVIDERS = [
+  {
+    id: "kilo-auto",
+    name: "Kilo Auto",
+    endpoint: "https://api.kilo.ai/api/gateway/chat/completions",
+    auth: "Bearer anonymous",
+    model: "kilo-auto/free",
+    priority: 1,
+    cooldownMs: 60_000,
+  },
+  {
+    id: "pollinations-openai",
+    name: "Pollinations",
+    endpoint: "https://text.pollinations.ai/openai",
+    auth: null,
+    model: "openai",
+    priority: 2,
+    cooldownMs: 20_000,
+  },
+  {
+    id: "airforce-gpt4o-mini",
+    name: "Airforce GPT-4o-mini",
+    endpoint: "https://api.airforce/v1/chat/completions",
+    auth: null,
+    model: "gpt-4o-mini",
+    priority: 3,
+    cooldownMs: 30_000,
+  },
+  {
+    id: "ovh-gpt-oss",
+    name: "OVHcloud gpt-oss-120b",
+    endpoint:
+      "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
+    auth: null,
+    model: "gpt-oss-120b",
+    priority: 4,
+    cooldownMs: 30_000,
+  },
+  {
+    id: "llm7-default",
+    name: "LLM7 default",
+    endpoint: "https://api.llm7.io/v1/chat/completions",
+    auth: "Bearer unused",
+    model: "default",
+    priority: 5,
+    cooldownMs: 30_000,
+  },
+];
+
+const providerCooldowns = new Map();
+function isProviderAvailable(id) {
+  const u = providerCooldowns.get(id);
+  return !u || Date.now() > u;
+}
+function setCooldown(id, ms) {
+  providerCooldowns.set(id, Date.now() + ms);
+}
+
+// ---------- Лимиты ----------
+const MAX_READ_BYTES = 1024 * 1024;
+const MAX_FILES = 5000;
+const MAX_DEPTH = 15;
+
+const SINGLE_FILE_CHARS = 12000;
+const SINGLE_FILE_CHARS_MIN = 5000;
+const MAX_FILES_IN_MAP = 120;
+const MAX_FILE_CONTEXT_CHARS = 4000;
+const MAX_TOTAL_CONTEXT_CHARS = 10000;
+const MAX_PICKED_FILES = 6;
+
+const FULL_ANALYSIS_MAX_FILES = 200;
+const FULL_ANALYSIS_BATCH_FILES = 6;
+const FULL_ANALYSIS_BATCH_CHARS = 11000;
+const FULL_ANALYSIS_PER_FILE_CHARS = 3000;
+const FULL_ANALYSIS_FINDING_MAX_CHARS = 1200;
+const FULL_ANALYSIS_MAX_REDUCE_CHARS = 12000;
+const FULL_ANALYSIS_CONCURRENCY = 3;
+
+const AGENT_MAX_STEPS = 10;
+const AGENT_HISTORY_KEEP = 40;
+const AGENT_TOOL_RESULT_MAX = 6000;
+const GREP_MAX_FILES = 500;
+const GREP_MAX_MATCHES = 50;
+const BACKUP_DIR = ".ai-backups";
+
+// ---------- Инструкция для «размышления» ----------
+const THINKING_INSTRUCTION =
+  "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
+  "<thinking>...</thinking> — там перечисли шаги анализа, рассмотри варианты, отметь ключевые детали. " +
+  "Вне этого тега напиши итоговый ответ пользователю. Размышления не должны дублировать ответ — " +
+  'это внутренняя работа. Если задача тривиальная (например, "привет") — можешь оставить тег пустым.';
+
+const CODE_EXTENSIONS = new Set([
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".ts",
+  ".tsx",
+  ".jsx",
+  ".py",
+  ".java",
+  ".kt",
+  ".kts",
+  ".smali",
+  ".scala",
+  ".c",
+  ".cc",
+  ".cpp",
+  ".h",
+  ".hpp",
+  ".cs",
+  ".go",
+  ".rs",
+  ".rb",
+  ".php",
+  ".swift",
+  ".m",
+  ".mm",
+  ".lua",
+  ".pl",
+  ".html",
+  ".htm",
+  ".css",
+  ".scss",
+  ".sass",
+  ".less",
+  ".vue",
+  ".svelte",
+  ".astro",
+  ".json",
+  ".xml",
+  ".yml",
+  ".yaml",
+  ".toml",
+  ".ini",
+  ".conf",
+  ".sql",
+  ".sh",
+  ".bash",
+  ".zsh",
+  ".ps1",
+  ".bat",
+  ".cmd",
+  ".md",
+  ".markdown",
+  ".txt",
+]);
+
+const IGNORE_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".svn",
+  ".hg",
+  "dist",
+  "build",
+  "out",
+  "target",
+  "bin",
+  "obj",
+  "classes",
+  "gen",
+  ".idea",
+  ".vscode",
+  ".vs",
+  "__pycache__",
+  "venv",
+  ".venv",
+  "env",
+  "vendor",
+  "Pods",
+  ".gradle",
+  ".next",
+  ".nuxt",
+  "coverage",
+  BACKUP_DIR,
+]);
+
+const SYSTEM_PROMPT =
+  "Ты — опытный программист-помощник, разбираешься в том числе в ассемблерах (Smali/Dalvik, ARM, x86) и байткоде. " +
+  "Если пользователь прислал код — анализируй его строго: сначала проверь, СОБЕРЁТСЯ ли фрагмент, затем — логику. " +
+  "Если это не код — ответь по существу. Отвечай кратко, по делу, на русском. Оформляй код в markdown-блоки.\n\n" +
+  "ВАЖНО для Smali/Dalvik: для wide-типов (long, double) в списках регистров invoke-* указывается ТОЛЬКО первый регистр пары. " +
+  "Для (Ljava/lang/String;J)Z правильно: invoke-static {v2, v0}, ... Лишний регистр wide-пары — ошибка сборки.";
+
+const AGENT_SYSTEM_PROMPT =
+  "Ты — программист-агент, который работает с файлами проекта. " +
+  "Отвечай ТОЛЬКО валидным JSON-объектом без markdown-обёрток.\n\n" +
+  "Доступные действия:\n" +
+  '  {"action":"read_file","path":"..."}\n' +
+  '  {"action":"list_dir","path":"..."}\n' +
+  '  {"action":"grep","pattern":"regex","path":"..."}\n' +
+  '  {"action":"write_file","path":"...","content":"..."}\n' +
+  '  {"action":"done","message":"..."}\n\n' +
+  "Правила: работай только внутри проекта; сначала изучай через read_file/list_dir/grep; " +
+  "write_file заменяет файл целиком; одно действие за шаг; завершай через done.";
+
+let currentAnalysis = null;
+
+const app = new Application();
+const win = app.createBrowserWindow({
+  title: "AI Code Helper",
+  width: 1200,
+  height: 780,
+});
+
+win.registerProtocol("app", async (request) => {
+  const url = new URL(request.url);
+  const filePath = path.join(
+    __dirname,
+    decodeURIComponent(url.pathname).replace(/^\/+/, ""),
+  );
+  try {
+    const data = await readFile(filePath);
+    const ext = path.extname(filePath).toLowerCase();
+    const mimeTypes = {
+      ".html": "text/html; charset=utf-8",
+      ".js": "application/javascript; charset=utf-8",
+      ".css": "text/css; charset=utf-8",
+      ".json": "application/json; charset=utf-8",
+      ".svg": "image/svg+xml",
+    };
+    return new Response(data, {
+      headers: { "Content-Type": mimeTypes[ext] || "application/octet-stream" },
+    });
+  } catch {
+    return new Response(`Not found: ${url.pathname}`, {
+      status: 404,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
+});
+
+const webview = win.createWebview({ url: "app://localhost/index.html" });
+
+// ---------- ФС ----------
+async function pickFolder() {
+  const script = `
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = 'Выберите папку с проектом'
+$d.ShowNewFolderButton = $false
+$res = $d.ShowDialog()
+if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }
+`;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const { stdout } = await execAsync(
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+    { windowsHide: true },
+  );
+  const folder = stdout.trim();
+  if (!folder) throw new Error("Папка не выбрана");
+  return folder;
+}
+
+async function walkDir(dir, root, depth, counter) {
+  if (depth > MAX_DEPTH || counter.count >= MAX_FILES) return [];
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const results = [];
+  for (const entry of entries) {
+    if (counter.count >= MAX_FILES) break;
+    if (entry.name.startsWith(".")) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (IGNORE_DIRS.has(entry.name)) continue;
+      results.push(...(await walkDir(full, root, depth + 1, counter)));
+    } else if (entry.isFile()) {
+      const ext = path.extname(entry.name).toLowerCase();
+      if (!CODE_EXTENSIONS.has(ext)) continue;
+      try {
+        const s = await stat(full);
+        if (s.size > MAX_READ_BYTES) continue;
+        results.push({
+          path: path.relative(root, full).replace(/\\/g, "/"),
+          size: s.size,
+        });
+        counter.count++;
+      } catch {}
+    }
+  }
+  return results;
+}
+
+async function listFiles(root) {
+  const counter = { count: 0 };
+  const list = await walkDir(root, root, 0, counter);
+  list.sort((a, b) => a.path.localeCompare(b.path));
+  return list;
+}
+
+function resolveInsideRoot(root, relPath) {
+  const rootResolved = path.resolve(root);
+  const full = path.resolve(rootResolved, relPath || ".");
+  if (!full.startsWith(rootResolved + path.sep) && full !== rootResolved)
+    throw new Error("Путь вне выбранной папки");
+  return full;
+}
+
+async function readFileInRoot(root, relPath) {
+  const fullPath = resolveInsideRoot(root, relPath);
+  const s = await stat(fullPath);
+  if (!s.isFile()) throw new Error("Не файл");
+  if (s.size > MAX_READ_BYTES)
+    throw new Error(`Файл слишком большой: ${(s.size / 1024).toFixed(1)} KB`);
+  return await readFile(fullPath, "utf-8");
+}
+
+// ---------- AI с fallback и thinking ----------
+
+function applyThinkingPrompt(messages) {
+  if (messages.length && messages[0].role === "system") {
+    return [
+      {
+        role: "system",
+        content: messages[0].content + "\n\n" + THINKING_INSTRUCTION,
+      },
+      ...messages.slice(1),
+    ];
+  }
+  return [{ role: "system", content: THINKING_INSTRUCTION }, ...messages];
+}
+
+function extractThinking(text) {
+  if (!text) return { reasoning: "", answer: "" };
+  const match = text.match(/<thinking>([\s\S]*?)<\/thinking>/i);
+  if (match) {
+    return {
+      reasoning: match[1].trim(),
+      answer: text.replace(/<thinking>[\s\S]*?<\/thinking>/i, "").trim(),
+    };
+  }
+  return { reasoning: "", answer: text };
+}
+
+async function callAIWithFallback(
+  messages,
+  preferredProviderId = null,
+  signal = null,
+  options = {},
+) {
+  const { thinking = false } = options;
+
+  const finalMessages = thinking ? applyThinkingPrompt(messages) : messages;
+
+  const ordered = [...AI_PROVIDERS].sort((a, b) => {
+    if (preferredProviderId) {
+      if (a.id === preferredProviderId) return -1;
+      if (b.id === preferredProviderId) return 1;
+    }
+    return a.priority - b.priority;
+  });
+
+  const errors = [];
+
+  for (const provider of ordered) {
+    if (!isProviderAvailable(provider.id)) {
+      errors.push(`${provider.name}: в кулдауне`);
+      continue;
+    }
+
+    try {
+      const headers = { "Content-Type": "application/json" };
+      if (provider.auth) headers["Authorization"] = provider.auth;
+
+      const response = await fetch(provider.endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: provider.model,
+          messages: finalMessages,
+        }),
+        signal: signal || undefined,
+      });
+
+      if (response.status === 413) {
+        errors.push(`${provider.name}: 413`);
+        continue;
+      }
+      if (response.status === 429 || response.status === 402) {
+        setCooldown(provider.id, provider.cooldownMs);
+        errors.push(`${provider.name}: ${response.status} лимит`);
+        continue;
+      }
+      if (!response.ok) {
+        errors.push(`${provider.name}: HTTP ${response.status}`);
+        continue;
+      }
+
+      const raw = await response.text();
+      let data;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        errors.push(`${provider.name}: некорректный JSON`);
+        continue;
+      }
+
+      const msg = data?.choices?.[0]?.message;
+      const rawContent = msg?.content || "";
+      const nativeReasoning =
+        msg?.reasoning_content ||
+        msg?.reasoning ||
+        (Array.isArray(msg?.reasoning_details) &&
+          msg.reasoning_details[0]?.text) ||
+        "";
+
+      if (!rawContent && !nativeReasoning) {
+        errors.push(`${provider.name}: пустой ответ`);
+        continue;
+      }
+
+      const parsed = extractThinking(rawContent);
+      const content = parsed.answer || rawContent;
+      const reasoning = nativeReasoning || parsed.reasoning || "";
+
+      providerCooldowns.delete(provider.id);
+      return { content, reasoning, provider: provider.id };
+    } catch (e) {
+      if (e.name === "AbortError") {
+        const err = new Error("Отменено пользователем");
+        err.isCancelled = true;
+        throw err;
+      }
+      errors.push(`${provider.name}: ${e.message}`);
+    }
+  }
+
+  throw new Error(
+    "Все AI-провайдеры недоступны. Попробуйте позже.\n" + errors.join("\n"),
+  );
+}
+
+async function callAI(
+  systemPrompt,
+  userPrompt,
+  signal = null,
+  preferredProvider = null,
+  options = {},
+) {
+  const messages = [
+    { role: "system", content: systemPrompt },
+    { role: "user", content: userPrompt },
+  ];
+  return callAIWithFallback(messages, preferredProvider, signal, options);
+}
+
+async function callAIChat(
+  messages,
+  signal = null,
+  preferredProvider = null,
+  options = {},
+) {
+  return callAIWithFallback(messages, preferredProvider, signal, options);
+}
+
+async function askAI(
+  prompt,
+  code,
+  filePath,
+  signal = null,
+  preferredProvider = null,
+  options = {},
+) {
+  const tryOnce = async (maxChars) => {
+    let payloadCode = code || "";
+    if (payloadCode.length > maxChars)
+      payloadCode = payloadCode.slice(0, maxChars) + "\n// ... (файл обрезан)";
+    let userContent = filePath ? `Файл: ${filePath}\n` : "";
+    userContent += `Запрос: ${prompt}`;
+    if (payloadCode && payloadCode.trim())
+      userContent += `\n\nКод:\n\`\`\`\n${payloadCode}\n\`\`\``;
+    return callAI(
+      SYSTEM_PROMPT,
+      userContent,
+      signal,
+      preferredProvider,
+      options,
+    );
+  };
+  return await tryOnce(SINGLE_FILE_CHARS);
+}
+
+// ---------- Анализ проекта ----------
+
+function priorityScore(file) {
+  const depth = (file.path.match(/\//g) || []).length;
+  const name = file.path.split("/").pop().toLowerCase();
+  let score = 100 - depth * 5;
+  if (/^(index|main|app|server|client|api|route|entry)\./.test(name))
+    score += 60;
+  if (/\.(test|spec)\./.test(name)) score -= 25;
+  if (/(^|\/)(test|tests|__tests__|spec)\//.test(file.path.toLowerCase()))
+    score -= 25;
+  if (/\.(md|txt)$/i.test(name)) score -= 10;
+  if (file.size < 200) score -= 5;
+  return score;
+}
+
+function parseFilePaths(text, availablePaths) {
+  const available = new Set(availablePaths);
+  const picked = [];
+  const seen = new Set();
+  const tryParse = (s) => {
+    try {
+      const parsed = JSON.parse(s.trim());
+      const arr = Array.isArray(parsed) ? parsed : [parsed];
+      for (const p of arr)
+        if (typeof p === "string" && !seen.has(p)) {
+          seen.add(p);
+          picked.push(p);
+        }
+    } catch {}
+  };
+  tryParse(text);
+  if (!picked.length) {
+    const m = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (m) tryParse(m[1]);
+  }
+  if (!picked.length) {
+    for (const mm of text.matchAll(/"([^"]+\.[a-zA-Z0-9]+)"/g)) {
+      const p = mm[1];
+      if (!seen.has(p)) {
+        seen.add(p);
+        picked.push(p);
+      }
+    }
+  }
+  return picked.filter((p) => available.has(p)).slice(0, MAX_PICKED_FILES);
+}
+
+async function analyzeProject(
+  root,
+  userPrompt,
+  progress,
+  signal,
+  preferredProvider = null,
+  options = {},
+) {
+  const { thinking = false } = options;
+  progress("scan", "Сканирую проект…");
+  const files = await listFiles(root);
+  if (!files.length) throw new Error("В папке не найдено файлов с кодом");
+
+  const ranked = [...files].sort((a, b) => priorityScore(b) - priorityScore(a));
+  const mapFiles = ranked.slice(0, MAX_FILES_IN_MAP);
+
+  progress("plan", `Определяю релевантные файлы (${mapFiles.length} в карте)…`);
+  const planSystem =
+    "Отвечай ТОЛЬКО валидным JSON-массивом строк-путей. Если ничего не подходит — [].";
+  const buildPlanPrompt = (factor) => {
+    const n = Math.max(20, Math.floor(mapFiles.length * factor));
+    const list = mapFiles
+      .slice(0, n)
+      .map((f) => f.path)
+      .join("\n");
+    return `Файлы:\n${list}\n\nЗадача: ${userPrompt}\n\nВыбери до ${MAX_PICKED_FILES} файлов. Формат: ["путь1","путь2"].`;
+  };
+
+  let pickedPaths = [];
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await callAI(
+        planSystem,
+        buildPlanPrompt([1, 0.6, 0.3][i]),
+        signal,
+        preferredProvider,
+      );
+      pickedPaths = parseFilePaths(
+        r.content,
+        mapFiles.map((f) => f.path),
+      );
+      break;
+    } catch (e) {
+      if (e.isCancelled) throw e;
+      if (i < 2) continue;
+      break;
+    }
+  }
+  if (!pickedPaths.length)
+    pickedPaths = ranked
+      .slice(0, Math.min(4, ranked.length))
+      .map((f) => f.path);
+
+  progress("read", `Читаю ${pickedPaths.length} файлов…`);
+  const fileCache = {};
+  for (const p of pickedPaths) {
+    try {
+      fileCache[p] = await readFileInRoot(root, p);
+    } catch {}
+  }
+  pickedPaths = pickedPaths.filter((p) => fileCache[p] !== undefined);
+  if (!pickedPaths.length)
+    throw new Error("Не удалось прочитать ни одного файла");
+
+  const buildContext = (factor) => {
+    const perFile = Math.floor(MAX_FILE_CONTEXT_CHARS * factor);
+    const total = Math.floor(MAX_TOTAL_CONTEXT_CHARS * factor);
+    let context = "";
+    const used = [];
+    for (const p of pickedPaths) {
+      const content = fileCache[p];
+      const trimmed =
+        content.length > perFile
+          ? content.slice(0, perFile) + "\n// ..."
+          : content;
+      const block = `\n\n=== ${p} ===\n${trimmed}`;
+      if (context.length + block.length > total) {
+        const remaining = total - context.length;
+        if (remaining > 400) {
+          context += block.slice(0, remaining) + "\n...";
+          used.push(p);
+        }
+        break;
+      }
+      context += block;
+      used.push(p);
+    }
+    return { context, used };
+  };
+
+  progress(
+    "answer",
+    thinking ? "Формирую ответ (с размышлением)…" : "Формирую ответ…",
+  );
+  const buildFinalPrompt = (context) =>
+    `Задача: ${userPrompt}\n\nФайлы:\n${context}\n\nДай конкретный ответ: что менять / где проблема / как улучшить.`;
+
+  let answer = null;
+  let reasoning = "";
+  let usedFiles = [];
+  for (let i = 0; i < 3; i++) {
+    const { context, used } = buildContext([1, 0.5, 0.25][i]);
+    if (!context) throw new Error("Контекст пуст");
+    try {
+      const r = await callAI(
+        SYSTEM_PROMPT,
+        buildFinalPrompt(context),
+        signal,
+        preferredProvider,
+        { thinking },
+      );
+      answer = r.content;
+      reasoning = r.reasoning;
+      usedFiles = used;
+      break;
+    } catch (e) {
+      if (e.isCancelled) throw e;
+      if (i < 2) continue;
+      throw e;
+    }
+  }
+  if (!answer) throw new Error("Не удалось получить ответ");
+  progress("done", "Готово");
+  return { answer, reasoning, filesUsed: usedFiles };
+}
+
+// ---------- Полный анализ ----------
+
+function makeBatches(files) {
+  const batches = [];
+  let current = { paths: [], chars: 0 };
+  for (const f of files) {
+    const est = Math.min(f.size, FULL_ANALYSIS_PER_FILE_CHARS);
+    if (
+      current.paths.length >= FULL_ANALYSIS_BATCH_FILES ||
+      (current.chars + est > FULL_ANALYSIS_BATCH_CHARS &&
+        current.paths.length > 0)
+    ) {
+      batches.push(current);
+      current = { paths: [], chars: 0 };
+    }
+    current.paths.push(f.path);
+    current.chars += est;
+  }
+  if (current.paths.length) batches.push(current);
+  return batches;
+}
+
+async function mapBatch(batch, userPrompt, signal, preferredProvider) {
+  let context = "";
+  const filesRead = [];
+  for (const p of batch.paths) {
+    try {
+      const content = await readFileInRoot(batch.root, p);
+      const trimmed =
+        content.length > FULL_ANALYSIS_PER_FILE_CHARS
+          ? content.slice(0, FULL_ANALYSIS_PER_FILE_CHARS) + "\n// ..."
+          : content;
+      context += `\n\n=== ${p} ===\n${trimmed}`;
+      filesRead.push(p);
+    } catch {}
+  }
+  if (!context) return { findings: "", filesRead: [] };
+
+  const prompt = `Задача: ${userPrompt}\n\nНайди во фрагментах ВСЁ по теме. Компактно (до ${FULL_ANALYSIS_FINDING_MAX_CHARS} симв.):\n- путь:строка → что нашёл\n\nЕсли ничего — ответь ровно: NOTHING\n\nФайлы:\n${context}`;
+  try {
+    const r = await callAI(SYSTEM_PROMPT, prompt, signal, preferredProvider);
+    const trimmed = (r.content || "").trim();
+    if (/^NOTHING$/i.test(trimmed)) return { findings: "", filesRead };
+    return {
+      findings: trimmed.slice(0, FULL_ANALYSIS_FINDING_MAX_CHARS),
+      filesRead,
+    };
+  } catch (e) {
+    if (e.isCancelled) throw e;
+    if (batch.paths.length > 1) {
+      const half = batch.paths.slice(
+        0,
+        Math.max(1, Math.floor(batch.paths.length / 2)),
+      );
+      return mapBatch(
+        { paths: half, root: batch.root },
+        userPrompt,
+        signal,
+        preferredProvider,
+      );
+    }
+    throw e;
+  }
+}
+
+async function analyzeProjectFull(
+  root,
+  userPrompt,
+  progress,
+  preferredProvider = null,
+  options = {},
+) {
+  const { thinking = false } = options;
+  const job = { controller: new AbortController(), cancelled: false };
+  currentAnalysis = job;
+  try {
+    progress("scan", "Сканирую проект…");
+    const files = await listFiles(root);
+    if (!files.length) throw new Error("В папке не найдено файлов с кодом");
+
+    const ranked = [...files].sort(
+      (a, b) => priorityScore(b) - priorityScore(a),
+    );
+    const toAnalyze = ranked.slice(0, FULL_ANALYSIS_MAX_FILES);
+    const skipped = Math.max(0, files.length - toAnalyze.length);
+    const batches = makeBatches(toAnalyze).map((b) => ({ ...b, root }));
+    const total = batches.length;
+    progress(
+      "plan",
+      `Файлов: ${toAnalyze.length}, пачек: ${total}${skipped ? ` (ещё ${skipped} не влезли)` : ""}`,
+    );
+
+    const results = new Array(total);
+    let nextIdx = 0,
+      completed = 0,
+      processed = 0;
+
+    const worker = async () => {
+      while (true) {
+        if (job.cancelled || job.controller.signal.aborted) return;
+        const i = nextIdx++;
+        if (i >= total) return;
+        const batch = batches[i];
+        progress(
+          "batch",
+          `${completed}/${total} готово · сейчас: ${batch.paths[0]}${batch.paths.length > 1 ? " … " + batch.paths[batch.paths.length - 1] : ""}`,
+        );
+        try {
+          const r = await mapBatch(
+            batch,
+            userPrompt,
+            job.controller.signal,
+            preferredProvider,
+          );
+          results[i] = r;
+          processed += r.filesRead.length;
+        } catch (e) {
+          if (e.isCancelled || job.cancelled) return;
+          results[i] = {
+            findings: `(пачка ${i + 1}: ошибка ${e.message.slice(0, 120)})`,
+            filesRead: batch.paths,
+          };
+        } finally {
+          completed++;
+          if (!job.cancelled) progress("batch", `${completed}/${total} готово`);
+        }
+      }
+    };
+
+    await Promise.all(
+      Array.from(
+        { length: Math.min(FULL_ANALYSIS_CONCURRENCY, total) },
+        worker,
+      ),
+    );
+    if (job.cancelled || job.controller.signal.aborted) {
+      const err = new Error("ОТМЕНЕНО пользователем");
+      err.isCancelled = true;
+      throw err;
+    }
+
+    const allFindings = [];
+    const filesWithFindings = new Set();
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i];
+      if (!r) continue;
+      if (r.findings) {
+        allFindings.push(`### Пачка ${i + 1}\n${r.findings}`);
+        for (const p of r.filesRead) filesWithFindings.add(p);
+      }
+    }
+    if (!allFindings.length)
+      throw new Error("AI не нашёл ничего релевантного ни в одном файле");
+
+    progress(
+      "reduce",
+      thinking
+        ? "Формирую итоговый ответ (с размышлением)…"
+        : "Формирую итоговый ответ…",
+    );
+    let combined = allFindings.join("\n\n");
+    if (combined.length > FULL_ANALYSIS_MAX_REDUCE_CHARS)
+      combined = combined.slice(0, FULL_ANALYSIS_MAX_REDUCE_CHARS) + "\n\n...";
+    const finalPrompt = `Задача: ${userPrompt}\n\nНаходки:\n${combined}\n\nСформулируй единый ответ: где проблема, в каких файлах, что менять. Ссылайся на файлы. Markdown.`;
+
+    let answer = null;
+    let reasoning = "";
+    try {
+      const r = await callAI(
+        SYSTEM_PROMPT,
+        finalPrompt,
+        job.controller.signal,
+        preferredProvider,
+        { thinking },
+      );
+      answer = r.content;
+      reasoning = r.reasoning;
+    } catch (e) {
+      if (e.isCancelled) throw e;
+      const shorter = combined.slice(
+        0,
+        Math.floor(FULL_ANALYSIS_MAX_REDUCE_CHARS / 2),
+      );
+      const r = await callAI(
+        SYSTEM_PROMPT,
+        finalPrompt.replace(combined, shorter),
+        job.controller.signal,
+        preferredProvider,
+        { thinking },
+      );
+      answer = r.content;
+      reasoning = r.reasoning;
+    }
+
+    progress(
+      "done",
+      `Готово — обработано ${processed} файлов, пачек: ${total}`,
+    );
+    return {
+      answer,
+      reasoning,
+      filesUsed: [...filesWithFindings],
+      filesProcessed: processed,
+      filesSkipped: skipped,
+    };
+  } finally {
+    if (currentAnalysis === job) currentAnalysis = null;
+  }
+}
+
+// ---------- Агент ----------
+
+function extractAction(text) {
+  const tryParse = (s) => {
+    try {
+      return JSON.parse(s.trim());
+    } catch {
+      return null;
+    }
+  };
+  let obj = tryParse(text);
+  if (obj && obj.action) return obj;
+  const m = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  if (m) {
+    obj = tryParse(m[1]);
+    if (obj && obj.action) return obj;
+  }
+  const brace = text.match(/\{[\s\S]*\}/);
+  if (brace) {
+    obj = tryParse(brace[0]);
+    if (obj && obj.action) return obj;
+  }
+  return {
+    action: "done",
+    message: text.trim() || "Не удалось разобрать ответ модели.",
+  };
+}
+
+async function agentStep(root, history, preferredProvider = null) {
+  const trimmed = history.slice(-AGENT_HISTORY_KEEP);
+  const messages = [
+    { role: "system", content: AGENT_SYSTEM_PROMPT },
+    ...trimmed,
+  ];
+  const r = await callAIChat(messages, null, preferredProvider);
+  return { action: extractAction(r.content), raw: r.content };
+}
+
+async function backupExistingFile(root, relPath) {
+  const fullPath = resolveInsideRoot(root, relPath);
+  try {
+    await access(fullPath, FS_CONST.F_OK);
+  } catch {
+    return null;
+  }
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const backupPath = path.join(root, BACKUP_DIR, timestamp, relPath);
+  await mkdir(path.dirname(backupPath), { recursive: true });
+  await copyFile(fullPath, backupPath);
+  return backupPath.replace(root + path.sep, "").replace(/\\/g, "/");
+}
+
+async function agentExecute(root, toolAction) {
+  const { action } = toolAction;
+
+  if (action === "read_file") {
+    const content = await readFileInRoot(root, toolAction.path);
+    const trimmed =
+      content.length > AGENT_TOOL_RESULT_MAX
+        ? content.slice(0, AGENT_TOOL_RESULT_MAX) + "\n... (обрезано)"
+        : content;
+    return `Файл ${toolAction.path} (${content.length} симв.):\n${trimmed}`;
+  }
+  if (action === "list_dir") {
+    const dirFull = resolveInsideRoot(root, toolAction.path || ".");
+    const entries = await readdir(dirFull, { withFileTypes: true });
+    const lines = [];
+    for (const e of entries) {
+      if (e.name.startsWith(".")) continue;
+      if (e.isDirectory()) {
+        if (IGNORE_DIRS.has(e.name)) continue;
+        lines.push("[DIR]  " + e.name);
+      } else {
+        const ext = path.extname(e.name).toLowerCase();
+        if (!CODE_EXTENSIONS.has(ext)) continue;
+        lines.push("[FILE] " + e.name);
+      }
+    }
+    if (!lines.length)
+      return `Папка ${toolAction.path || "."} пуста или содержит только не кодовые файлы.`;
+    return `Содержимое ${toolAction.path || "."}:\n${lines.slice(0, 300).join("\n")}`;
+  }
+  if (action === "grep") {
+    const pattern = toolAction.pattern;
+    if (!pattern) throw new Error("Не указан pattern для grep");
+    let re;
+    try {
+      re = new RegExp(pattern, "i");
+    } catch (e) {
+      throw new Error("Некорректная регулярка: " + e.message);
+    }
+    const startDir = resolveInsideRoot(root, toolAction.path || ".");
+    const matches = [];
+    let scanned = 0;
+    async function scanDir(dir) {
+      if (matches.length >= GREP_MAX_MATCHES || scanned >= GREP_MAX_FILES)
+        return;
+      let entries;
+      try {
+        entries = await readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (matches.length >= GREP_MAX_MATCHES || scanned >= GREP_MAX_FILES)
+          return;
+        if (e.name.startsWith(".")) continue;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (IGNORE_DIRS.has(e.name)) continue;
+          await scanDir(full);
+        } else if (e.isFile()) {
+          const ext = path.extname(e.name).toLowerCase();
+          if (!CODE_EXTENSIONS.has(ext)) continue;
+          try {
+            const s = await stat(full);
+            if (s.size > MAX_READ_BYTES) continue;
+            const content = await readFile(full, "utf-8");
+            scanned++;
+            const lines = content.split("\n");
+            for (let i = 0; i < lines.length; i++) {
+              if (re.test(lines[i])) {
+                const rel = path.relative(root, full).replace(/\\/g, "/");
+                matches.push(`${rel}:${i + 1}: ${lines[i].slice(0, 200)}`);
+                if (matches.length >= GREP_MAX_MATCHES) return;
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+    await scanDir(startDir);
+    if (!matches.length)
+      return `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов).`;
+    return `Найдено ${matches.length} совпадений (проверено ${scanned} файлов):\n${matches.join("\n")}`;
+  }
+  if (action === "write_file") {
+    const relPath = toolAction.path;
+    if (!relPath) throw new Error("Не указан путь для write_file");
+    const fullPath = resolveInsideRoot(root, relPath);
+    const backupRel = await backupExistingFile(root, relPath);
+    await mkdir(path.dirname(fullPath), { recursive: true });
+    await writeFile(fullPath, String(toolAction.content ?? ""), "utf-8");
+    return `Файл ${relPath} ${backupRel ? "перезаписан" : "создан"}.${backupRel ? " Резервная копия: " + backupRel : ""} Символов: ${String(toolAction.content ?? "").length}.`;
+  }
+  throw new Error("Неизвестное действие: " + action);
+}
+
+// ---------- IPC ----------
+webview.onIpcMessage(async (message) => {
+  let req;
+  try {
+    req = JSON.parse(message.body.toString());
+  } catch {
+    return;
+  }
+  const { id, action, payload } = req;
+  if (!id) return;
+
+  const reply = (ok, data) => {
+    webview.evaluateScript(
+      `window.onIpcResponse && window.onIpcResponse(${id}, ${ok}, ${JSON.stringify(data)})`,
+    );
+  };
+  const progress = (phase, msg) => {
+    webview.evaluateScript(
+      `window.onIpcProgress && window.onIpcProgress(${id}, ${JSON.stringify(phase)}, ${JSON.stringify(msg)})`,
+    );
+  };
+
+  try {
+    let result;
+    switch (action) {
+      case "pick-folder":
+        result = await pickFolder();
+        break;
+      case "list-files":
+        result = await listFiles(payload.root);
+        break;
+      case "read-file":
+        result = await readFileInRoot(payload.root, payload.path);
+        break;
+      case "ask-ai": {
+        const job = { controller: new AbortController(), cancelled: false };
+        currentAnalysis = job;
+        try {
+          result = await askAI(
+            payload.prompt,
+            payload.code,
+            payload.filePath,
+            job.controller.signal,
+            payload.preferredProvider || null,
+            { thinking: !!payload.thinking },
+          );
+        } finally {
+          if (currentAnalysis === job) currentAnalysis = null;
+        }
+        break;
+      }
+      case "analyze-project": {
+        const job = { controller: new AbortController(), cancelled: false };
+        currentAnalysis = job;
+        try {
+          result = await analyzeProject(
+            payload.root,
+            payload.prompt,
+            progress,
+            job.controller.signal,
+            payload.preferredProvider || null,
+            { thinking: !!payload.thinking },
+          );
+        } finally {
+          if (currentAnalysis === job) currentAnalysis = null;
+        }
+        break;
+      }
+      case "analyze-project-full":
+        result = await analyzeProjectFull(
+          payload.root,
+          payload.prompt,
+          progress,
+          payload.preferredProvider || null,
+          { thinking: !!payload.thinking },
+        );
+        break;
+      case "cancel-analysis":
+        if (currentAnalysis) {
+          currentAnalysis.cancelled = true;
+          try {
+            currentAnalysis.controller.abort();
+          } catch {}
+        }
+        result = { cancelled: true };
+        break;
+      case "agent-step": {
+        const job = { controller: new AbortController(), cancelled: false };
+        currentAnalysis = job;
+        try {
+          result = await agentStep(
+            payload.root,
+            payload.history,
+            payload.preferredProvider || null,
+          );
+        } finally {
+          if (currentAnalysis === job) currentAnalysis = null;
+        }
+        break;
+      }
+      case "agent-execute":
+        result = await agentExecute(payload.root, payload.toolAction);
+        break;
+      case "providers-status":
+        result = AI_PROVIDERS.map((p) => ({
+          id: p.id,
+          name: p.name,
+          available: isProviderAvailable(p.id),
+          cooldownLeftMs: Math.max(
+            0,
+            (providerCooldowns.get(p.id) || 0) - Date.now(),
+          ),
+        }));
+        break;
+      default:
+        throw new Error("Unknown action: " + action);
+    }
+    reply(true, result);
+  } catch (e) {
+    reply(false, String(e.message || e));
+  }
+});
+
+app.run();

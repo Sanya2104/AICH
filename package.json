@@ -1,0 +1,16 @@
+{
+  "name": "aich",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@webviewjs/webview": "^0.6.0"
+  }
+}
