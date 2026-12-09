@@ -1,0 +1,212 @@
+/* ============================================================
+   editor.css — модалка редактора, вкладки, CodeMirror, структура
+   ============================================================ */
+
+/* ============ Editor modal ============ */
+.editor-modal-content {
+  width: min(1200px, 95vw);
+  height: min(800px, 92vh);
+}
+
+.modal-header .btn-save {
+  background: #0e639c;
+  color: #fff;
+  border-color: #0e639c;
+}
+.modal-header .btn-save:hover:not(:disabled) {
+  background: #1177bb;
+  border-color: #1177bb;
+}
+.modal-header .btn-save:disabled {
+  background: #333;
+  color: #666;
+  border-color: #444;
+}
+.modal-header .btn-selection {
+  background: #5a3a9c;
+  color: #fff;
+  border-color: #5a3a9c;
+}
+.modal-header .btn-selection:hover:not(:disabled) {
+  background: #7148c2;
+  border-color: #7148c2;
+}
+.modal-header .btn-selection:disabled {
+  background: #333;
+  color: #666;
+  border-color: #444;
+}
+
+/* ============ Editor body ============ */
+.editor-body {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.editor-body textarea#codeInput {
+  width: 100%;
+  height: 100%;
+  background: #2d2d2d;
+  color: #eee;
+  border: none;
+  padding: 12px;
+  font-family: "Consolas", monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: none;
+  white-space: pre;
+  overflow: auto;
+  flex: 1;
+}
+.editor-body textarea#codeInput:focus {
+  outline: none;
+}
+.editor-body pre#codeView {
+  flex: 1;
+  margin: 0;
+  background: #2d2d2d !important;
+  padding: 12px;
+  overflow: auto;
+  font-family: "Consolas", monospace;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre;
+  tab-size: 4;
+}
+.editor-body pre#codeView code {
+  background: transparent !important;
+}
+
+/* ============ Structure (Smali) ============ */
+.struct-section {
+  margin-bottom: 14px;
+}
+.struct-section h4 {
+  margin: 0 0 6px 0;
+  font-size: 12px;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+.struct-section .class-name {
+  color: #6a9955;
+  word-break: break-all;
+}
+.struct-item {
+  padding: 4px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+  color: #ccc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.struct-item:hover {
+  background: #094771;
+  color: #fff;
+}
+.struct-item .line-num {
+  color: #666;
+  margin-right: 8px;
+}
+.struct-item:hover .line-num {
+  color: #aaa;
+}
+
+#structureModal {
+  z-index: 110;
+}
+
+/* ============ Tabs ============ */
+.editor-tab-bar {
+  display: flex;
+  overflow-x: auto;
+  background: #1e1e1e;
+  border-bottom: 1px solid #333;
+  flex-shrink: 0;
+  min-height: 32px;
+  scrollbar-width: thin;
+  scrollbar-color: #444 #1e1e1e;
+}
+.editor-tab-bar::-webkit-scrollbar {
+  height: 6px;
+}
+.editor-tab-bar::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 3px;
+}
+.editor-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  background: #252526;
+  color: #ccc;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  border-right: 1px solid #333;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  flex-shrink: 0;
+  max-width: 220px;
+}
+.editor-tab:hover {
+  background: #2a2d2e;
+}
+.editor-tab.active {
+  background: #2d2d2d;
+  color: #fff;
+  border-bottom: 2px solid #0e639c;
+  padding-bottom: 4px;
+}
+.editor-tab .tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.editor-tab .tab-dirty {
+  color: #e8b543;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+.editor-tab .tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  color: #888;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.editor-tab .tab-close:hover {
+  background: #444;
+  color: #fff;
+}
+
+/* ============ CodeMirror host ============ */
+.code-mirror-host {
+  flex: 1;
+  overflow: hidden;
+  background: #282c34;
+  position: relative;
+}
+.code-mirror-host .cm-editor {
+  height: 100%;
+}
+.code-mirror-host .cm-scroller {
+  padding: 0 4px;
+}
+.code-mirror-host .cm-gutters {
+  background: #21252b;
+  border-right: 1px solid #333;
+}
+
+/* ============ Fallback textarea hidden when CM active ============ */
+#codeInput.cm-hidden {
+  display: none !important;
+}

@@ -1,0 +1,201 @@
+// sources/js/agent-ui.js
+// UI агента: карточки действий, превью патчей, escapeHtml, хелперы isWrite/isCritical.
+
+function truncatePatchText(text, max = PATCH_PREVIEW_CHARS) {
+  const s = String(text ?? "");
+  if (s.length <= max) return s;
+  return s.slice(0, max) + `\n... (показано ${max} из ${s.length})`;
+}
+
+function renderPatchPreview(patches) {
+  const wrap = document.createElement("div");
+  wrap.className = "patch-preview";
+  const MAX_SHOWN = 5;
+  const list = patches.slice(0, MAX_SHOWN);
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i] || {};
+    const search = String(p.search ?? "");
+    const replace = String(p.replace ?? "");
+    const block = document.createElement("div");
+    block.className = "patch-pair";
+    const header = document.createElement("div");
+    header.className = "patch-pair-header";
+    header.textContent = `Патч #${i + 1}`;
+    block.appendChild(header);
+    const s = document.createElement("pre");
+    s.className = "patch-search";
+    s.textContent = "- " + truncatePatchText(search);
+    block.appendChild(s);
+    const r = document.createElement("pre");
+    r.className = "patch-replace";
+    r.textContent = "+ " + truncatePatchText(replace);
+    block.appendChild(r);
+    wrap.appendChild(block);
+  }
+  if (patches.length > MAX_SHOWN) {
+    const more = document.createElement("div");
+    more.className = "patch-more";
+    more.textContent = `… и ещё ${patches.length - MAX_SHOWN}`;
+    wrap.appendChild(more);
+  }
+  return wrap;
+}
+
+function renderAgentCard(msg) {
+  const el = document.createElement("div");
+  el.className = "agent-card";
+  if (msg.status === "done") el.classList.add("executed");
+  else if (msg.status === "auto") el.classList.add("auto-executed");
+
+  const header = document.createElement("div");
+  header.className = "agent-card-header";
+  if (msg.status === "done") header.textContent = "✓ Действие выполнено";
+  else if (msg.status === "auto") header.textContent = "⚡ Авто — выполняется";
+  else if (msg.status === "denied") header.textContent = "✕ Отклонено";
+  else header.textContent = "🔧 AI хочет выполнить действие";
+  el.appendChild(header);
+
+  const body = document.createElement("div");
+  body.className = "agent-card-body";
+  const name = document.createElement("div");
+  name.innerHTML = `<span class="action-name">${escapeHtml(msg.toolAction.action)}</span>`;
+  body.appendChild(name);
+  if (msg.toolAction.path) {
+    const t = document.createElement("div");
+    t.className = "action-target";
+    t.textContent = msg.toolAction.path;
+    body.appendChild(t);
+    const isWrite =
+      msg.toolAction.action === "write_file" ||
+      msg.toolAction.action === "apply_patch";
+    if (
+      isWrite &&
+      selfEdit &&
+      SELF_CRITICAL_BASENAMES.has(msg.toolAction.path.split("/").pop())
+    ) {
+      const warn = document.createElement("div");
+      warn.className = "action-warning";
+      warn.textContent = "⚠ Критичный файл AICH";
+      body.appendChild(warn);
+    }
+  }
+  if (msg.toolAction.pattern) {
+    const t = document.createElement("div");
+    t.className = "action-target";
+    t.textContent = "pattern: " + msg.toolAction.pattern;
+    body.appendChild(t);
+  }
+  if (
+    msg.toolAction.action === "apply_patch" &&
+    Array.isArray(msg.toolAction.patches)
+  )
+    body.appendChild(renderPatchPreview(msg.toolAction.patches));
+  if (msg.toolAction.action === "write_file" && msg.toolAction.content) {
+    const pre = document.createElement("pre");
+    const c = msg.toolAction.content;
+    pre.textContent =
+      c.length > 1500 ? c.slice(0, 1500) + `\n... (${c.length})` : c;
+    body.appendChild(pre);
+  }
+  el.appendChild(body);
+
+  if (msg.status === "pending") {
+    const actions = document.createElement("div");
+    actions.className = "agent-card-actions";
+    const allow = document.createElement("button");
+    allow.className = "allow";
+    allow.textContent = "✓ Разрешить";
+    const deny = document.createElement("button");
+    deny.className = "deny";
+    deny.textContent = "✕ Отклонить";
+    allow.onclick = () => {
+      allow.disabled = true;
+      deny.disabled = true;
+      msg.resolve && msg.resolve(true);
+    };
+    deny.onclick = () => {
+      allow.disabled = true;
+      deny.disabled = true;
+      msg.resolve && msg.resolve(false);
+    };
+    actions.appendChild(allow);
+    actions.appendChild(deny);
+    el.appendChild(actions);
+  } else if (
+    (msg.status === "done" || msg.status === "auto") &&
+    msg.resultText
+  ) {
+    const st = document.createElement("div");
+    st.className = "agent-card-status";
+    st.textContent = msg.resultText;
+    el.appendChild(st);
+  } else if (msg.status === "denied") {
+    const st = document.createElement("div");
+    st.className = "agent-card-status";
+    st.textContent = "Отклонено.";
+    el.appendChild(st);
+  }
+  return el;
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function isWriteAction(toolAction) {
+  return (
+    toolAction.action === "write_file" || toolAction.action === "apply_patch"
+  );
+}
+
+function isCriticalSelfEdit(toolAction) {
+  return (
+    selfEdit &&
+    isWriteAction(toolAction) &&
+    toolAction.path &&
+    SELF_CRITICAL_BASENAMES.has(toolAction.path.split("/").pop())
+  );
+}
+
+function showActionCard(toolAction) {
+  return new Promise((resolve) => {
+    const msg = {
+      kind: "agent-action",
+      toolAction,
+      status: "pending",
+      resolve,
+      timestamp: Date.now(),
+    };
+    chatHistory.push(msg);
+    renderChat();
+  });
+}
+
+function showActionCardAuto(toolAction) {
+  return new Promise((resolve) => {
+    const msg = {
+      kind: "agent-action",
+      toolAction,
+      status: "auto",
+      timestamp: Date.now(),
+    };
+    chatHistory.push(msg);
+    renderChat();
+    resolve(true);
+  });
+}
+
+function updateCardStatus(toolAction, status, resultText) {
+  for (const m of chatHistory) {
+    if (m.kind === "agent-action" && m.toolAction === toolAction) {
+      m.status = status;
+      m.resultText = resultText;
+      break;
+    }
+  }
+  renderChat();
+  saveState();
+}

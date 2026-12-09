@@ -6,6 +6,11 @@
     <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
     <link rel="stylesheet" href="sources/styles/main.css" />
+    <link rel="stylesheet" href="sources/styles/sidebar.css" />
+    <link rel="stylesheet" href="sources/styles/chat.css" />
+    <link rel="stylesheet" href="sources/styles/editor.css" />
+    <link rel="stylesheet" href="sources/styles/modals.css" />
+    <link rel="stylesheet" href="sources/styles/diff.css" />
   </head>
   <body>
     <div class="body">
@@ -150,6 +155,23 @@
               title="Режим агента"
             >
               <input type="checkbox" id="agentMode" /> 🤖 Агент
+            </label>
+            <label class="auto-toggle" id="autoApproveLabel" title="Авто-режим">
+              <input type="checkbox" id="autoApprove" /> ⚡ Авто
+            </label>
+            <label
+              class="agent-steps"
+              title="Жёсткий лимит шагов агента (5–100)"
+            >
+              <input
+                type="number"
+                id="agentMaxSteps"
+                min="5"
+                max="100"
+                step="5"
+                value="40"
+              />
+              шагов
             </label>
             <span id="projectProgress"></span>
             <button
@@ -368,7 +390,19 @@
     </div>
 
     <script src="sources/js/highlight.min.js"></script>
-    <script src="sources/js/main.js"></script>
+    <script src="sources/js/core.js"></script>
+    <script src="sources/js/editor.js"></script>
+    <script src="sources/js/sidebar.js"></script>
+    <script src="sources/js/chat.js"></script>
+    <script src="sources/js/agent-ui.js"></script>
+    <script src="sources/js/ui-panels.js"></script>
+    <script src="sources/js/history.js"></script>
+    <script src="sources/js/actions.js"></script>
+    <script src="sources/js/agent-run.js"></script>
+    <script src="sources/js/send.js"></script>
+    <script src="sources/js/palette.js"></script>
+    <script src="sources/js/shortcuts.js"></script>
+    <script src="sources/js/boot.js"></script>
     <script type="module" src="sources/js/editor-codemirror.js"></script>
   </body>
 </html>

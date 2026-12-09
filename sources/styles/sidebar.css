@@ -1,0 +1,238 @@
+/* ============================================================
+   sidebar.css — левая панель с деревом файлов
+   ============================================================ */
+
+.sidebar {
+  width: 320px;
+  min-width: 220px;
+  background: #252526;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition:
+    width 0.15s ease,
+    min-width 0.15s ease;
+}
+.sidebar.collapsed {
+  width: 0 !important;
+  min-width: 0 !important;
+}
+body.resizing .sidebar {
+  transition: none;
+}
+
+/* ============ Resizer ============ */
+.resizer {
+  width: 4px;
+  flex: 0 0 4px;
+  cursor: col-resize;
+  background: #333;
+  transition: background 0.15s ease;
+  z-index: 1;
+}
+.resizer:hover,
+body.resizing .resizer {
+  background: #0e639c;
+}
+.sidebar.collapsed + .resizer {
+  display: none;
+}
+
+/* ============ Header ============ */
+.sidebar-header {
+  padding: 8px;
+  border-bottom: 1px solid #333;
+  display: flex;
+  gap: 6px;
+}
+.btn-open-folder {
+  width: 100%;
+  padding: 7px 12px;
+  background: #0e639c;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.btn-open-folder:hover {
+  background: #1177bb;
+}
+
+/* ============ Root path ============ */
+.sidebar-root {
+  padding: 6px 12px;
+  font-size: 11px;
+  font-family: "Consolas", monospace;
+  color: #888;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-bottom: 1px solid #333;
+}
+.sidebar-root:empty::before {
+  content: "Проект не выбран";
+  color: #666;
+  font-style: italic;
+}
+
+/* ============ Filter input ============ */
+.sidebar input[type="text"] {
+  margin: 8px 8px 0;
+  padding: 6px 8px;
+  background: #1e1e1e;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 3px;
+  font-size: 12px;
+}
+
+/* ============ Tools row ============ */
+.sidebar-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px;
+  font-size: 11px;
+  color: #aaa;
+  border-bottom: 1px solid #333;
+}
+.sidebar-tools #fileCount {
+  color: #666;
+  font-size: 11px;
+}
+.sidebar-tools button {
+  padding: 2px 8px;
+  font-size: 11px;
+  background: #333;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.sidebar-tools button:hover {
+  background: #444;
+  color: #fff;
+}
+.sidebar-tools .spacer {
+  flex: 1;
+}
+
+/* ============ File tree ============ */
+#fileList {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0 10px;
+  overflow-y: auto;
+  flex: 1;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  user-select: none;
+}
+.tree-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  cursor: pointer;
+  color: #ccc;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tree-item:hover {
+  background: #2a2d2e;
+}
+.tree-folder {
+  color: #ddd;
+}
+.tree-folder .name {
+  font-weight: 500;
+}
+.tree-item.active {
+  background: #094771 !important;
+  color: #fff;
+}
+.tree-item.used .name {
+  color: #6a9955;
+}
+.tree-item.active .name {
+  color: #fff;
+}
+.dirty-marker {
+  color: #e8b543;
+  font-weight: bold;
+  margin-left: 2px;
+}
+
+/* ============ Twisty ============ */
+.twisty {
+  display: inline-block;
+  width: 14px;
+  flex: 0 0 14px;
+  text-align: center;
+  color: #888;
+  font-size: 10px;
+  user-select: none;
+}
+.twisty.invisible {
+  visibility: hidden;
+}
+
+/* ============ Badges ============ */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 14px;
+  flex: 0 0 20px;
+  border-radius: 2px;
+  font-size: 9px;
+  font-weight: bold;
+  color: #fff;
+  letter-spacing: 0.2px;
+}
+.badge.smali {
+  background: #4a7;
+}
+.badge.js {
+  background: #b8a000;
+}
+.badge.ts {
+  background: #3178c6;
+}
+.badge.py {
+  background: #3572a5;
+}
+.badge.java {
+  background: #b07219;
+}
+.badge.json {
+  background: #8a7f3f;
+}
+.badge.other {
+  background: #555;
+  color: #ccc;
+}
+
+/* ============ File name ============ */
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* ============ Footer ============ */
+.sidebar-footer {
+  padding: 8px 12px;
+  border-top: 1px solid #333;
+  font-size: 10px;
+  color: #666;
+  text-align: center;
+  font-family: "Segoe UI", sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+}

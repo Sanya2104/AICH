@@ -1,0 +1,388 @@
+// sources/js/core.js
+// Фундамент: hljs-smali, DOM-константы, состояние, IPC, localStorage, базовые помощники.
+
+// ============ Smali language for highlight.js ============
+hljs.registerLanguage("smali", function () {
+  const INSTR =
+    "nop move move/from16 move/16 move-wide move-wide/from16 move-wide/16 " +
+    "move-object move-object/from16 move-object/16 move-result move-result-wide move-result-object " +
+    "move-exception return return-void return-wide return-object const const/4 const/16 const/high16 " +
+    "const-wide const-wide/16 const-wide/32 const-wide/high16 const-string const-string/jumbo " +
+    "const-class const-method-handle const-method-type monitor-enter monitor-exit check-cast instance-of " +
+    "array-length new-instance new-array filled-new-array filled-new-array/range fill-array-data throw " +
+    "goto goto/16 goto/32 packed-switch sparse-switch cmpl-float cmpg-float cmpl-double cmpg-double " +
+    "cmp-long if-eq if-ne if-lt if-ge if-gt if-le if-eqz if-nez if-ltz if-gez if-gtz if-lez " +
+    "aget aget-wide aget-object aget-boolean aget-byte aget-char aget-short " +
+    "aput aput-wide aput-object aput-boolean aput-byte aput-char aput-short " +
+    "iget iget-wide iget-object iget-boolean iget-byte iget-char iget-short " +
+    "iput iput-wide iput-object iput-boolean iput-byte iput-char iput-short " +
+    "sget sget-wide sget-object sget-boolean sget-byte sget-char sget-short " +
+    "sput sput-wide sput-object sput-boolean sput-byte sput-char sput-short " +
+    "invoke-virtual invoke-super invoke-direct invoke-static invoke-interface " +
+    "invoke-virtual/range invoke-super/range invoke-direct/range invoke-static/range invoke-interface/range " +
+    "invoke-custom invoke-polymorphic invoke-polymorphic/range " +
+    "neg-int not-int neg-long not-long neg-float neg-double " +
+    "int-to-long int-to-float int-to-double long-to-int long-to-float long-to-double " +
+    "float-to-int float-to-long float-to-double double-to-int double-to-long double-to-float " +
+    "int-to-byte int-to-char int-to-short " +
+    "add-int add-long add-float add-double sub-int sub-long sub-float sub-double " +
+    "mul-int mul-long mul-float mul-double div-int div-long div-float div-double " +
+    "rem-int rem-long rem-float rem-double and-int and-long or-int or-long xor-int xor-long " +
+    "shl-int shl-long shr-int shr-long ushr-int ushr-long " +
+    "add-int/2addr add-long/2addr add-float/2addr add-double/2addr " +
+    "sub-int/2addr sub-long/2addr sub-float/2addr sub-double/2addr " +
+    "mul-int/2addr mul-long/2addr mul-float/2addr mul-double/2addr " +
+    "div-int/2addr div-long/2addr div-float/2addr div-double/2addr " +
+    "rem-int/2addr rem-long/2addr rem-float/2addr rem-double/2addr " +
+    "and-int/2addr and-long/2addr or-int/2addr or-long/2addr xor-int/2addr xor-long/2addr " +
+    "shl-int/2addr shl-long/2addr shr-int/2addr shr-long/2addr ushr-int/2addr ushr-long/2addr " +
+    "add-int/lit16 add-int/lit8 rsub-int rsub-int/lit8 " +
+    "mul-int/lit16 mul-int/lit8 div-int/lit16 div-int/lit8 rem-int/lit16 rem-int/lit8 " +
+    "and-int/lit16 and-int/lit8 or-int/lit16 or-int/lit8 xor-int/lit16 xor-int/lit8 " +
+    "shl-int/lit8 shr-int/lit8 ushr-int/lit8";
+  return {
+    name: "Smali",
+    aliases: ["dalvik"],
+    case_insensitive: false,
+    keywords: INSTR,
+    contains: [
+      hljs.COMMENT("#", "$"),
+      { className: "string", begin: '"', end: '"', illegal: "\\n" },
+      { className: "meta", begin: /^[ \t]*\.[a-zA-Z][a-zA-Z0-9_]*/ },
+      { className: "symbol", begin: /:[a-zA-Z_][a-zA-Z0-9_]*/ },
+      { className: "type", begin: /L[a-zA-Z0-9_/$]+;/ },
+      {
+        className: "number",
+        variants: [
+          { begin: /\b-?0x[0-9a-fA-F]+[LlSsTt]?\b/ },
+          { begin: /\b-?\d+\.\d+([eE][+-]?\d+)?[fFdD]?\b/ },
+          { begin: /\b-?\d+[LlSsTt]?\b/ },
+        ],
+      },
+      { className: "variable", begin: /\b[vp]\d+\b/ },
+    ],
+  };
+});
+
+// ============ DOM ============
+const chatMessagesEl = document.getElementById("chatMessages");
+const chatInputEl = document.getElementById("chatInput");
+const modelSelectEl = document.getElementById("modelSelect");
+const sendBtn = document.getElementById("sendBtn");
+const cancelBtn = document.getElementById("cancelBtn");
+const quickBtn = document.getElementById("quickBtn");
+const fullBtn = document.getElementById("fullBtn");
+const projectProgressEl = document.getElementById("projectProgress");
+const contextFileEl = document.getElementById("contextFile");
+const openEditorBtn = document.getElementById("openEditorBtn");
+const clearContextBtn = document.getElementById("clearContextBtn");
+const agentModeEl = document.getElementById("agentMode");
+const agentToggleLabel = document.getElementById("agentToggleLabel");
+const autoApproveEl = document.getElementById("autoApprove");
+const autoApproveLabel = document.getElementById("autoApproveLabel");
+const thinkModeEl = document.getElementById("thinkMode");
+const thinkToggleLabel = document.getElementById("thinkToggleLabel");
+const sidebarEl = document.getElementById("sidebar");
+const sidebarToggleEl = document.getElementById("sidebarToggle");
+const resizerEl = document.getElementById("resizer");
+const tokenCounterEl = document.getElementById("tokenCounter");
+const selfEditIndicator = document.getElementById("selfEditIndicator");
+const restartBtn = document.getElementById("restartBtn");
+
+const editorModal = document.getElementById("editorModal");
+const editorTitle = document.getElementById("editorTitle");
+const codeInput = document.getElementById("codeInput");
+const codeMirrorHost = document.getElementById("codeMirrorHost");
+const editorTabBar = document.getElementById("editorTabBar");
+const codeView = document.getElementById("codeView");
+const codeViewCode = codeView.querySelector("code");
+const editModeBtn = document.getElementById("editModeBtn");
+const viewModeBtn = document.getElementById("viewModeBtn");
+const structureBtn = document.getElementById("structureBtn");
+const saveBtn = document.getElementById("saveBtn");
+const selectionAnalyzeBtn = document.getElementById("selectionAnalyzeBtn");
+
+const projectHistoryBtn = document.getElementById("projectHistoryBtn");
+const projectHistoryModal = document.getElementById("projectHistoryModal");
+const phFilterInput = document.getElementById("phFilterInput");
+const phSnapshotsEl = document.getElementById("phSnapshots");
+const phDiffTitle = document.getElementById("phDiffTitle");
+const phDiffContent = document.getElementById("phDiffContent");
+const phRestoreBtn = document.getElementById("phRestoreBtn");
+
+const searchModal = document.getElementById("searchModal");
+const searchQuery = document.getElementById("searchQuery");
+const searchCase = document.getElementById("searchCase");
+const searchRegex = document.getElementById("searchRegex");
+const searchStatus = document.getElementById("searchStatus");
+const searchResults = document.getElementById("searchResults");
+
+const commandPalette = document.getElementById("commandPalette");
+const cpInput = document.getElementById("cpInput");
+const cpList = document.getElementById("cpList");
+
+const structureModal = document.getElementById("structureModal");
+const structureBody = document.getElementById("structureBody");
+const structureTitle = document.getElementById("structureTitle");
+
+const fileListEl = document.getElementById("fileList");
+const filterInput = document.getElementById("filterInput");
+const rootPathEl = document.getElementById("rootPath");
+const fileCountEl = document.getElementById("fileCount");
+
+// ============ State ============
+const chatHistory = [];
+let currentFiles = [];
+let currentRoot = "";
+let usedFiles = new Set();
+let viewMode = "edit";
+let currentStructure = null;
+let msgId = 0;
+let expandedFolders = new Set();
+let busy = false;
+let agentRunning = false;
+let projectSnapshots = [];
+let selectedSnapshotTimestamp = null;
+let selectedSnapshotPath = null;
+let selfEdit = false;
+const SELF_CRITICAL_BASENAMES = new Set([
+  "index.js",
+  "main.js",
+  "editor-codemirror.js",
+  "index.html",
+  "main.css",
+]);
+const expandedSnapshots = new Set();
+const pending = new Map();
+const MAX_RENDERED = 3000;
+const AGENT_BASE_STEPS = 15;
+const AGENT_HARD_LIMIT_DEFAULT = 40;
+const AGENT_HARD_LIMIT_MAX = 100;
+const AGENT_TIME_BUDGET_MS = 5 * 60 * 1000;
+const AGENT_LOOP_WINDOW = 3;
+const AGENT_IDLE_LIMIT = 25; // УВЕЛИЧЕНО С 10 ДО 25
+const AGENT_PROGRESS_WINDOW = 5;
+const CHAT_INPUT_MAX_HEIGHT = 240;
+const SIDEBAR_MIN_WIDTH = 220;
+const SIDEBAR_MAX_WIDTH = 600;
+const PATCH_PREVIEW_CHARS = 1200;
+const MAX_DIFF_LINES = 2000;
+const TOKENS_WARN = 4000;
+const TOKENS_DANGER = 8000;
+const COLLAPSE_CODE_LINES = 15;
+const SUMMARY_KEEP_LAST = 6;
+
+const openTabs = [];
+let activeTabIndex = -1;
+let cmReady = false;
+let progressTimer = null;
+let progressStartedAt = 0;
+
+// ============ Helpers ============
+function getPreferredProvider() {
+  const v = modelSelectEl.value;
+  return v === "auto" ? null : v;
+}
+function getThinking() {
+  return thinkModeEl.checked;
+}
+function getAutoApprove() {
+  return !!(autoApproveEl && autoApproveEl.checked);
+}
+function getAgentHardLimit() {
+  const el = document.getElementById("agentMaxSteps");
+  const val = el ? parseInt(el.value, 10) : NaN;
+  if (!Number.isFinite(val) || val < 5) return AGENT_HARD_LIMIT_DEFAULT;
+  return Math.min(val, AGENT_HARD_LIMIT_MAX);
+}
+function getExt(p) {
+  const i = p.lastIndexOf(".");
+  return i >= 0 ? p.slice(i).toLowerCase() : "";
+}
+function getActiveFile() {
+  return activeTabIndex >= 0 ? openTabs[activeTabIndex]?.path || "" : "";
+}
+function getActiveTab() {
+  return activeTabIndex >= 0 ? openTabs[activeTabIndex] : null;
+}
+function isDirty() {
+  const t = getActiveTab();
+  return t ? t.isDirty : false;
+}
+function badgeFor(p) {
+  const ext = getExt(p);
+  if (ext === ".smali") return { cls: "smali", label: "S" };
+  if (ext === ".js" || ext === ".mjs" || ext === ".cjs")
+    return { cls: "js", label: "JS" };
+  if (ext === ".ts") return { cls: "ts", label: "TS" };
+  if (ext === ".tsx" || ext === ".jsx")
+    return { cls: "ts", label: ext === ".jsx" ? "JX" : "TX" };
+  if (ext === ".py") return { cls: "py", label: "PY" };
+  if (ext === ".java") return { cls: "java", label: "J" };
+  if (ext === ".json") return { cls: "json", label: "{}" };
+  if (ext) return { cls: "other", label: ext.slice(1, 3).toUpperCase() };
+  return { cls: "other", label: "·" };
+}
+function langFor(p) {
+  const ext = getExt(p);
+  if (ext === ".smali") return "smali";
+  if (ext === ".js" || ext === ".mjs" || ext === ".cjs") return "javascript";
+  if (ext === ".ts") return "typescript";
+  if (ext === ".jsx" || ext === ".tsx") return "javascript";
+  if (ext === ".py") return "python";
+  if (ext === ".java") return "java";
+  if (ext === ".kt") return "kotlin";
+  if (ext === ".cs") return "csharp";
+  if (ext === ".go") return "go";
+  if (ext === ".rs") return "rust";
+  if (ext === ".c" || ext === ".h") return "c";
+  if (ext === ".cpp" || ext === ".cc" || ext === ".hpp") return "cpp";
+  if (ext === ".html" || ext === ".htm") return "xml";
+  if (ext === ".css" || ext === ".scss" || ext === ".sass" || ext === ".less")
+    return "css";
+  if (ext === ".json") return "json";
+  if (ext === ".xml") return "xml";
+  if (ext === ".yml" || ext === ".yaml") return "yaml";
+  if (ext === ".md" || ext === ".markdown") return "markdown";
+  if (ext === ".sh" || ext === ".bash") return "bash";
+  if (ext === ".ps1") return "powershell";
+  return null;
+}
+function formatBackupTime(timestamp) {
+  return timestamp.replace("T", " ").replace(/-(\d{2})-(\d{2})$/, ":$1:$2");
+}
+
+// ============ IPC ============
+window.ipcCall = (action, payload = {}) =>
+  new Promise((resolve) => {
+    const id = ++msgId;
+    pending.set(id, resolve);
+    window.ipc.postMessage(JSON.stringify({ id, action, payload }));
+  });
+
+window.onIpcResponse = (id, ok, data) => {
+  const resolve = pending.get(id);
+  if (resolve) {
+    pending.delete(id);
+    resolve({ ok, data });
+  }
+};
+window.onIpcProgress = (id, phase, msg) => {
+  projectProgressEl.textContent = msg;
+};
+
+// ============ Storage ============
+const STORAGE_KEY = "aich.state.v1";
+const MAX_SAVED_MESSAGES = 100;
+const MAX_SAVED_REASONING = 5000;
+
+function saveState() {
+  try {
+    const state = {
+      version: 1,
+      savedAt: Date.now(),
+      currentRoot,
+      activeFile: getActiveFile(),
+      model: modelSelectEl.value,
+      agentMode: agentModeEl.checked,
+      autoApprove: autoApproveEl ? autoApproveEl.checked : false,
+      thinkMode: thinkModeEl.checked,
+      agentMaxSteps: getAgentHardLimit(),
+      sidebarCollapsed: sidebarEl.classList.contains("collapsed"),
+      sidebarWidth: sidebarEl.style.width || null,
+      chatHistory: chatHistory
+        .filter(
+          (m) => m.kind !== "agent-action" && !m.isPending && !m.isSummary,
+        )
+        .slice(-MAX_SAVED_MESSAGES)
+        .map((m) => ({
+          role: m.role,
+          content: m.content,
+          timestamp: m.timestamp,
+          isError: m.isError || false,
+          filesUsed: m.filesUsed || undefined,
+          provider: m.provider || undefined,
+          savedContext: m.savedContext || undefined,
+          reasoning: m.reasoning
+            ? m.reasoning.length > MAX_SAVED_REASONING
+              ? m.reasoning.slice(0, MAX_SAVED_REASONING) + "\n... (обрезано)"
+              : m.reasoning
+            : undefined,
+        })),
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.warn("Save state:", e);
+  }
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const state = JSON.parse(raw);
+    if (!state || state.version !== 1) return null;
+    return state;
+  } catch {
+    return null;
+  }
+}
+
+async function restoreSession() {
+  const saved = loadState();
+  if (!saved) return;
+  if (saved.sidebarWidth) {
+    const w = parseInt(saved.sidebarWidth, 10);
+    if (Number.isFinite(w) && w >= SIDEBAR_MIN_WIDTH) {
+      const maxByWindow = Math.floor(window.innerWidth * 0.6);
+      const clamped = Math.min(
+        Math.max(w, SIDEBAR_MIN_WIDTH),
+        Math.min(SIDEBAR_MAX_WIDTH, maxByWindow),
+      );
+      sidebarEl.style.width = clamped + "px";
+    }
+  }
+  if (
+    saved.model &&
+    [...modelSelectEl.options].some((o) => o.value === saved.model)
+  )
+    modelSelectEl.value = saved.model;
+  if (saved.agentMaxSteps) {
+    const el = document.getElementById("agentMaxSteps");
+    if (el) el.value = String(saved.agentMaxSteps);
+  }
+  if (saved.agentMode) {
+    agentModeEl.checked = true;
+    agentToggleLabel.classList.add("active");
+  }
+  if (saved.autoApprove && autoApproveEl) {
+    autoApproveEl.checked = true;
+    if (autoApproveLabel) autoApproveLabel.classList.add("active");
+  }
+  if (saved.thinkMode) {
+    thinkModeEl.checked = true;
+    thinkToggleLabel.classList.add("active");
+  }
+  if (saved.sidebarCollapsed) {
+    sidebarEl.classList.add("collapsed");
+    sidebarToggleEl.textContent = "▶";
+  }
+  if (Array.isArray(saved.chatHistory) && saved.chatHistory.length) {
+    for (const m of saved.chatHistory) chatHistory.push(m);
+    renderChat();
+  }
+  if (saved.currentRoot) {
+    try {
+      await loadRoot(saved.currentRoot, { silent: true });
+      if (saved.activeFile) {
+        const stillExists = currentFiles.some(
+          (f) => f.path === saved.activeFile,
+        );
+        if (stillExists)
+          await openFile(saved.activeFile, { skipDirtyCheck: true });
+      }
+    } catch (e) {
+      console.warn("Restore session:", e);
+    }
+  }
+}

@@ -1,0 +1,382 @@
+/* ============================================================
+   modals.css — специализированные модалки:
+   поиск, палитра команд, история проекта.
+   Базовые .modal/.modal-content/.modal-header/.modal-body — в main.css.
+   ============================================================ */
+
+.modal-header .btn-cleanup {
+  background: #8b1a1a;
+  color: #fff;
+  border-color: #8b1a1a;
+}
+.modal-header .btn-cleanup:hover:not(:disabled) {
+  background: #b02525;
+  border-color: #b02525;
+}
+
+/* ============ Search modal ============ */
+.search-modal-content {
+  width: min(900px, 95vw);
+  height: min(700px, 88vh);
+}
+.search-body {
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+.search-controls {
+  padding: 10px 12px;
+  border-bottom: 1px solid #333;
+  background: #1e1e1e;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.search-controls input[type="text"] {
+  flex: 1;
+  min-width: 200px;
+  padding: 6px 10px;
+  background: #2d2d2d;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 3px;
+  font-family: "Consolas", monospace;
+  font-size: 13px;
+}
+.search-controls input[type="text"]:focus {
+  outline: none;
+  border-color: #0e639c;
+}
+.search-controls label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #aaa;
+  cursor: pointer;
+  user-select: none;
+}
+.search-controls label input {
+  accent-color: #0e639c;
+}
+.btn-search {
+  padding: 6px 16px;
+  background: #0e639c;
+  color: #fff;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.btn-search:hover:not(:disabled) {
+  background: #1177bb;
+}
+.search-status {
+  padding: 6px 12px;
+  font-size: 11px;
+  color: #888;
+  font-style: italic;
+  border-bottom: 1px solid #2a2a2a;
+  background: #252526;
+  min-height: 24px;
+}
+.search-status.error {
+  color: #f88;
+}
+.search-results {
+  flex: 1;
+  overflow-y: auto;
+  background: #2d2d2d;
+}
+.search-result-item {
+  padding: 6px 12px;
+  border-bottom: 1px solid #252525;
+  cursor: pointer;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+}
+.search-result-item:hover {
+  background: #2a2d2e;
+}
+.search-result-path {
+  color: #6a9955;
+  font-size: 11px;
+}
+.search-result-line {
+  color: #888;
+  margin-left: 6px;
+  font-size: 10px;
+}
+.search-result-preview {
+  color: #ccc;
+  margin-top: 2px;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-result-preview mark {
+  background: #4a3a1a;
+  color: #ffd966;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
+/* ============ Command palette ============ */
+.palette-modal {
+  align-items: flex-start !important;
+  padding-top: 80px;
+}
+.palette-content {
+  background: #252526;
+  border: 1px solid #444;
+  border-radius: 6px;
+  width: min(640px, 92vw);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+#cpInput {
+  width: 100%;
+  padding: 12px 14px;
+  background: #1e1e1e;
+  color: #eee;
+  border: none;
+  border-bottom: 1px solid #333;
+  font-size: 14px;
+  font-family: "Segoe UI", sans-serif;
+  outline: none;
+}
+#cpInput::placeholder {
+  color: #666;
+}
+.palette-list {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 400px;
+}
+.palette-item {
+  padding: 8px 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #ccc;
+  font-family: "Consolas", monospace;
+  border-bottom: 1px solid #2a2a2a;
+}
+.palette-item:hover {
+  background: #2a2d2e;
+}
+.palette-item.selected {
+  background: #094771;
+  color: #fff;
+}
+.palette-item .pi-icon {
+  width: 18px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.palette-item .pi-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-item .pi-hint {
+  color: #666;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.palette-section {
+  padding: 6px 14px;
+  font-size: 10px;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: #1e1e1e;
+  border-bottom: 1px solid #2a2a2a;
+}
+.palette-empty {
+  padding: 30px 20px;
+  text-align: center;
+  color: #666;
+  font-style: italic;
+  font-size: 12px;
+}
+
+/* ============ Project history modal ============ */
+.project-history-modal-content {
+  width: min(1200px, 96vw);
+  height: min(800px, 92vh);
+}
+.project-history-body {
+  padding: 0 !important;
+  overflow: hidden !important;
+  display: flex !important;
+  flex-direction: row;
+}
+.ph-sidebar {
+  width: 320px;
+  min-width: 220px;
+  flex-shrink: 0;
+  border-right: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+  background: #222;
+  overflow: hidden;
+}
+.ph-sidebar input[type="text"] {
+  margin: 8px;
+  padding: 6px 8px;
+  background: #1e1e1e;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 3px;
+  font-size: 12px;
+}
+.ph-sidebar input[type="text"]:focus {
+  outline: none;
+  border-color: #0e639c;
+}
+.ph-snapshots {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0 8px;
+}
+.ph-snapshot {
+  margin-bottom: 2px;
+}
+.ph-snapshot-header {
+  padding: 6px 12px;
+  cursor: pointer;
+  user-select: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #ccc;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+}
+.ph-snapshot-header:hover {
+  background: #2a2d2e;
+}
+.ph-snapshot-header .twisty {
+  color: #888;
+  font-size: 10px;
+  width: 12px;
+  flex-shrink: 0;
+}
+.ph-snapshot-header .ph-time {
+  color: #ddd;
+}
+.ph-snapshot-header .ph-count {
+  color: #888;
+  font-size: 10px;
+}
+.ph-snapshot-files {
+  display: none;
+}
+.ph-snapshot.expanded .ph-snapshot-files {
+  display: block;
+}
+.ph-file {
+  padding: 4px 12px 4px 30px;
+  cursor: pointer;
+  color: #bbb;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ph-file:hover {
+  background: #2a2d2e;
+}
+.ph-file.selected {
+  background: #094771;
+  color: #fff;
+}
+.ph-file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.ph-file-size {
+  color: #666;
+  font-size: 10px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.ph-diff-pane {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.ph-diff-header {
+  padding: 8px 12px;
+  border-bottom: 1px solid #333;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #1a1a1a;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+#phDiffTitle {
+  flex: 1;
+  color: #aaa;
+  font-family: "Consolas", monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ph-diff-content {
+  flex: 1;
+  overflow: auto;
+  background: #2d2d2d;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ============ History empty / restore ============ */
+.history-empty {
+  padding: 30px 20px;
+  text-align: center;
+  color: #666;
+  font-style: italic;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.history-error {
+  color: #f88;
+}
+.btn-restore {
+  padding: 4px 12px;
+  background: #5a3a9c;
+  color: white;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.btn-restore:hover:not(:disabled) {
+  background: #7148c2;
+}
+.btn-restore:disabled {
+  background: #333;
+  color: #666;
+  cursor: not-allowed;
+}
