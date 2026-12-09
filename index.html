@@ -5,14 +5,13 @@
     <title>AI-помощник по коду</title>
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
     <link rel="stylesheet" href="sources/styles/main.css" />
-    <style></style>
   </head>
   <body>
     <div class="body">
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
           <button class="btn-open-folder" onclick="pickFolder()">
-            📁 Открыть папку
+            📁 Открыть проект
           </button>
         </div>
         <div class="sidebar-root" id="rootPath" title=""></div>
@@ -31,6 +30,12 @@
         <ul id="fileList"></ul>
         <div class="sidebar-footer">Powered by Alex_Kuzmi444 (c) 2026</div>
       </aside>
+
+      <div
+        class="resizer"
+        id="resizer"
+        title="Перетащите, чтобы изменить ширину"
+      ></div>
 
       <main class="main">
         <div class="context-bar">
@@ -150,6 +155,15 @@
             style="display: none"
           >
             📋 Структура
+          </button>
+          <button
+            id="saveBtn"
+            class="btn-save"
+            onclick="saveCurrentFile()"
+            title="Сохранить (Ctrl+S)"
+            disabled
+          >
+            💾 Сохранить
           </button>
           <button
             class="close-btn"

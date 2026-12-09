@@ -2,7 +2,6 @@
 import { Application } from "@webviewjs/webview";
 import path from "path";
 import { fileURLToPath } from "url";
-import os from "os";
 import {
   readFile,
   readdir,
@@ -12,20 +11,16 @@ import {
   copyFile,
   access,
 } from "node:fs/promises";
-import { constants as FS_CONST } from "node:fs";
+import { constants as FS_CONST, mkdirSync } from "node:fs";
 import { exec } from "node:child_process";
 import { promisify } from "node:util";
 
 const execAsync = promisify(exec);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-const userDataPath = path.join(
-  os.homedir(),
-  "AppData",
-  "Local",
-  "AICodeHelper",
-  "WebView2Data",
-);
+// ---------- Локальная папка данных ----------
+const userDataPath = path.join(__dirname, ".data", "WebView2Data");
+mkdirSync(userDataPath, { recursive: true });
 process.env["WEBVIEW2_USER_DATA_FOLDER"] = userDataPath;
 
 // ---------- Провайдеры ----------
@@ -114,7 +109,6 @@ const GREP_MAX_FILES = 500;
 const GREP_MAX_MATCHES = 50;
 const BACKUP_DIR = ".ai-backups";
 
-// ---------- Инструкция для «размышления» ----------
 const THINKING_INSTRUCTION =
   "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
   "<thinking>...</thinking> — там перечисли шаги анализа, рассмотри варианты, отметь ключевые детали. " +
@@ -204,6 +198,7 @@ const IGNORE_DIRS = new Set([
   ".nuxt",
   "coverage",
   BACKUP_DIR,
+  ".data",
 ]);
 
 const SYSTEM_PROMPT =
@@ -220,10 +215,21 @@ const AGENT_SYSTEM_PROMPT =
   '  {"action":"read_file","path":"..."}\n' +
   '  {"action":"list_dir","path":"..."}\n' +
   '  {"action":"grep","pattern":"regex","path":"..."}\n' +
+  '  {"action":"apply_patch","path":"...","patches":[{"search":"...","replace":"..."}]}\n' +
   '  {"action":"write_file","path":"...","content":"..."}\n' +
   '  {"action":"done","message":"..."}\n\n' +
-  "Правила: работай только внутри проекта; сначала изучай через read_file/list_dir/grep; " +
-  "write_file заменяет файл целиком; одно действие за шаг; завершай через done.";
+  "Правила:\n" +
+  "- Работай только внутри проекта; пути относительны от корня.\n" +
+  "- Сначала изучай задачу через read_file/list_dir/grep — не гадай.\n" +
+  "- apply_patch — точечная правка СУЩЕСТВУЮЩЕГО файла. Для каждой пары {search, replace}: " +
+  "search должен встречаться в файле РОВНО ОДИН РАЗ и содержать 2-3 строки контекста вокруг изменения, " +
+  "чтобы не было неоднозначности. Все патчи одного apply_patch применяются АТОМАРНО: если хоть один search " +
+  "не найден или найден несколько раз — файл не меняется, действие вернёт ошибку. " +
+  "Не допускай пересечения search-фрагментов между патчами одного набора — применяй их последовательно и учитывай, " +
+  "что предыдущий replace может изменить контекст следующего search.\n" +
+  "- write_file — только для СОЗДАНИЯ НОВЫХ файлов. Не используй для правки существующих.\n" +
+  "- Одно действие за шаг. Завершай через done.\n" +
+  "- Не пиши ничего вне JSON.";
 
 let currentAnalysis = null;
 
@@ -236,19 +242,37 @@ const win = app.createBrowserWindow({
 
 win.registerProtocol("app", async (request) => {
   const url = new URL(request.url);
-  const filePath = path.join(
-    __dirname,
-    decodeURIComponent(url.pathname).replace(/^\/+/, ""),
-  );
+  const decodedPath = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+  const resolved = path.resolve(__dirname, decodedPath);
+  const rootResolved = path.resolve(__dirname);
+  if (
+    !resolved.startsWith(rootResolved + path.sep) &&
+    resolved !== rootResolved
+  ) {
+    return new Response("Forbidden", {
+      status: 403,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
+    });
+  }
   try {
-    const data = await readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase();
+    const data = await readFile(resolved);
+    const ext = path.extname(resolved).toLowerCase();
     const mimeTypes = {
       ".html": "text/html; charset=utf-8",
       ".js": "application/javascript; charset=utf-8",
       ".css": "text/css; charset=utf-8",
       ".json": "application/json; charset=utf-8",
       ".svg": "image/svg+xml",
+      ".woff": "font/woff",
+      ".woff2": "font/woff2",
+      ".ttf": "font/ttf",
+      ".otf": "font/otf",
+      ".eot": "application/vnd.ms-fontobject",
+      ".png": "image/png",
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".gif": "image/gif",
+      ".ico": "image/x-icon",
     };
     return new Response(data, {
       headers: { "Content-Type": mimeTypes[ext] || "application/octet-stream" },
@@ -268,7 +292,7 @@ async function pickFolder() {
   const script = `
 Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
-$d.Description = 'Выберите папку с проектом'
+$d.Description = 'Выберите папку проекта'
 $d.ShowNewFolderButton = $false
 $res = $d.ShowDialog()
 if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }
@@ -279,7 +303,7 @@ if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.Selected
     { windowsHide: true },
   );
   const folder = stdout.trim();
-  if (!folder) throw new Error("Папка не выбрана");
+  if (!folder) throw new Error("Проект не выбран");
   return folder;
 }
 
@@ -516,7 +540,6 @@ async function askAI(
 }
 
 // ---------- Анализ проекта ----------
-
 function priorityScore(file) {
   const depth = (file.path.match(/\//g) || []).length;
   const name = file.path.split("/").pop().toLowerCase();
@@ -690,7 +713,6 @@ async function analyzeProject(
 }
 
 // ---------- Полный анализ ----------
-
 function makeBatches(files) {
   const batches = [];
   let current = { paths: [], chars: 0 };
@@ -900,7 +922,6 @@ async function analyzeProjectFull(
 }
 
 // ---------- Агент ----------
-
 function extractAction(text) {
   const tryParse = (s) => {
     try {
@@ -1035,6 +1056,80 @@ async function agentExecute(root, toolAction) {
       return `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов).`;
     return `Найдено ${matches.length} совпадений (проверено ${scanned} файлов):\n${matches.join("\n")}`;
   }
+
+  // ---------- apply_patch ----------
+  if (action === "apply_patch") {
+    const relPath = toolAction.path;
+    if (!relPath) throw new Error("Не указан путь для apply_patch");
+
+    const patches = Array.isArray(toolAction.patches) ? toolAction.patches : [];
+    if (!patches.length) throw new Error("Пустой список патчей (patches)");
+
+    const fullPath = resolveInsideRoot(root, relPath);
+    let currentContent;
+    try {
+      const s = await stat(fullPath);
+      if (!s.isFile()) throw new Error("Не файл");
+      if (s.size > MAX_READ_BYTES)
+        throw new Error(
+          `Файл слишком большой: ${(s.size / 1024).toFixed(1)} KB`,
+        );
+      currentContent = await readFile(fullPath, "utf-8");
+    } catch (e) {
+      if (e.code === "ENOENT")
+        throw new Error(
+          `Файл ${relPath} не найден. Для создания нового файла используй write_file.`,
+        );
+      throw new Error(`Не удалось прочитать ${relPath}: ${e.message}`);
+    }
+
+    let newContent = currentContent;
+    const applied = [];
+
+    for (let i = 0; i < patches.length; i++) {
+      const p = patches[i];
+      const search = String(p?.search ?? "");
+      const replace = String(p?.replace ?? "");
+
+      if (!search) throw new Error(`Патч #${i + 1}: пустой search`);
+
+      const occurrences = newContent.split(search).length - 1;
+
+      if (occurrences === 0) {
+        const preview = search.slice(0, 80).replace(/\n/g, "⏎");
+        throw new Error(
+          `Патч #${i + 1}: фрагмент не найден в ${relPath}. ` +
+            `Начало фрагмента: "${preview}${search.length > 80 ? "…" : ""}". ` +
+            `Возможно, search отличается пробелами/переносами строк или контекст изменился после предыдущего патча.`,
+        );
+      }
+      if (occurrences > 1) {
+        const preview = search.slice(0, 80).replace(/\n/g, "⏎");
+        throw new Error(
+          `Патч #${i + 1}: фрагмент встречается ${occurrences} раз в ${relPath}. ` +
+            `Нужно расширить search (добавь 2-3 строки контекста), чтобы он был уникальным. ` +
+            `Начало фрагмента: "${preview}${search.length > 80 ? "…" : ""}".`,
+        );
+      }
+
+      // Заменяем ровно одно вхождение (split с 2 частями → join)
+      newContent = newContent.split(search).join(replace);
+      applied.push(i + 1);
+    }
+
+    // Атомарная запись с бэкапом (после всех проверок)
+    const backupRel = await backupExistingFile(root, relPath);
+    await writeFile(fullPath, newContent, "utf-8");
+
+    const delta = newContent.length - currentContent.length;
+    const deltaStr = delta >= 0 ? `+${delta}` : `${delta}`;
+    return (
+      `Файл ${relPath}: применено патчей ${applied.length} из ${patches.length}. ` +
+      `Размер: ${currentContent.length} → ${newContent.length} симв. (${deltaStr}). ` +
+      (backupRel ? `Резервная копия: ${backupRel}.` : "")
+    );
+  }
+
   if (action === "write_file") {
     const relPath = toolAction.path;
     if (!relPath) throw new Error("Не указан путь для write_file");
@@ -1081,6 +1176,16 @@ webview.onIpcMessage(async (message) => {
       case "read-file":
         result = await readFileInRoot(payload.root, payload.path);
         break;
+      case "save-file": {
+        const relPath = payload.path;
+        if (!relPath) throw new Error("Не указан путь для save-file");
+        const fullPath = resolveInsideRoot(payload.root, relPath);
+        await mkdir(path.dirname(fullPath), { recursive: true });
+        const content = String(payload.content ?? "");
+        await writeFile(fullPath, content, "utf-8");
+        result = { saved: true, path: relPath, size: content.length };
+        break;
+      }
       case "ask-ai": {
         const job = { controller: new AbortController(), cancelled: false };
         currentAnalysis = job;
