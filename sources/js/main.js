@@ -80,6 +80,8 @@ const sidebarEl = document.getElementById("sidebar");
 const sidebarToggleEl = document.getElementById("sidebarToggle");
 const resizerEl = document.getElementById("resizer");
 const tokenCounterEl = document.getElementById("tokenCounter");
+const selfEditIndicator = document.getElementById("selfEditIndicator");
+const restartBtn = document.getElementById("restartBtn");
 
 const editorModal = document.getElementById("editorModal");
 const editorTitle = document.getElementById("editorTitle");
@@ -136,6 +138,14 @@ let agentRunning = false;
 let projectSnapshots = [];
 let selectedSnapshotTimestamp = null;
 let selectedSnapshotPath = null;
+let selfEdit = false;
+const SELF_CRITICAL_BASENAMES = new Set([
+  "index.js",
+  "main.js",
+  "editor-codemirror.js",
+  "index.html",
+  "main.css",
+]);
 const expandedSnapshots = new Set();
 const pending = new Map();
 const MAX_RENDERED = 3000;
@@ -150,37 +160,30 @@ const TOKENS_DANGER = 8000;
 const COLLAPSE_CODE_LINES = 15;
 const SUMMARY_KEEP_LAST = 6;
 
-// Вкладки
-const openTabs = []; // { path, content, isDirty, cursor }
+const openTabs = [];
 let activeTabIndex = -1;
 let cmReady = false;
+let progressTimer = null;
+let progressStartedAt = 0;
 
-// ============ Обёртки редактора (CM6 / textarea) ============
 function isCmActive() {
   return cmReady && window.cm && window.cm.instance;
 }
-
 function getEditorValue() {
-  if (isCmActive()) return window.cm.instance.getValue();
-  return codeInput.value;
+  return isCmActive() ? window.cm.instance.getValue() : codeInput.value;
 }
-
 function setEditorValue(v, path) {
   if (isCmActive()) {
     window.cm.instance.setValue(v);
     if (path) window.cm.instance.setLanguage(path);
-  } else {
-    codeInput.value = v;
-  }
+  } else codeInput.value = v;
 }
-
 function getEditorSelection() {
   if (isCmActive()) return window.cm.instance.getSelection();
   const from = codeInput.selectionStart;
   const to = codeInput.selectionEnd;
   return { text: codeInput.value.slice(from, to), from, to };
 }
-
 function getEditorSelectionLineRange() {
   if (isCmActive()) return window.cm.instance.getSelectionLineRange();
   const from = codeInput.selectionStart;
@@ -190,18 +193,11 @@ function getEditorSelectionLineRange() {
     startLine + codeInput.value.slice(from, to).split("\n").length - 1;
   return { startLine, endLine };
 }
-
 function scrollEditorToLine(line) {
   if (isCmActive()) window.cm.instance.scrollToLine(line);
   else scrollToLineFallback(line);
 }
 
-function focusEditor() {
-  if (isCmActive()) window.cm.instance.focus();
-  else codeInput.focus();
-}
-
-// ============ Инициализация CM6 ============
 window.onCmLoaded = function () {
   try {
     cmReady = true;
@@ -211,43 +207,31 @@ window.onCmLoaded = function () {
       onChange: onEditorChange,
       onCursor: onEditorCursor,
     });
-    // Если есть активная вкладка — перенесём её содержимое в CM
     if (activeTabIndex >= 0) {
       const tab = openTabs[activeTabIndex];
       setEditorValue(tab.content, tab.path);
     }
-    // Спрятать textarea, показать CM
     codeInput.classList.add("cm-hidden");
     codeMirrorHost.style.display = "";
-    // Текущий режим: если "edit" — CM видим; если "view" — прячем через setViewMode
     setViewMode(viewMode);
   } catch (e) {
     console.error("CM init failed:", e);
     cmReady = false;
   }
 };
-
 function onEditorChange() {
   if (!isCmActive()) return;
-  if (activeTabIndex >= 0 && !openTabs[activeTabIndex].isDirty) {
-    setDirty(true);
-  }
-  if (
-    activeTabIndex >= 0 &&
-    getExt(openTabs[activeTabIndex].path) === ".smali"
-  ) {
+  if (activeTabIndex >= 0 && !openTabs[activeTabIndex].isDirty) setDirty(true);
+  if (activeTabIndex >= 0 && getExt(openTabs[activeTabIndex].path) === ".smali")
     currentStructure = parseSmaliStructure(getEditorValue());
-  }
   updateTokenCounter();
   updateSelectionButton();
 }
-
 function onEditorCursor() {
   updateSelectionButton();
   updateTokenCounter();
 }
 
-// ============ Сохранение состояния ============
 const STORAGE_KEY = "aich.state.v1";
 const MAX_SAVED_MESSAGES = 100;
 const MAX_SAVED_REASONING = 5000;
@@ -286,7 +270,7 @@ function saveState() {
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
-    console.warn("Не удалось сохранить состояние:", e);
+    console.warn("Save state:", e);
   }
 }
 
@@ -297,8 +281,7 @@ function loadState() {
     const state = JSON.parse(raw);
     if (!state || state.version !== 1) return null;
     return state;
-  } catch (e) {
-    console.warn("Не удалось прочитать состояние:", e);
+  } catch {
     return null;
   }
 }
@@ -306,7 +289,6 @@ function loadState() {
 async function restoreSession() {
   const saved = loadState();
   if (!saved) return;
-
   if (saved.sidebarWidth) {
     const w = parseInt(saved.sidebarWidth, 10);
     if (Number.isFinite(w) && w >= SIDEBAR_MIN_WIDTH) {
@@ -318,18 +300,14 @@ async function restoreSession() {
       sidebarEl.style.width = clamped + "px";
     }
   }
-
   if (
     saved.model &&
     [...modelSelectEl.options].some((o) => o.value === saved.model)
-  ) {
+  )
     modelSelectEl.value = saved.model;
-  }
   if (saved.agentMode) {
     agentModeEl.checked = true;
     agentToggleLabel.classList.add("active");
-    chatInputEl.placeholder =
-      'Опишите задачу для агента (например: "добавь функцию логирования в src/utils.js")…';
   }
   if (saved.thinkMode) {
     thinkModeEl.checked = true;
@@ -338,14 +316,11 @@ async function restoreSession() {
   if (saved.sidebarCollapsed) {
     sidebarEl.classList.add("collapsed");
     sidebarToggleEl.textContent = "▶";
-    sidebarToggleEl.title = "Показать панель файлов";
   }
-
   if (Array.isArray(saved.chatHistory) && saved.chatHistory.length) {
     for (const m of saved.chatHistory) chatHistory.push(m);
     renderChat();
   }
-
   if (saved.currentRoot) {
     try {
       await loadRoot(saved.currentRoot, { silent: true });
@@ -357,7 +332,7 @@ async function restoreSession() {
           await openFile(saved.activeFile, { skipDirtyCheck: true });
       }
     } catch (e) {
-      console.warn("Не удалось восстановить папку:", e);
+      console.warn("Restore session:", e);
     }
   }
 }
@@ -376,18 +351,15 @@ window.onIpcResponse = (id, ok, data) => {
     resolve({ ok, data });
   }
 };
-
 window.onIpcProgress = (id, phase, msg) => {
   projectProgressEl.textContent = msg;
 };
 
-// ============ Resizer ============
 function setupSidebarResizer() {
   if (!resizerEl) return;
-  let dragging = false;
-  let startX = 0;
-  let startWidth = 0;
-
+  let dragging = false,
+    startX = 0,
+    startWidth = 0;
   resizerEl.addEventListener("mousedown", (e) => {
     if (sidebarEl.classList.contains("collapsed")) return;
     if (e.button !== 0) return;
@@ -399,7 +371,6 @@ function setupSidebarResizer() {
     document.body.style.userSelect = "none";
     e.preventDefault();
   });
-
   document.addEventListener("mousemove", (e) => {
     if (!dragging) return;
     const delta = e.clientX - startX;
@@ -409,7 +380,6 @@ function setupSidebarResizer() {
     newWidth = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxAllowed, newWidth));
     sidebarEl.style.width = newWidth + "px";
   });
-
   document.addEventListener("mouseup", () => {
     if (!dragging) return;
     dragging = false;
@@ -423,9 +393,6 @@ function setupSidebarResizer() {
 function toggleSidebar() {
   const collapsed = sidebarEl.classList.toggle("collapsed");
   sidebarToggleEl.textContent = collapsed ? "▶" : "◀";
-  sidebarToggleEl.title = collapsed
-    ? "Показать панель файлов"
-    : "Скрыть панель файлов";
   saveState();
 }
 
@@ -436,20 +403,16 @@ function getPreferredProvider() {
 function getThinking() {
   return thinkModeEl.checked;
 }
-
 function getExt(p) {
   const i = p.lastIndexOf(".");
   return i >= 0 ? p.slice(i).toLowerCase() : "";
 }
-
 function getActiveFile() {
   return activeTabIndex >= 0 ? openTabs[activeTabIndex]?.path || "" : "";
 }
-
 function getActiveTab() {
   return activeTabIndex >= 0 ? openTabs[activeTabIndex] : null;
 }
-
 function isDirty() {
   const t = getActiveTab();
   return t ? t.isDirty : false;
@@ -498,16 +461,11 @@ function langFor(p) {
 
 async function pickFolder() {
   if (openTabs.some((t) => t.isDirty)) {
-    if (
-      !confirm(
-        "Есть несохранённые изменения в открытых вкладках. Сменить проект?",
-      )
-    )
-      return;
+    if (!confirm("Есть несохранённые изменения. Сменить проект?")) return;
   }
   const res = await window.ipcCall("pick-folder");
   if (!res.ok) {
-    alert("Ошибка выбора проекта: " + res.data);
+    alert("Ошибка: " + res.data);
     return;
   }
   await loadRoot(res.data);
@@ -529,12 +487,25 @@ async function loadRoot(root, opts = {}) {
   clearContextUI();
   fileCountEl.textContent = "Загрузка...";
 
+  try {
+    const selfRes = await window.ipcCall("is-self-edit", { root });
+    if (selfRes.ok) {
+      selfEdit = !!selfRes.data.isSelf;
+      if (selfEditIndicator)
+        selfEditIndicator.style.display = selfEdit ? "" : "none";
+      if (restartBtn) restartBtn.style.display = selfEdit ? "" : "none";
+    }
+  } catch {}
+
   const res = await window.ipcCall("list-files", { root });
   if (!res.ok) {
     fileCountEl.textContent = "";
-    if (!silent) alert("Не удалось прочитать папку: " + res.data);
+    if (!silent) alert("Не удалось: " + res.data);
     currentRoot = "";
     rootPathEl.textContent = "";
+    selfEdit = false;
+    if (selfEditIndicator) selfEditIndicator.style.display = "none";
+    if (restartBtn) restartBtn.style.display = "none";
     updateContextUI();
     throw new Error(res.data);
   }
@@ -553,14 +524,13 @@ function buildTree(files) {
     let acc = "";
     for (let i = 0; i < parts.length - 1; i++) {
       acc = acc ? acc + "/" + parts[i] : parts[i];
-      if (!node.children.has(parts[i])) {
+      if (!node.children.has(parts[i]))
         node.children.set(parts[i], {
           type: "folder",
           name: parts[i],
           path: acc,
           children: new Map(),
         });
-      }
       node = node.children.get(parts[i]);
     }
     const name = parts[parts.length - 1];
@@ -583,9 +553,7 @@ function renderFileList() {
   const autoExpand = q.length > 0;
   fileListEl.innerHTML = "";
   const ctx = { rendered: 0 };
-  const activeFile = getActiveFile();
-  const dirty = isDirty();
-  renderNode(tree, 0, fileListEl, autoExpand, ctx, activeFile, dirty);
+  renderNode(tree, 0, fileListEl, autoExpand, ctx, getActiveFile(), isDirty());
 }
 
 function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
@@ -650,7 +618,6 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
         const dirtyEl = document.createElement("span");
         dirtyEl.className = "dirty-marker";
         dirtyEl.textContent = "*";
-        dirtyEl.title = "Есть несохранённые изменения";
         li.appendChild(dirtyEl);
       }
       li.title = `${child.path}\n${(child.size / 1024).toFixed(1)} KB`;
@@ -689,7 +656,6 @@ function expandPathTo(relPath) {
   }
 }
 
-// ============ Вкладки редактора ============
 function renderTabBar() {
   if (!editorTabBar) return;
   if (!openTabs.length) {
@@ -717,7 +683,6 @@ function renderTabBar() {
     const closeBtn = document.createElement("span");
     closeBtn.className = "tab-close";
     closeBtn.textContent = "×";
-    closeBtn.title = "Закрыть вкладку";
     closeBtn.onclick = (e) => {
       e.stopPropagation();
       closeTab(i);
@@ -726,7 +691,6 @@ function renderTabBar() {
     el.onclick = () => switchTab(i);
     editorTabBar.appendChild(el);
   }
-  // Прокрутить активную вкладку в зону видимости
   requestAnimationFrame(() => {
     const active = editorTabBar.querySelector(".editor-tab.active");
     if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -738,20 +702,18 @@ function saveCurrentTabState() {
   const tab = openTabs[activeTabIndex];
   if (!tab) return;
   tab.content = getEditorValue();
-  if (isCmActive()) {
-    tab.cursor = window.cm.instance.getCursor();
-  } else {
-    tab.cursor = codeInput.selectionStart;
-  }
+  tab.cursor = isCmActive()
+    ? window.cm.instance.getCursor()
+    : codeInput.selectionStart;
 }
 
 function restoreTabState(index) {
   const tab = openTabs[index];
   if (!tab) return;
   setEditorValue(tab.content, tab.path);
-  if (isCmActive() && tab.cursor !== undefined) {
+  if (isCmActive() && tab.cursor !== undefined)
     window.cm.instance.setCursor(tab.cursor);
-  } else if (!isCmActive()) {
+  else if (!isCmActive()) {
     try {
       codeInput.setSelectionRange(tab.cursor || 0, tab.cursor || 0);
     } catch {}
@@ -777,11 +739,7 @@ async function closeTab(index) {
   if (index < 0 || index >= openTabs.length) return;
   const tab = openTabs[index];
   if (tab.isDirty) {
-    if (
-      !confirm(
-        `В файле ${tab.path} есть несохранённые изменения. Закрыть вкладку?`,
-      )
-    )
+    if (!confirm(`В файле ${tab.path} есть несохранённые изменения. Закрыть?`))
       return;
   }
   const wasActive = index === activeTabIndex;
@@ -797,37 +755,30 @@ async function closeTab(index) {
     activeTabIndex = newIndex;
     restoreTabState(newIndex);
     updateContextUI();
-  } else if (index < activeTabIndex) {
-    activeTabIndex--;
-  }
+  } else if (index < activeTabIndex) activeTabIndex--;
   renderTabBar();
   renderFileList();
   saveState();
 }
 
 async function openFile(relPath, opts = {}) {
-  // Если файл уже открыт — переключиться на вкладку
   const existingIdx = openTabs.findIndex((t) => t.path === relPath);
   if (existingIdx >= 0) {
     switchTab(existingIdx);
     editorModal.classList.add("open");
     return;
   }
-
   const res = await window.ipcCall("read-file", {
     root: currentRoot,
     path: relPath,
   });
   if (!res.ok) {
-    alert("Ошибка чтения: " + res.data);
+    alert("Ошибка: " + res.data);
     return;
   }
-
   saveCurrentTabState();
-
   const isSmali = getExt(relPath) === ".smali";
   structureBtn.style.display = isSmali ? "" : "none";
-
   openTabs.push({
     path: relPath,
     content: res.data,
@@ -838,7 +789,6 @@ async function openFile(relPath, opts = {}) {
   restoreTabState(activeTabIndex);
   if (isSmali) currentStructure = parseSmaliStructure(res.data);
   else currentStructure = null;
-
   setViewMode(isSmali ? "view" : "edit");
   updateContextUI();
   expandPathTo(relPath);
@@ -903,10 +853,7 @@ function clearContextUI() {
 
 function clearContext() {
   if (openTabs.some((t) => t.isDirty)) {
-    if (
-      !confirm("Есть несохранённые изменения в открытых вкладках. Закрыть все?")
-    )
-      return;
+    if (!confirm("Есть несохранённые изменения. Закрыть все?")) return;
   }
   clearContextUI();
   renderFileList();
@@ -916,22 +863,13 @@ function clearContext() {
 function openEditorModal() {
   if (openTabs.length) {
     editorModal.classList.add("open");
-    if (isCmActive()) {
-      // Дать CM пересчитать размеры после показа
-      setTimeout(() => window.cm.instance.requestMeasure(), 50);
-    }
+    if (isCmActive()) setTimeout(() => window.cm.instance.requestMeasure(), 50);
   }
 }
 
 async function closeEditorModal() {
   if (openTabs.some((t) => t.isDirty)) {
-    if (
-      !confirm(
-        "Есть несохранённые изменения в открытых вкладках. Закрыть редактор?",
-      )
-    )
-      return;
-    // Перечитываем все грязные файлы
+    if (!confirm("Есть несохранённые изменения. Закрыть редактор?")) return;
     for (const tab of openTabs) {
       if (tab.isDirty) {
         try {
@@ -966,7 +904,7 @@ async function saveCurrentFile() {
       content: getEditorValue(),
     });
     if (!res.ok) {
-      alert("Ошибка сохранения: " + res.data);
+      alert("Ошибка: " + res.data);
       saveBtn.textContent = originalText;
       saveBtn.disabled = false;
       return;
@@ -980,18 +918,16 @@ async function saveCurrentFile() {
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
   } catch (e) {
-    alert("Ошибка сохранения: " + (e.message || e));
+    alert("Ошибка: " + (e.message || e));
     saveBtn.textContent = originalText;
     saveBtn.disabled = false;
   }
 }
 
-// ============ Токены ============
 function estimateTokens(text) {
   const s = typeof text === "string" ? text : String(text ?? "");
   return Math.ceil(s.length / 4);
 }
-
 function updateTokenCounter() {
   if (!tokenCounterEl) return;
   const textPart = chatInputEl.value || "";
@@ -1009,21 +945,16 @@ function updateTokenCounter() {
   else tokenCounterEl.className = "token-counter";
 }
 
-// ============ Форматирование ============
 function formatBackupTime(timestamp) {
   return timestamp.replace("T", " ").replace(/-(\d{2})-(\d{2})$/, ":$1:$2");
 }
 
-// ============ Анализ выделенного ============
 function updateSelectionButton() {
   if (!selectionAnalyzeBtn) return;
   let hasSelection = false;
   if (viewMode === "edit" && getActiveFile()) {
     if (isCmActive())
-      hasSelection =
-        !window.cm.instance.getSelection().text.trim() === false
-          ? window.cm.instance.getSelection().text.length > 0
-          : false;
+      hasSelection = window.cm.instance.getSelection().text.length > 0;
     else hasSelection = codeInput.selectionStart !== codeInput.selectionEnd;
   }
   selectionAnalyzeBtn.disabled = !hasSelection || !getActiveFile() || busy;
@@ -1032,24 +963,21 @@ function updateSelectionButton() {
 async function analyzeSelection() {
   if (!getActiveFile() || busy) return;
   if (viewMode !== "edit") {
-    alert("Переключитесь в режим редактирования для анализа выделенного.");
+    alert("Переключитесь в режим редактирования.");
     return;
   }
   const sel = getEditorSelection();
   if (!sel.text.trim()) {
-    alert("Выделите фрагмент кода в редакторе.");
+    alert("Выделите фрагмент.");
     return;
   }
   const { startLine, endLine } = getEditorSelectionLineRange();
   const file = getActiveFile();
-
-  const prompt = `Проанализируй фрагмент файла ${file} (строки ${startLine}–${endLine}). Найди ошибки, объясни, что он делает, и предложи улучшения.`;
+  const prompt = `Проанализируй фрагмент ${file} (строки ${startLine}–${endLine}). Найди ошибки, объясни и предложи улучшения.`;
   editorModal.classList.remove("open");
-
   await sendCustomMessage(prompt, sel.text, `${file}:${startLine}-${endLine}`);
 }
 
-// ============ Чат: отрисовка ============
 function renderWithCodeBlocks(text) {
   const escaped = text
     .replace(/&/g, "&amp;")
@@ -1084,8 +1012,7 @@ function addMessage(role, content, opts = {}) {
 function renderChat() {
   chatMessagesEl.innerHTML = "";
   if (!chatHistory.length) {
-    chatMessagesEl.innerHTML =
-      '<div class="chat-empty">Начните диалог: задайте вопрос или опишите задачу.<br>Для операций с файлами включите 🤖 Агент. 🧠 Размышление включит пошаговое рассуждение перед ответом.</div>';
+    chatMessagesEl.innerHTML = '<div class="chat-empty">Начните диалог.</div>';
     return;
   }
   for (let i = 0; i < chatHistory.length; i++) {
@@ -1102,7 +1029,6 @@ function renderMessage(msg, idx) {
   el.className = "chat-message " + (msg.isError ? "error" : msg.role);
   if (msg.isPending) el.classList.add("pending");
   if (msg.isSummary) el.classList.add("summary-message");
-
   const meta = document.createElement("div");
   meta.className = "meta";
   const who = msg.role === "user" ? "Вы" : "AI";
@@ -1113,8 +1039,7 @@ function renderMessage(msg, idx) {
   if (msg.provider) extras.push(msg.provider);
   if (msg.reasoning) extras.push("🧠");
   if (msg.isSummary) extras.push("📦 summary");
-  const suffix = extras.length ? " · " + extras.join(" · ") : "";
-  meta.textContent = `${who} · ${time}${suffix}`;
+  meta.textContent = `${who} · ${time}${extras.length ? " · " + extras.join(" · ") : ""}`;
   el.appendChild(meta);
 
   if (msg.reasoning) {
@@ -1132,9 +1057,8 @@ function renderMessage(msg, idx) {
 
   const body = document.createElement("div");
   body.className = "content";
-  if (msg.role === "user" || msg.isError) {
-    body.textContent = msg.content;
-  } else {
+  if (msg.role === "user" || msg.isError) body.textContent = msg.content;
+  else {
     body.innerHTML = renderWithCodeBlocks(msg.content);
     body.querySelectorAll("pre code").forEach((block) => {
       if (window.hljs && !block.classList.contains("hljs")) {
@@ -1162,49 +1086,41 @@ function renderMessage(msg, idx) {
   ) {
     const actions = document.createElement("div");
     actions.className = "msg-actions";
-
     const regenBtn = document.createElement("button");
     regenBtn.className = "msg-action-btn";
     regenBtn.textContent = "↻ Регенерировать";
     regenBtn.onclick = () => regenerateMessage(idx);
     actions.appendChild(regenBtn);
-
     const contBtn = document.createElement("button");
     contBtn.className = "msg-action-btn";
     contBtn.textContent = "⏵ Продолжить";
     contBtn.onclick = () => continueMessage(idx);
     actions.appendChild(contBtn);
-
     const copyBtn = document.createElement("button");
     copyBtn.className = "msg-action-btn";
     copyBtn.textContent = "📋 Копировать";
     copyBtn.onclick = async () => {
       try {
         await navigator.clipboard.writeText(msg.content);
-        copyBtn.textContent = "✓ Скопировано";
+        copyBtn.textContent = "✓";
         setTimeout(() => (copyBtn.textContent = "📋 Копировать"), 1200);
       } catch {}
     };
     actions.appendChild(copyBtn);
-
     el.appendChild(actions);
   }
-
   return el;
 }
 
-// ============ Регенерация и продолжение ============
 async function regenerateMessage(idx) {
   if (busy) return;
   const msg = chatHistory[idx];
   if (!msg || msg.role !== "assistant") return;
-
   const ctx = msg.savedContext;
   if (!ctx) {
-    alert("Не удалось восстановить контекст запроса.");
+    alert("Контекст потерян.");
     return;
   }
-
   msg.isPending = true;
   msg.content = "";
   msg.reasoning = "";
@@ -1212,7 +1128,6 @@ async function regenerateMessage(idx) {
   renderChat();
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
-
   try {
     let res;
     if (ctx.mode === "ask" || !ctx.mode) {
@@ -1230,10 +1145,7 @@ async function regenerateMessage(idx) {
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
       });
-    } else {
-      res = { ok: false, data: "Неизвестный режим регенерации" };
-    }
-
+    } else res = { ok: false, data: "Неизвестный режим" };
     if (res.ok) {
       const r = res.data;
       if (r.content !== undefined) {
@@ -1247,11 +1159,11 @@ async function regenerateMessage(idx) {
         msg.filesUsed = r.filesUsed;
       }
     } else {
-      msg.content = "Ошибка регенерации: " + res.data;
+      msg.content = "Ошибка: " + res.data;
       msg.isError = true;
     }
   } catch (e) {
-    msg.content = "Ошибка регенерации: " + (e.message || e);
+    msg.content = "Ошибка: " + (e.message || e);
     msg.isError = true;
   } finally {
     msg.isPending = false;
@@ -1267,10 +1179,8 @@ async function continueMessage(idx) {
   const msg = chatHistory[idx];
   if (!msg || msg.role !== "assistant") return;
   const ctx = msg.savedContext || { prompt: "", code: "", filePath: "" };
-  const prevContent = msg.content;
-  const continuePrompt = `Продолжи свой предыдущий ответ с того места, где ты остановился. Не повторяй то, что уже написано, — продолжай с последней фразы. Предыдущий ответ:\n\n${prevContent}`;
-
-  addMessage("user", "[Продолжить предыдущий ответ]");
+  const continuePrompt = `Продолжи предыдущий ответ. Не повторяй написанное. Предыдущий ответ:\n\n${msg.content}`;
+  addMessage("user", "[Продолжить]");
   await sendCustomMessage(continuePrompt, ctx.code || "", ctx.filePath || "", {
     silentUser: true,
   });
@@ -1280,13 +1190,10 @@ async function sendCustomMessage(prompt, code, filePath, opts = {}) {
   if (busy) return;
   const preferredProvider = getPreferredProvider();
   const thinking = getThinking();
-
   if (!opts.silentUser) addMessage("user", prompt);
-
   const assistantMsg = addMessage("assistant", "", { isPending: true });
   setBusy(true);
   projectProgressEl.textContent = thinking ? "Размышляю…" : "";
-
   try {
     const res = await window.ipcCall("ask-ai", {
       prompt,
@@ -1295,14 +1202,12 @@ async function sendCustomMessage(prompt, code, filePath, opts = {}) {
       preferredProvider,
       thinking,
     });
-
     const idx = chatHistory.indexOf(assistantMsg);
     if (idx < 0) return;
-
     if (!res.ok) {
       chatHistory[idx] = {
         role: "assistant",
-        content: "Не удалось получить ответ:\n" + res.data,
+        content: "Не удалось: " + res.data,
         isError: true,
         timestamp: Date.now(),
       };
@@ -1332,11 +1237,10 @@ async function sendCustomMessage(prompt, code, filePath, opts = {}) {
   }
 }
 
-// ============ Агент ============
 function truncatePatchText(text, max = PATCH_PREVIEW_CHARS) {
   const s = String(text ?? "");
   if (s.length <= max) return s;
-  return s.slice(0, max) + `\n... (показано ${max} из ${s.length} символов)`;
+  return s.slice(0, max) + `\n... (показано ${max} из ${s.length})`;
 }
 
 function renderPatchPreview(patches) {
@@ -1367,19 +1271,20 @@ function renderPatchPreview(patches) {
   if (patches.length > MAX_SHOWN) {
     const more = document.createElement("div");
     more.className = "patch-more";
-    more.textContent = `… и ещё ${patches.length - MAX_SHOWN} патч(ей)`;
+    more.textContent = `… и ещё ${patches.length - MAX_SHOWN}`;
     wrap.appendChild(more);
   }
   return wrap;
 }
 
+// ИСПРАВЛЕНО: предупреждение "Критичный файл" — только для записи
 function renderAgentCard(msg) {
   const el = document.createElement("div");
   el.className = "agent-card" + (msg.status === "done" ? " executed" : "");
   const header = document.createElement("div");
   header.className = "agent-card-header";
   if (msg.status === "done") header.textContent = "✓ Действие выполнено";
-  else if (msg.status === "denied") header.textContent = "✕ Действие отклонено";
+  else if (msg.status === "denied") header.textContent = "✕ Отклонено";
   else header.textContent = "🔧 AI хочет выполнить действие";
   el.appendChild(header);
   const body = document.createElement("div");
@@ -1392,6 +1297,20 @@ function renderAgentCard(msg) {
     t.className = "action-target";
     t.textContent = msg.toolAction.path;
     body.appendChild(t);
+    // Показываем предупреждение только для write-actions на критичных файлах
+    const isWrite =
+      msg.toolAction.action === "write_file" ||
+      msg.toolAction.action === "apply_patch";
+    if (
+      isWrite &&
+      selfEdit &&
+      SELF_CRITICAL_BASENAMES.has(msg.toolAction.path.split("/").pop())
+    ) {
+      const warn = document.createElement("div");
+      warn.className = "action-warning";
+      warn.textContent = "⚠ Критичный файл AICH";
+      body.appendChild(warn);
+    }
   }
   if (msg.toolAction.pattern) {
     const t = document.createElement("div");
@@ -1402,16 +1321,13 @@ function renderAgentCard(msg) {
   if (
     msg.toolAction.action === "apply_patch" &&
     Array.isArray(msg.toolAction.patches)
-  ) {
+  )
     body.appendChild(renderPatchPreview(msg.toolAction.patches));
-  }
   if (msg.toolAction.action === "write_file" && msg.toolAction.content) {
     const pre = document.createElement("pre");
     const c = msg.toolAction.content;
     pre.textContent =
-      c.length > 1500
-        ? c.slice(0, 1500) + `\n... (показано 1500 из ${c.length} символов)`
-        : c;
+      c.length > 1500 ? c.slice(0, 1500) + `\n... (${c.length})` : c;
     body.appendChild(pre);
   }
   el.appendChild(body);
@@ -1445,7 +1361,7 @@ function renderAgentCard(msg) {
   } else if (msg.status === "denied") {
     const st = document.createElement("div");
     st.className = "agent-card-status";
-    st.textContent = "Действие отклонено пользователем.";
+    st.textContent = "Отклонено.";
     el.appendChild(st);
   }
   return el;
@@ -1458,13 +1374,10 @@ function escapeHtml(s) {
     .replace(/>/g, "&gt;");
 }
 
-// ============ Суммаризация ============
 async function summarizeHistory() {
   if (busy) return;
   if (chatHistory.length < SUMMARY_KEEP_LAST + 2) {
-    alert(
-      `Слишком короткая история для сжатия (минимум ${SUMMARY_KEEP_LAST + 2} сообщений).`,
-    );
+    alert("Мало сообщений.");
     return;
   }
   const keepFrom = chatHistory.length - SUMMARY_KEEP_LAST;
@@ -1477,23 +1390,16 @@ async function summarizeHistory() {
     alert("Нечего сжимать.");
     return;
   }
-
-  const ok = confirm(
-    `Сжать ${toSummarize.length} старых сообщений в summary?\n\nПоследние ${SUMMARY_KEEP_LAST} сообщений останутся.`,
-  );
-  if (!ok) return;
-
+  if (!confirm(`Сжать ${toSummarize.length} сообщений?`)) return;
   setBusy(true);
-  projectProgressEl.textContent = "Сжимаю историю…";
-
+  projectProgressEl.textContent = "Сжимаю…";
   try {
-    const preferredProvider = getPreferredProvider();
     const res = await window.ipcCall("summarize-chat", {
       messages: toSummarize.map((m) => ({ role: m.role, content: m.content })),
-      preferredProvider,
+      preferredProvider: getPreferredProvider(),
     });
     if (!res.ok) {
-      alert("Ошибка сжатия: " + res.data);
+      alert("Ошибка: " + res.data);
       return;
     }
     const summaryText = String(res.data || "").trim();
@@ -1501,10 +1407,9 @@ async function summarizeHistory() {
       alert("Пустой ответ.");
       return;
     }
-
     const summaryMsg = {
       role: "assistant",
-      content: `📦 **Сжатая история** (${toSummarize.length} сообщений):\n\n${summaryText}`,
+      content: `📦 **Сжатая история** (${toSummarize.length}):\n\n${summaryText}`,
       timestamp: Date.now(),
       isSummary: true,
     };
@@ -1523,11 +1428,11 @@ async function summarizeHistory() {
 
 function clearChat() {
   if (agentRunning) {
-    alert("Дождитесь завершения агента.");
+    alert("Дождитесь агента.");
     return;
   }
   if (!chatHistory.length) return;
-  if (!confirm("Очистить историю чата?")) return;
+  if (!confirm("Очистить чат?")) return;
   chatHistory.length = 0;
   renderChat();
   saveState();
@@ -1547,6 +1452,21 @@ function setBusy(isBusy) {
   updateSelectionButton();
 }
 
+function startProgressTimer(prefix) {
+  stopProgressTimer();
+  progressStartedAt = Date.now();
+  progressTimer = setInterval(() => {
+    const s = Math.floor((Date.now() - progressStartedAt) / 1000);
+    projectProgressEl.textContent = `${prefix} ${s}с`;
+  }, 1000);
+}
+function stopProgressTimer() {
+  if (progressTimer) {
+    clearInterval(progressTimer);
+    progressTimer = null;
+  }
+}
+
 function resizeChatInput() {
   chatInputEl.style.height = "auto";
   chatInputEl.style.height =
@@ -1563,6 +1483,19 @@ async function cancelAnalysis() {
   } catch {}
 }
 
+async function restartApp() {
+  if (!confirm("Перезапустить AICH? Несохранённые вкладки пропадут.")) return;
+  try {
+    restartBtn.disabled = true;
+    restartBtn.textContent = "⏳ Перезапуск…";
+    await window.ipcCall("restart-app");
+  } catch (e) {
+    alert("Ошибка: " + (e.message || e));
+    restartBtn.disabled = false;
+    restartBtn.textContent = "🔄 Перезапустить";
+  }
+}
+
 async function sendMessage() {
   if (busy) return;
   const text = chatInputEl.value.trim();
@@ -1573,11 +1506,7 @@ async function sendMessage() {
 
   if (agentModeEl.checked) {
     if (!currentRoot) {
-      addMessage(
-        "assistant",
-        "Сначала откройте проект (📁 Открыть проект в левой панели).",
-        { isError: true },
-      );
+      addMessage("assistant", "Сначала откройте проект.", { isError: true });
       return;
     }
     await runAgent(text, preferredProvider);
@@ -1587,68 +1516,67 @@ async function sendMessage() {
   addMessage("user", text);
   chatInputEl.value = "";
   resizeChatInput();
-
   const assistantMsg = addMessage("assistant", "", { isPending: true });
   setBusy(true);
-  projectProgressEl.textContent = thinking ? "Размышляю…" : "";
+  startProgressTimer(thinking ? "🧠 Думаю…" : "Запрос…");
 
   let res, action, savedContext;
-  if (activeFile) {
-    action = "ask-ai";
-    savedContext = {
-      mode: "ask",
-      prompt: text,
-      code: getEditorValue() || "",
-      filePath: activeFile,
-      preferredProvider,
-      thinking,
-    };
-    res = await window.ipcCall(action, {
-      prompt: text,
-      code: getEditorValue() || "",
-      filePath: activeFile,
-      preferredProvider,
-      thinking,
-    });
-  } else if (currentRoot) {
-    action = "analyze-project";
-    savedContext = {
-      mode: "analyze-project",
-      prompt: text,
-      root: currentRoot,
-      preferredProvider,
-      thinking,
-    };
-    projectProgressEl.textContent = thinking
-      ? "Анализ проекта (с размышлением)…"
-      : "Анализ проекта…";
-    res = await window.ipcCall(action, {
-      root: currentRoot,
-      prompt: text,
-      preferredProvider,
-      thinking,
-    });
-  } else {
-    action = "ask-ai";
-    savedContext = {
-      mode: "ask",
-      prompt: text,
-      code: "",
-      filePath: "",
-      preferredProvider,
-      thinking,
-    };
-    res = await window.ipcCall(action, {
-      prompt: text,
-      code: "",
-      filePath: "",
-      preferredProvider,
-      thinking,
-    });
+  try {
+    if (activeFile) {
+      action = "ask-ai";
+      savedContext = {
+        mode: "ask",
+        prompt: text,
+        code: getEditorValue() || "",
+        filePath: activeFile,
+        preferredProvider,
+        thinking,
+      };
+      res = await window.ipcCall(action, {
+        prompt: text,
+        code: getEditorValue() || "",
+        filePath: activeFile,
+        preferredProvider,
+        thinking,
+      });
+    } else if (currentRoot) {
+      action = "analyze-project";
+      savedContext = {
+        mode: "analyze-project",
+        prompt: text,
+        root: currentRoot,
+        preferredProvider,
+        thinking,
+      };
+      res = await window.ipcCall(action, {
+        root: currentRoot,
+        prompt: text,
+        preferredProvider,
+        thinking,
+      });
+    } else {
+      action = "ask-ai";
+      savedContext = {
+        mode: "ask",
+        prompt: text,
+        code: "",
+        filePath: "",
+        preferredProvider,
+        thinking,
+      };
+      res = await window.ipcCall(action, {
+        prompt: text,
+        code: "",
+        filePath: "",
+        preferredProvider,
+        thinking,
+      });
+    }
+  } finally {
+    stopProgressTimer();
+    setBusy(false);
+    projectProgressEl.textContent = "";
   }
-
-  setBusy(false);
-  projectProgressEl.textContent = "";
 
   const idx = chatHistory.indexOf(assistantMsg);
   if (idx >= 0) {
@@ -1657,9 +1585,7 @@ async function sendMessage() {
       const isCancelled = /отменено/i.test(errMsg);
       chatHistory[idx] = {
         role: "assistant",
-        content: isCancelled
-          ? "Отменено пользователем."
-          : "Не удалось получить ответ:\n" + errMsg,
+        content: isCancelled ? "Отменено." : "Не удалось:\n" + errMsg,
         isError: true,
         timestamp: Date.now(),
       };
@@ -1695,56 +1621,48 @@ async function sendMessage() {
 async function runProjectAnalysis(mode) {
   if (busy) return;
   if (!currentRoot) {
-    addMessage(
-      "assistant",
-      "Сначала откройте проект (📁 Открыть проект в левой панели).",
-      { isError: true },
-    );
+    addMessage("assistant", "Сначала откройте проект.", { isError: true });
     return;
   }
-
   const text = chatInputEl.value.trim();
   const preferredProvider = getPreferredProvider();
   const thinking = getThinking();
-
   const defaultPrompts = {
     quick: "Проанализируй проект: найди проблемы, баги и слабые места",
     full: "Проведи полный анализ всех файлов проекта: найди проблемы, баги, проблемы архитектуры",
   };
   const prompt = text || defaultPrompts[mode];
-
   if (mode === "full") {
-    const ok = confirm(
-      "Полный анализ обработает каждый файл проекта отдельными запросами к AI (3 параллельно).\nОриентировочно: до 1–2 минут на 200 файлов.\n\nЗапустить?",
-    );
-    if (!ok) return;
+    if (!confirm("Полный анализ: до 1–2 минут. Запустить?")) return;
   }
-
   if (text) addMessage("user", text);
   else
     addMessage(
       "user",
       "[" +
-        (mode === "full" ? "Полный анализ проекта" : "Быстрый анализ проекта") +
+        (mode === "full" ? "Полный анализ" : "Быстрый анализ") +
         (thinking ? " + 🧠" : "") +
         "]",
     );
   chatInputEl.value = "";
   resizeChatInput();
-
   const assistantMsg = addMessage("assistant", "", { isPending: true });
   setBusy(true);
-  projectProgressEl.textContent = "";
-
+  startProgressTimer("Анализ…");
   const action = mode === "full" ? "analyze-project-full" : "analyze-project";
-  const res = await window.ipcCall(action, {
-    root: currentRoot,
-    prompt,
-    preferredProvider,
-    thinking,
-  });
-  setBusy(false);
-
+  let res;
+  try {
+    res = await window.ipcCall(action, {
+      root: currentRoot,
+      prompt,
+      preferredProvider,
+      thinking,
+    });
+  } finally {
+    stopProgressTimer();
+    setBusy(false);
+    projectProgressEl.textContent = "";
+  }
   const idx = chatHistory.indexOf(assistantMsg);
   if (idx >= 0) {
     if (!res.ok) {
@@ -1752,21 +1670,13 @@ async function runProjectAnalysis(mode) {
       const isCancelled = /отменено/i.test(errMsg);
       chatHistory[idx] = {
         role: "assistant",
-        content: isCancelled
-          ? "Отменено пользователем."
-          : "Не удалось выполнить анализ:\n" + errMsg,
+        content: isCancelled ? "Отменено." : "Не удалось:\n" + errMsg,
         isError: true,
         timestamp: Date.now(),
       };
     } else {
-      const { answer, reasoning, filesUsed, filesProcessed, filesSkipped } =
-        res.data;
+      const { answer, reasoning, filesUsed } = res.data;
       usedFiles = new Set(filesUsed || []);
-      const parts = [];
-      if (filesProcessed) parts.push(`файлов: ${filesProcessed}`);
-      if (filesSkipped) parts.push(`пропущено: ${filesSkipped}`);
-      parts.push(`использовано: ${usedFiles.size}`);
-      projectProgressEl.textContent = `Готово (${parts.join(", ")})`;
       renderFileList();
       chatHistory[idx] = {
         role: "assistant",
@@ -1795,6 +1705,7 @@ function isWriteAction(toolAction) {
   );
 }
 
+// ИСПРАВЛЕНО: защита от "ложного done" — если агент сказал done, но не было ни одной записи
 async function runAgent(task, preferredProvider) {
   addMessage("user", task);
   chatInputEl.value = "";
@@ -1802,34 +1713,51 @@ async function runAgent(task, preferredProvider) {
   setBusy(true);
   agentRunning = true;
 
+  const fileMap = currentFiles
+    .slice(0, 60)
+    .map((f) => f.path)
+    .join("\n");
+  const fileMapBlock = currentFiles.length
+    ? `\n\nФайлы проекта (${currentFiles.length}${currentFiles.length > 60 ? ", первые 60" : ""}):\n${fileMap}`
+    : '\n\n(Проект пуст — начни с list_dir("."))';
+
   const history = [
     {
       role: "user",
       content:
         "Задача: " +
         task +
-        (getActiveFile()
-          ? `\n\nОткрытый файл (контекст): ${getActiveFile()}`
-          : ""),
+        fileMapBlock +
+        (getActiveFile() ? `\n\nОткрытый файл: ${getActiveFile()}` : ""),
     },
   ];
-  let step = 0,
-    finished = false;
+
+  let step = 0;
+  let finished = false;
+  let writesPerformed = 0;
+  let nudgeUsed = false;
 
   while (step < AGENT_MAX_STEPS && !finished) {
     step++;
-    projectProgressEl.textContent = `Агент: шаг ${step}/${AGENT_MAX_STEPS}…`;
+    startProgressTimer(`Агент: шаг ${step}/${AGENT_MAX_STEPS}`);
     const res = await window.ipcCall("agent-step", {
       root: currentRoot,
       history,
       preferredProvider,
     });
     if (!res.ok) {
-      addMessage("assistant", "Ошибка агента: " + res.data, { isError: true });
+      stopProgressTimer();
+      const errMsg = String(res.data);
+      if (/отменено/i.test(errMsg))
+        addMessage("assistant", "Агент остановлен пользователем.", {
+          isError: true,
+        });
+      else
+        addMessage("assistant", "Ошибка агента: " + errMsg, { isError: true });
       finished = true;
       break;
     }
-
+    stopProgressTimer();
     const toolAction = res.data.action;
     if (!toolAction || !toolAction.action) {
       addMessage("assistant", "Агент вернул некорректный ответ.", {
@@ -1838,11 +1766,39 @@ async function runAgent(task, preferredProvider) {
       finished = true;
       break;
     }
+
     if (toolAction.action === "done") {
+      // Защита от "ложного done": если ни одной записи не было и это не "вопрос"
+      const looksLikeModification =
+        /добав|измен|пропиш|созда|удал|замен|исправ|почин|рефактор|переимен|встав|запиш/i.test(
+          task,
+        );
+      if (writesPerformed === 0 && looksLikeModification && !nudgeUsed) {
+        nudgeUsed = true;
+        addMessage(
+          "assistant",
+          "⚠ Агент сказал «готово», но не внёс ни одного изменения. Прошу продолжить работу.",
+          { isError: true },
+        );
+        history.push({
+          role: "assistant",
+          content: JSON.stringify(toolAction),
+        });
+        history.push({
+          role: "user",
+          content:
+            "СТОП. Ты вернул done, но НЕ ВЫПОЛНИЛ НИ ОДНОГО изменения (не было apply_patch или write_file). " +
+            "Задача требует изменить файл. Продолжай: используй list_dir/grep чтобы найти нужный файл, " +
+            "затем apply_patch или write_file. НЕ ВОЗВРАЩАЙ done, пока реально не изменишь файл.",
+        });
+        continue;
+      }
+      // Честный done или задача была не про изменения — завершаем
       addMessage("assistant", toolAction.message || "Готово.");
       finished = true;
       break;
     }
+
     history.push({ role: "assistant", content: JSON.stringify(toolAction) });
 
     if (
@@ -1850,10 +1806,11 @@ async function runAgent(task, preferredProvider) {
       toolAction.path === getActiveFile() &&
       isDirty()
     ) {
-      const canProceed = confirm(
-        `В файле ${getActiveFile()} есть несохранённые изменения. Агент хочет его изменить.\n\nПродолжить? Файл будет сохранён.`,
-      );
-      if (!canProceed) {
+      if (
+        !confirm(
+          `В файле ${getActiveFile()} есть несохранённые изменения. Сохранить и продолжить?`,
+        )
+      ) {
         history.push({
           role: "user",
           content: "Пользователь отклонил действие.",
@@ -1864,7 +1821,27 @@ async function runAgent(task, preferredProvider) {
       if (isDirty()) {
         history.push({
           role: "user",
-          content: "Не удалось сохранить файл перед изменениями. Отменено.",
+          content: "Не удалось сохранить. Отменено.",
+        });
+        continue;
+      }
+    }
+
+    if (
+      selfEdit &&
+      isWriteAction(toolAction) &&
+      toolAction.path &&
+      SELF_CRITICAL_BASENAMES.has(toolAction.path.split("/").pop())
+    ) {
+      const canProceed = confirm(
+        `⚠ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
+          `• Будет создан бэкап\n• После применения потребуется перезапуск (🔄)\n` +
+          `• Если сломается — восстанавливать через .ai-backups или 📜 Историю\n\nПродолжить?`,
+      );
+      if (!canProceed) {
+        history.push({
+          role: "user",
+          content: "Пользователь отклонил изменение критичного файла.",
         });
         continue;
       }
@@ -1874,15 +1851,17 @@ async function runAgent(task, preferredProvider) {
     if (!allowed) {
       history.push({
         role: "user",
-        content: "Пользователь отклонил это действие.",
+        content: "Пользователь отклонил действие.",
       });
       continue;
     }
 
+    startProgressTimer("Выполняю");
     const execRes = await window.ipcCall("agent-execute", {
       root: currentRoot,
       toolAction,
     });
+    stopProgressTimer();
     let resultText;
     if (execRes.ok) {
       resultText =
@@ -1891,6 +1870,16 @@ async function runAgent(task, preferredProvider) {
         ":\n" +
         String(execRes.data).slice(0, 4000);
       updateCardStatus(toolAction, "done", String(execRes.data).slice(0, 300));
+      if (isWriteAction(toolAction)) writesPerformed++;
+      if (
+        selfEdit &&
+        isWriteAction(toolAction) &&
+        toolAction.path &&
+        SELF_CRITICAL_BASENAMES.has(toolAction.path.split("/").pop())
+      ) {
+        projectProgressEl.textContent =
+          "⚠ Изменён " + toolAction.path + " — требуется перезапуск (🔄)";
+      }
     } else {
       resultText = "ОШИБКА " + toolAction.action + ": " + execRes.data;
       updateCardStatus(
@@ -1902,7 +1891,6 @@ async function runAgent(task, preferredProvider) {
     history.push({ role: "user", content: resultText });
 
     if (isWriteAction(toolAction) && toolAction.path) {
-      // Перечитать файл, если открыт в какой-то вкладке
       const tabIdx = openTabs.findIndex((t) => t.path === toolAction.path);
       if (tabIdx >= 0) {
         try {
@@ -1934,13 +1922,11 @@ async function runAgent(task, preferredProvider) {
       }
     }
   }
-
+  stopProgressTimer();
   if (!finished && step >= AGENT_MAX_STEPS) {
-    addMessage(
-      "assistant",
-      `Достигнут лимит шагов агента (${AGENT_MAX_STEPS}).`,
-      { isError: true },
-    );
+    addMessage("assistant", `Лимит шагов (${AGENT_MAX_STEPS}).`, {
+      isError: true,
+    });
   }
   agentRunning = false;
   setBusy(false);
@@ -1975,20 +1961,18 @@ function updateCardStatus(toolAction, status, resultText) {
   saveState();
 }
 
-// ============ История проекта ============
 function openProjectHistory() {
   if (!currentRoot) return;
   projectHistoryModal.classList.add("open");
   loadProjectSnapshots();
 }
-
 function closeProjectHistory() {
   projectHistoryModal.classList.remove("open");
   selectedSnapshotTimestamp = null;
   selectedSnapshotPath = null;
   phSnapshotsEl.innerHTML = "";
   phDiffContent.innerHTML =
-    '<div class="history-empty">Выберите снимок и файл в левой панели</div>';
+    '<div class="history-empty">Выберите файл слева</div>';
   phDiffTitle.textContent = "Выберите файл слева";
   phRestoreBtn.disabled = true;
   phFilterInput.value = "";
@@ -1996,8 +1980,7 @@ function closeProjectHistory() {
 
 async function runCleanupBackups() {
   if (!currentRoot) return;
-  const ok = confirm("Удалить все снимки старше 30 дней из .ai-backups/?");
-  if (!ok) return;
+  if (!confirm("Удалить снимки старше 30 дней?")) return;
   try {
     const res = await window.ipcCall("cleanup-backups", {
       root: currentRoot,
@@ -2030,7 +2013,6 @@ async function loadProjectSnapshots() {
   selectedSnapshotTimestamp = null;
   selectedSnapshotPath = null;
   expandedSnapshots.clear();
-
   const res = await window.ipcCall("list-all-backups", { root: currentRoot });
   if (!res.ok) {
     phSnapshotsEl.innerHTML = `<div class="history-empty history-error">Ошибка: ${escapeHtml(String(res.data))}</div>`;
@@ -2038,8 +2020,7 @@ async function loadProjectSnapshots() {
   }
   projectSnapshots = res.data || [];
   if (!projectSnapshots.length) {
-    phSnapshotsEl.innerHTML =
-      '<div class="history-empty">Снимков пока нет.<br><br><small>Снимки создаются:<br>• при изменениях через агента<br>• при восстановлении</small></div>';
+    phSnapshotsEl.innerHTML = '<div class="history-empty">Снимков нет.</div>';
     return;
   }
   if (projectSnapshots.length)
@@ -2112,7 +2093,7 @@ function renderProjectSnapshots() {
   }
   if (!phSnapshotsEl.children.length) {
     phSnapshotsEl.innerHTML = q
-      ? '<div class="history-empty">Нет файлов, содержащих подстроку.</div>'
+      ? '<div class="history-empty">Нет совпадений.</div>'
       : '<div class="history-empty">Снимков нет.</div>';
   }
 }
@@ -2135,7 +2116,6 @@ async function selectSnapshotFile(timestamp, path, itemEl) {
   phDiffTitle.textContent = `${path} · ${formatBackupTime(timestamp)}`;
   phDiffContent.innerHTML = '<div class="history-empty">Загрузка…</div>';
   phRestoreBtn.disabled = true;
-
   const backupRes = await window.ipcCall("read-backup", {
     root: currentRoot,
     path,
@@ -2147,7 +2127,6 @@ async function selectSnapshotFile(timestamp, path, itemEl) {
   } catch {
     currentRes = { ok: false, data: null };
   }
-
   if (!backupRes.ok) {
     phDiffContent.innerHTML = `<div class="history-empty history-error">Ошибка: ${escapeHtml(String(backupRes.data))}</div>`;
     return;
@@ -2155,13 +2134,11 @@ async function selectSnapshotFile(timestamp, path, itemEl) {
   const oldText = String(backupRes.data);
   const currentExists = currentRes.ok;
   const newText = currentExists ? String(currentRes.data) : "";
-
   if (!currentExists) {
     phDiffContent.innerHTML = "";
     const note = document.createElement("div");
     note.className = "diff-note";
-    note.textContent =
-      "Текущая версия недоступна (файл удалён). Ниже — сохранённая версия.";
+    note.textContent = "Файл удалён. Показана сохранённая версия.";
     phDiffContent.appendChild(note);
     const pre = document.createElement("pre");
     pre.className = "diff-fallback-old";
@@ -2228,7 +2205,7 @@ function renderDiff(container, oldText, newText) {
   if (diff.tooLarge) {
     const note = document.createElement("div");
     note.className = "diff-note";
-    note.textContent = `Файл >${MAX_DIFF_LINES} строк. Показано «было» и «стало» целиком.`;
+    note.textContent = `Файл >${MAX_DIFF_LINES} строк.`;
     container.appendChild(note);
     const oldPre = document.createElement("pre");
     oldPre.className = "diff-fallback-old";
@@ -2282,19 +2259,19 @@ async function restoreSelectedFileFromSnapshot() {
   if (tab && tab.isDirty) {
     if (
       !confirm(
-        `В файле ${selectedSnapshotPath} есть несохранённые изменения.\n\nВосстановление заменит их.`,
+        `В ${selectedSnapshotPath} есть несохранённые изменения. Заменить?`,
       )
     )
       return;
   }
-  const ok = confirm(
-    `Восстановить ${selectedSnapshotPath} из ${formatBackupTime(selectedSnapshotTimestamp)}?\n\nТекущее состояние будет сохранено в бэкап.`,
-  );
-  if (!ok) return;
-
+  if (
+    !confirm(
+      `Восстановить ${selectedSnapshotPath} из ${formatBackupTime(selectedSnapshotTimestamp)}?`,
+    )
+  )
+    return;
   phRestoreBtn.disabled = true;
   phRestoreBtn.textContent = "⏳…";
-
   const res = await window.ipcCall("restore-backup", {
     root: currentRoot,
     path: selectedSnapshotPath,
@@ -2306,8 +2283,6 @@ async function restoreSelectedFileFromSnapshot() {
     alert("Ошибка: " + res.data);
     return;
   }
-
-  // Если файл открыт в вкладке — перечитать
   const tabIdx = openTabs.findIndex((t) => t.path === selectedSnapshotPath);
   if (tabIdx >= 0) {
     try {
@@ -2329,9 +2304,8 @@ async function restoreSelectedFileFromSnapshot() {
       }
     } catch {}
   }
-
-  const keepTs = selectedSnapshotTimestamp;
-  const keepPath = selectedSnapshotPath;
+  const keepTs = selectedSnapshotTimestamp,
+    keepPath = selectedSnapshotPath;
   await loadProjectSnapshots();
   selectedSnapshotTimestamp = keepTs;
   selectedSnapshotPath = keepPath;
@@ -2345,9 +2319,12 @@ async function restoreSelectedFileFromSnapshot() {
     );
     await selectSnapshotFile(keepTs, keepPath, itemEl);
   }
+  if (selfEdit && SELF_CRITICAL_BASENAMES.has(keepPath.split("/").pop())) {
+    projectProgressEl.textContent =
+      "⚠ Восстановлен " + keepPath + " — требуется перезапуск (🔄)";
+  }
 }
 
-// ============ Просмотр и редактор ============
 function setViewMode(mode) {
   viewMode = mode;
   if (mode === "view") {
@@ -2378,7 +2355,7 @@ function renderCodeView() {
   const lines = content.split("\n");
   const limited =
     lines.length > 5000
-      ? lines.slice(0, 5000).join("\n") + "\n\n... (показаны первые 5000 строк)"
+      ? lines.slice(0, 5000).join("\n") + "\n\n... (5000 строк)"
       : content;
   const lang = langFor(getActiveFile()) || "plaintext";
   try {
@@ -2491,7 +2468,6 @@ function openStructure() {
       const item = document.createElement("div");
       item.className = "struct-item";
       item.innerHTML = `<span class="line-num">${f.line}</span>${f.name} : ${f.type}`;
-      item.title = `${f.access} ${f.name}:${f.type}`;
       item.onclick = () => {
         scrollEditorToLine(f.line);
         closeStructure();
@@ -2508,7 +2484,6 @@ function openStructure() {
       const item = document.createElement("div");
       item.className = "struct-item";
       item.innerHTML = `<span class="line-num">${m.startLine}</span>${m.name}${m.signature}`;
-      item.title = `${m.name}${m.signature} — строки ${m.startLine}–${m.endLine}`;
       item.onclick = () => {
         scrollEditorToLine(m.startLine);
         closeStructure();
@@ -2518,13 +2493,11 @@ function openStructure() {
     structureBody.appendChild(sec);
   }
   if (!structureBody.children.length)
-    structureBody.innerHTML =
-      '<div style="color:#888">Не удалось извлечь структуру</div>';
+    structureBody.innerHTML = '<div style="color:#888">Не удалось</div>';
   structureTitle.textContent =
     "Структура: " + (getActiveFile().split("/").pop() || "");
   structureModal.classList.add("open");
 }
-
 function closeStructure() {
   structureModal.classList.remove("open");
 }
@@ -2543,7 +2516,6 @@ function scrollToLineFallback(lineNum) {
   );
 }
 
-// ============ Поиск по содержимому ============
 function openSearchModal() {
   if (!currentRoot) {
     alert("Сначала откройте проект.");
@@ -2552,13 +2524,10 @@ function openSearchModal() {
   searchModal.classList.add("open");
   setTimeout(() => searchQuery.focus(), 50);
 }
-
 function closeSearchModal() {
   searchModal.classList.remove("open");
 }
-
 let searchDebounceTimer = null;
-
 function debounceSearch() {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
@@ -2575,13 +2544,11 @@ async function runSearch() {
   const query = searchQuery.value.trim();
   if (!query) {
     searchStatus.textContent = "Введите запрос";
-    searchResults.innerHTML = "";
     return;
   }
   searchStatus.textContent = "Поиск…";
   searchStatus.classList.remove("error");
   searchResults.innerHTML = "";
-
   try {
     const res = await window.ipcCall("search-in-project", {
       root: currentRoot,
@@ -2598,10 +2565,10 @@ async function runSearch() {
     }
     const { results, truncated, scanned } = res.data;
     if (!results.length) {
-      searchStatus.textContent = `Ничего не найдено (проверено ${scanned} файлов).`;
+      searchStatus.textContent = `Ничего не найдено (${scanned} файлов).`;
       return;
     }
-    searchStatus.textContent = `Найдено ${results.length}${truncated ? " (обрезано)" : ""}. Проверено: ${scanned} файлов.`;
+    searchStatus.textContent = `Найдено ${results.length}${truncated ? " (обрезано)" : ""}.`;
     renderSearchResults(results, query);
   } catch (e) {
     searchStatus.textContent = "Ошибка: " + (e.message || e);
@@ -2628,24 +2595,6 @@ function renderSearchResults(results, query) {
     const preview = document.createElement("div");
     preview.className = "search-result-preview";
     preview.textContent = r.preview;
-    try {
-      if (!searchRegex.checked && query.length >= 2) {
-        const idx = searchCase.checked
-          ? r.preview.indexOf(query)
-          : r.preview.toLowerCase().indexOf(query.toLowerCase());
-        if (idx >= 0) {
-          const before = r.preview.slice(0, idx);
-          const match = r.preview.slice(idx, idx + query.length);
-          const after = r.preview.slice(idx + query.length);
-          preview.innerHTML =
-            escapeHtml(before) +
-            "<mark>" +
-            escapeHtml(match) +
-            "</mark>" +
-            escapeHtml(after);
-        }
-      }
-    } catch {}
     item.appendChild(preview);
     item.onclick = () => {
       closeSearchModal();
@@ -2666,59 +2615,47 @@ async function openFileAtLine(path, line) {
   }, 100);
 }
 
-// ============ Палитра команд ============
-const paletteState = {
-  items: [],
-  filtered: [],
-  selectedIndex: 0,
-};
+const paletteState = { items: [], filtered: [], selectedIndex: 0 };
 
 function buildPaletteItems() {
   const items = [];
-  // Команды
   items.push({
     type: "command",
     label: "📁 Открыть проект",
-    hint: "Открыть папку проекта",
     action: () => pickFolder(),
   });
   items.push({
     type: "command",
-    label: "🔍 Поиск по содержимому",
+    label: "🔍 Поиск",
     hint: "Ctrl+Shift+F",
     action: () => openSearchModal(),
   });
   items.push({
     type: "command",
-    label: "📜 История проекта",
-    hint: "Diff изменений",
+    label: "📜 История",
     action: () => openProjectHistory(),
     disabled: !currentRoot,
   });
   items.push({
     type: "command",
-    label: "🚀 Быстрый анализ проекта",
-    hint: "",
+    label: "🚀 Быстрый анализ",
     action: () => runProjectAnalysis("quick"),
     disabled: !currentRoot,
   });
   items.push({
     type: "command",
-    label: "🔬 Полный анализ проекта",
-    hint: "",
+    label: "🔬 Полный анализ",
     action: () => runProjectAnalysis("full"),
     disabled: !currentRoot,
   });
   items.push({
     type: "command",
-    label: "📦 Сжать историю чата",
-    hint: "",
+    label: "📦 Сжать историю",
     action: () => summarizeHistory(),
   });
   items.push({
     type: "command",
     label: "🗑 Очистить чат",
-    hint: "",
     action: () => clearChat(),
   });
   items.push({
@@ -2726,7 +2663,6 @@ function buildPaletteItems() {
     label: thinkModeEl.checked
       ? "🧠 Отключить размышление"
       : "🧠 Включить размышление",
-    hint: "",
     action: () => {
       thinkModeEl.checked = !thinkModeEl.checked;
       thinkModeEl.dispatchEvent(new Event("change"));
@@ -2735,7 +2671,6 @@ function buildPaletteItems() {
   items.push({
     type: "command",
     label: agentModeEl.checked ? "🤖 Отключить агента" : "🤖 Включить агента",
-    hint: "",
     action: () => {
       agentModeEl.checked = !agentModeEl.checked;
       agentModeEl.dispatchEvent(new Event("change"));
@@ -2746,13 +2681,18 @@ function buildPaletteItems() {
     label: sidebarEl.classList.contains("collapsed")
       ? "◀ Показать сайдбар"
       : "▶ Скрыть сайдбар",
-    hint: "",
     action: () => toggleSidebar(),
   });
+  if (selfEdit)
+    items.push({
+      type: "command",
+      label: "🔄 Перезапустить AICH",
+      action: () => restartApp(),
+    });
   if (getActiveFile()) {
     items.push({
       type: "command",
-      label: "💾 Сохранить файл",
+      label: "💾 Сохранить",
       hint: "Ctrl+S",
       action: () => saveCurrentFile(),
       disabled: !isDirty(),
@@ -2760,62 +2700,48 @@ function buildPaletteItems() {
     items.push({
       type: "command",
       label: "📝 Открыть редактор",
-      hint: "",
       action: () => openEditorModal(),
     });
     items.push({
       type: "command",
       label: "✕ Закрыть вкладку",
-      hint: "",
+      hint: "Ctrl+W",
       action: () => closeTab(activeTabIndex),
     });
-    items.push({
-      type: "command",
-      label: "✕ Убрать файл из контекста",
-      hint: "",
-      action: () => clearContext(),
-    });
   }
-  // Файлы
-  for (const f of currentFiles) {
+  for (const f of currentFiles)
     items.push({
       type: "file",
       label: "📄 " + f.path,
       hint: `${(f.size / 1024).toFixed(0)} KB`,
       action: () => openFile(f.path),
     });
-  }
   return items;
 }
 
 function openCommandPalette() {
   if (commandPalette.classList.contains("open")) return;
   paletteState.items = buildPaletteItems();
-  paletteState.filtered = paletteState.items.slice(0, 50);
+  paletteState.filtered = paletteState.items.slice(0, 100);
   paletteState.selectedIndex = 0;
   cpInput.value = "";
   renderPaletteList();
   commandPalette.classList.add("open");
   setTimeout(() => cpInput.focus(), 50);
 }
-
 function closeCommandPalette() {
   commandPalette.classList.remove("open");
 }
-
 function filterPalette() {
   const q = cpInput.value.trim().toLowerCase();
-  if (!q) {
-    paletteState.filtered = paletteState.items.slice(0, 100);
-  } else {
+  if (!q) paletteState.filtered = paletteState.items.slice(0, 100);
+  else
     paletteState.filtered = paletteState.items
       .filter((it) => it.label.toLowerCase().includes(q))
       .slice(0, 100);
-  }
   paletteState.selectedIndex = 0;
   renderPaletteList();
 }
-
 function renderPaletteList() {
   cpList.innerHTML = "";
   if (!paletteState.filtered.length) {
@@ -2835,9 +2761,6 @@ function renderPaletteList() {
     el.className =
       "palette-item" + (idx === paletteState.selectedIndex ? " selected" : "");
     if (item.disabled) el.style.opacity = "0.5";
-    const icon = document.createElement("span");
-    icon.className = "pi-icon";
-    icon.textContent = ""; // icon уже в label
     const label = document.createElement("span");
     label.className = "pi-label";
     label.textContent = item.label;
@@ -2857,7 +2780,6 @@ function renderPaletteList() {
     };
     cpList.appendChild(el);
   });
-  // Прокрутить активный
   requestAnimationFrame(() => {
     const active = cpList.querySelector(".palette-item.selected");
     if (active) active.scrollIntoView({ block: "nearest" });
@@ -2890,7 +2812,6 @@ cpInput.addEventListener("keydown", (e) => {
   }
 });
 
-// ============ Слушатели ============
 chatInputEl.addEventListener("input", resizeChatInput);
 chatInputEl.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -2901,32 +2822,15 @@ chatInputEl.addEventListener("keydown", (e) => {
     sendMessage();
   }
 });
-
 agentModeEl.addEventListener("change", () => {
   agentToggleLabel.classList.toggle("active", agentModeEl.checked);
-  if (agentModeEl.checked) {
-    chatInputEl.placeholder =
-      'Опишите задачу для агента (например: "добавь функцию логирования в src/utils.js")…';
-    projectProgressEl.textContent =
-      "🤖 Режим агента: каждое действие требует подтверждения";
-  } else {
-    chatInputEl.placeholder =
-      "Задайте вопрос, опишите задачу или попросите проанализировать…";
-    projectProgressEl.textContent = "";
-  }
   saveState();
 });
-
 thinkModeEl.addEventListener("change", () => {
   thinkToggleLabel.classList.toggle("active", thinkModeEl.checked);
-  if (thinkModeEl.checked)
-    projectProgressEl.textContent = "🧠 Размышление включено";
-  else if (!agentModeEl.checked) projectProgressEl.textContent = "";
   saveState();
 });
-
 modelSelectEl.addEventListener("change", saveState);
-
 codeInput.addEventListener("input", () => {
   if (!isDirty()) setDirty(true);
   if (getExt(getActiveFile()) === ".smali")
@@ -2937,28 +2841,23 @@ codeInput.addEventListener("input", () => {
 codeInput.addEventListener("select", updateSelectionButton);
 codeInput.addEventListener("keyup", updateSelectionButton);
 codeInput.addEventListener("mouseup", updateSelectionButton);
-
 searchQuery.addEventListener("input", debounceSearch);
 searchQuery.addEventListener("keydown", (e) => {
   if (e.key === "Enter") runSearch();
 });
-
 document.addEventListener("keydown", (e) => {
-  // Ctrl+K — палитра
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if (commandPalette.classList.contains("open")) closeCommandPalette();
     else openCommandPalette();
     return;
   }
-  // Ctrl+Shift+F — поиск
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     if (searchModal.classList.contains("open")) closeSearchModal();
     else openSearchModal();
     return;
   }
-  // Ctrl+W — закрыть текущую вкладку
   if (
     (e.ctrlKey || e.metaKey) &&
     !e.shiftKey &&
@@ -3005,7 +2904,6 @@ document.addEventListener("keydown", (e) => {
     if (isDirty()) saveCurrentFile();
   }
 });
-
 window.addEventListener("beforeunload", saveState);
 
 async function refreshProvidersStatus() {
@@ -3027,7 +2925,6 @@ async function refreshProvidersStatus() {
 setInterval(refreshProvidersStatus, 5000);
 setTimeout(refreshProvidersStatus, 1000);
 
-// Инициализация UI
 renderChat();
 updateContextUI();
 setupSidebarResizer();
@@ -3038,6 +2935,6 @@ renderTabBar();
   try {
     await restoreSession();
   } catch (e) {
-    console.warn("Не удалось восстановить сессию:", e);
+    console.warn("Restore:", e);
   }
 })();

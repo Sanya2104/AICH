@@ -3,6 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <title>AI-помощник по коду</title>
+    <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
     <link rel="stylesheet" href="sources/styles/main.css" />
   </head>
@@ -55,6 +56,13 @@
           </button>
           <span class="label">Контекст:</span>
           <span id="contextFile" class="path empty">файл не выбран</span>
+          <span
+            id="selfEditIndicator"
+            class="self-edit-indicator"
+            style="display: none"
+            title="Открыт сам AICH — включён режим self-edit"
+            >⚙ Self</span
+          >
           <button id="openEditorBtn" onclick="openEditorModal()" disabled>
             📝 Открыть редактор
           </button>
@@ -73,6 +81,15 @@
             disabled
           >
             📜 История проекта
+          </button>
+          <button
+            id="restartBtn"
+            class="btn-restart"
+            onclick="restartApp()"
+            style="display: none"
+            title="Перезапустить AICH (применить изменения)"
+          >
+            🔄 Перезапустить
           </button>
           <span class="spacer"></span>
           <button

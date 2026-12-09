@@ -1585,3 +1585,31 @@ body.resizing .resizer {
 #codeInput.cm-hidden {
   display: none !important;
 }
+
+/* ===== Self-edit индикатор ===== */
+.self-edit-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  background: #3a2a5c;
+  color: #d4c0f5;
+  border: 1px solid #5a3a9c;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  cursor: help;
+}
+
+.btn-restart {
+  background: #5a3a9c !important;
+  color: #fff !important;
+  border-color: #5a3a9c !important;
+  font-weight: 600;
+}
+.btn-restart:hover:not(:disabled) {
+  background: #7148c2 !important;
+  border-color: #7148c2 !important;
+}
