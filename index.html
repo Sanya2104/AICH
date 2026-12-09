@@ -24,6 +24,12 @@
         <div class="sidebar-tools">
           <span id="fileCount"></span>
           <span class="spacer"></span>
+          <button
+            onclick="openSearchModal()"
+            title="Поиск по содержимому (Ctrl+Shift+F)"
+          >
+            🔍
+          </button>
           <button onclick="expandAll()" title="Развернуть все папки">⊞</button>
           <button onclick="collapseAll()" title="Свернуть все папки">⊟</button>
         </div>
@@ -69,6 +75,18 @@
             📜 История проекта
           </button>
           <span class="spacer"></span>
+          <button
+            onclick="openCommandPalette()"
+            title="Палитра команд (Ctrl+K)"
+          >
+            ⌘ Команды
+          </button>
+          <button
+            onclick="summarizeHistory()"
+            title="Сжать старые сообщения в summary"
+          >
+            📦 Сжать историю
+          </button>
           <button onclick="clearChat()" title="Очистить историю">
             🗑 Очистить чат
           </button>
@@ -78,10 +96,7 @@
 
         <div class="chat-input-area">
           <div class="chat-controls">
-            <select
-              id="modelSelect"
-              title="Выберите провайдера (Авто = fallback по каскаду)"
-            >
+            <select id="modelSelect" title="Выберите провайдера">
               <option value="auto">🤖 Авто (fallback)</option>
               <option value="kilo-auto">Kilo Auto</option>
               <option value="pollinations-openai">Pollinations</option>
@@ -130,11 +145,14 @@
             </button>
           </div>
           <div class="chat-input-row">
-            <textarea
-              id="chatInput"
-              placeholder="Задайте вопрос, опишите задачу или попросите проанализировать… (Enter — отправить, Shift+Enter — новая строка)"
-              rows="1"
-            ></textarea>
+            <div class="chat-input-wrapper">
+              <textarea
+                id="chatInput"
+                placeholder="Задайте вопрос, опишите задачу или попросите проанализировать… (Enter — отправить, Shift+Enter — новая строка)"
+                rows="1"
+              ></textarea>
+              <div id="tokenCounter" class="token-counter"></div>
+            </div>
             <button id="sendBtn" onclick="sendMessage()">Отправить</button>
           </div>
         </div>
@@ -163,6 +181,15 @@
             📋 Структура
           </button>
           <button
+            id="selectionAnalyzeBtn"
+            class="btn-selection"
+            onclick="analyzeSelection()"
+            title="Анализ выделенного фрагмента"
+            disabled
+          >
+            🎯 Анализ выделенного
+          </button>
+          <button
             id="saveBtn"
             class="btn-save"
             onclick="saveCurrentFile()"
@@ -180,11 +207,21 @@
           </button>
         </div>
         <div class="modal-body editor-body">
+          <div
+            id="editorTabBar"
+            class="editor-tab-bar"
+            style="display: none"
+          ></div>
           <textarea
             id="codeInput"
             placeholder="Откройте файл из дерева слева..."
             spellcheck="false"
           ></textarea>
+          <div
+            id="codeMirrorHost"
+            class="code-mirror-host"
+            style="display: none"
+          ></div>
           <pre
             id="codeView"
             style="display: none"
@@ -217,6 +254,13 @@
       <div class="modal-content project-history-modal-content">
         <div class="modal-header">
           <h3 id="projectHistoryTitle">История проекта</h3>
+          <button
+            class="btn-cleanup"
+            onclick="runCleanupBackups()"
+            title="Удалить снимки старше 30 дней"
+          >
+            🧹 Очистить старые
+          </button>
           <button
             class="close-btn"
             onclick="closeProjectHistory()"
@@ -257,7 +301,57 @@
       </div>
     </div>
 
+    <div
+      id="searchModal"
+      class="modal"
+      onclick="if (event.target === this) closeSearchModal();"
+    >
+      <div class="modal-content search-modal-content">
+        <div class="modal-header">
+          <h3>🔍 Поиск по проекту</h3>
+          <button
+            class="close-btn"
+            onclick="closeSearchModal()"
+            title="Закрыть"
+          >
+            ×
+          </button>
+        </div>
+        <div class="modal-body search-body">
+          <div class="search-controls">
+            <input
+              type="text"
+              id="searchQuery"
+              placeholder="Строка или регулярное выражение..."
+            />
+            <label><input type="checkbox" id="searchCase" /> Aa</label>
+            <label><input type="checkbox" id="searchRegex" /> .*</label>
+            <button class="btn-search" onclick="runSearch()">Искать</button>
+          </div>
+          <div id="searchStatus" class="search-status"></div>
+          <div id="searchResults" class="search-results"></div>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="commandPalette"
+      class="modal palette-modal"
+      onclick="if (event.target === this) closeCommandPalette();"
+    >
+      <div class="palette-content">
+        <input
+          type="text"
+          id="cpInput"
+          placeholder="Введите команду или имя файла..."
+          autocomplete="off"
+        />
+        <div id="cpList" class="palette-list"></div>
+      </div>
+    </div>
+
     <script src="sources/js/highlight.min.js"></script>
     <script src="sources/js/main.js"></script>
+    <script type="module" src="sources/js/editor-codemirror.js"></script>
   </body>
 </html>

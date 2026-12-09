@@ -13,7 +13,6 @@ body {
   display: flex;
   flex-direction: column;
 }
-
 .body {
   display: flex;
   flex: 1;
@@ -39,7 +38,6 @@ body.resizing .sidebar {
   transition: none;
 }
 
-/* ===== Разделитель ===== */
 .resizer {
   width: 4px;
   flex: 0 0 4px;
@@ -169,6 +167,11 @@ body.resizing .resizer {
 }
 .tree-item.active .name {
   color: #fff;
+}
+.dirty-marker {
+  color: #e8b543;
+  font-weight: bold;
+  margin-left: 2px;
 }
 
 .twisty {
@@ -382,6 +385,71 @@ body.resizing .resizer {
   font-size: 11px;
   color: #6a9955;
   word-break: break-all;
+}
+
+/* Складные блоки кода */
+.code-block-details {
+  margin: 6px 0;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+  background: #1a1a1a;
+  overflow: hidden;
+}
+.code-block-details summary {
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 11px;
+  color: #888;
+  user-select: none;
+  list-style: none;
+  background: #222;
+  border-bottom: 1px solid #2a2a2a;
+}
+.code-block-details summary::-webkit-details-marker {
+  display: none;
+}
+.code-block-details summary::before {
+  content: "▶ ";
+  font-size: 9px;
+}
+.code-block-details[open] summary::before {
+  content: "▼ ";
+}
+.code-block-details summary:hover {
+  color: #aaa;
+}
+.code-block-details pre {
+  margin: 0 !important;
+  padding: 10px !important;
+  border-radius: 0 !important;
+}
+
+/* Кнопки под сообщением */
+.msg-actions {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #3a3a3a;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.msg-action-btn {
+  padding: 3px 10px;
+  font-size: 11px;
+  background: #333;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  cursor: pointer;
+  font-family: "Segoe UI", sans-serif;
+}
+.msg-action-btn:hover:not(:disabled) {
+  background: #444;
+  color: #fff;
+}
+.msg-action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .thinking-block {
@@ -613,7 +681,6 @@ body.resizing .resizer {
   color: #4a7;
   border-color: #4a7;
 }
-
 .think-toggle:hover {
   border-color: #7a6cd4;
   color: #a99cf5;
@@ -657,13 +724,20 @@ body.resizing .resizer {
   gap: 8px;
   align-items: flex-end;
 }
-#chatInput {
+.chat-input-wrapper {
   flex: 1;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+#chatInput {
+  width: 100%;
   background: #1e1e1e;
   color: #eee;
   border: 1px solid #444;
   border-radius: 6px;
-  padding: 10px 12px;
+  padding: 10px 12px 22px 12px;
   font-family: "Segoe UI", sans-serif;
   font-size: 14px;
   resize: none;
@@ -683,6 +757,24 @@ body.resizing .resizer {
   outline: none;
   border-color: #0e639c;
 }
+
+.token-counter {
+  position: absolute;
+  bottom: 4px;
+  right: 10px;
+  font-size: 10px;
+  color: #666;
+  font-family: "Consolas", monospace;
+  pointer-events: none;
+  user-select: none;
+}
+.token-counter.warn {
+  color: #e8b543;
+}
+.token-counter.danger {
+  color: #c33;
+}
+
 #sendBtn {
   padding: 0 22px;
   height: 42px;
@@ -795,6 +887,30 @@ body.resizing .resizer {
   color: #666;
   border-color: #444;
 }
+.modal-header .btn-selection {
+  background: #5a3a9c;
+  color: #fff;
+  border-color: #5a3a9c;
+}
+.modal-header .btn-selection:hover:not(:disabled) {
+  background: #7148c2;
+  border-color: #7148c2;
+}
+.modal-header .btn-selection:disabled {
+  background: #333;
+  color: #666;
+  border-color: #444;
+}
+.modal-header .btn-cleanup {
+  background: #8b1a1a;
+  color: #fff;
+  border-color: #8b1a1a;
+}
+.modal-header .btn-cleanup:hover:not(:disabled) {
+  background: #b02525;
+  border-color: #b02525;
+}
+
 .modal-body {
   padding: 12px 16px;
   overflow-y: auto;
@@ -881,7 +997,7 @@ body.resizing .resizer {
   z-index: 110;
 }
 
-/* ===== Patch preview (агент: apply_patch) ===== */
+/* Patch preview */
 .patch-preview {
   margin: 8px 0;
   display: flex;
@@ -929,7 +1045,7 @@ body.resizing .resizer {
   padding-left: 4px;
 }
 
-/* ===== Модалка "История проекта" ===== */
+/* Модалка "История проекта" */
 .project-history-modal-content {
   width: min(1200px, 96vw);
   height: min(800px, 92vh);
@@ -940,7 +1056,6 @@ body.resizing .resizer {
   display: flex !important;
   flex-direction: row;
 }
-
 .ph-sidebar {
   width: 320px;
   min-width: 220px;
@@ -1071,7 +1186,6 @@ body.resizing .resizer {
   line-height: 1.5;
 }
 
-/* ===== Diff-строки ===== */
 .diff-line {
   display: flex;
   font-family: "Consolas", monospace;
@@ -1154,7 +1268,6 @@ body.resizing .resizer {
   color: #a7f5a7;
 }
 
-/* ===== Общее ===== */
 .history-empty {
   padding: 30px 20px;
   text-align: center;
@@ -1183,4 +1296,292 @@ body.resizing .resizer {
   background: #333;
   color: #666;
   cursor: not-allowed;
+}
+
+/* Модалка поиска */
+.search-modal-content {
+  width: min(900px, 95vw);
+  height: min(700px, 88vh);
+}
+.search-body {
+  padding: 0 !important;
+  display: flex !important;
+  flex-direction: column;
+  overflow: hidden !important;
+}
+.search-controls {
+  padding: 10px 12px;
+  border-bottom: 1px solid #333;
+  background: #1e1e1e;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.search-controls input[type="text"] {
+  flex: 1;
+  min-width: 200px;
+  padding: 6px 10px;
+  background: #2d2d2d;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 3px;
+  font-family: "Consolas", monospace;
+  font-size: 13px;
+}
+.search-controls input[type="text"]:focus {
+  outline: none;
+  border-color: #0e639c;
+}
+.search-controls label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #aaa;
+  cursor: pointer;
+  user-select: none;
+}
+.search-controls label input {
+  accent-color: #0e639c;
+}
+.btn-search {
+  padding: 6px 16px;
+  background: #0e639c;
+  color: #fff;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.btn-search:hover:not(:disabled) {
+  background: #1177bb;
+}
+.search-status {
+  padding: 6px 12px;
+  font-size: 11px;
+  color: #888;
+  font-style: italic;
+  border-bottom: 1px solid #2a2a2a;
+  background: #252526;
+  min-height: 24px;
+}
+.search-status.error {
+  color: #f88;
+}
+.search-results {
+  flex: 1;
+  overflow-y: auto;
+  background: #2d2d2d;
+}
+.search-result-item {
+  padding: 6px 12px;
+  border-bottom: 1px solid #252525;
+  cursor: pointer;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+}
+.search-result-item:hover {
+  background: #2a2d2e;
+}
+.search-result-path {
+  color: #6a9955;
+  font-size: 11px;
+}
+.search-result-line {
+  color: #888;
+  margin-left: 6px;
+  font-size: 10px;
+}
+.search-result-preview {
+  color: #ccc;
+  margin-top: 2px;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.search-result-preview mark {
+  background: #4a3a1a;
+  color: #ffd966;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
+/* ===== Вкладки редактора ===== */
+.editor-tab-bar {
+  display: flex;
+  overflow-x: auto;
+  background: #1e1e1e;
+  border-bottom: 1px solid #333;
+  flex-shrink: 0;
+  min-height: 32px;
+  scrollbar-width: thin;
+  scrollbar-color: #444 #1e1e1e;
+}
+.editor-tab-bar::-webkit-scrollbar {
+  height: 6px;
+}
+.editor-tab-bar::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 3px;
+}
+.editor-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  background: #252526;
+  color: #ccc;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  border-right: 1px solid #333;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  flex-shrink: 0;
+  max-width: 220px;
+}
+.editor-tab:hover {
+  background: #2a2d2e;
+}
+.editor-tab.active {
+  background: #2d2d2d;
+  color: #fff;
+  border-bottom: 2px solid #0e639c;
+  padding-bottom: 4px;
+}
+.editor-tab .tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.editor-tab .tab-dirty {
+  color: #e8b543;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+.editor-tab .tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  color: #888;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.editor-tab .tab-close:hover {
+  background: #444;
+  color: #fff;
+}
+
+/* ===== CodeMirror host ===== */
+.code-mirror-host {
+  flex: 1;
+  overflow: hidden;
+  background: #282c34;
+  position: relative;
+}
+.code-mirror-host .cm-editor {
+  height: 100%;
+}
+.code-mirror-host .cm-scroller {
+  padding: 0 4px;
+}
+.code-mirror-host .cm-gutters {
+  background: #21252b;
+  border-right: 1px solid #333;
+}
+
+/* ===== Палитра команд ===== */
+.palette-modal {
+  align-items: flex-start !important;
+  padding-top: 80px;
+}
+.palette-content {
+  background: #252526;
+  border: 1px solid #444;
+  border-radius: 6px;
+  width: min(640px, 92vw);
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+#cpInput {
+  width: 100%;
+  padding: 12px 14px;
+  background: #1e1e1e;
+  color: #eee;
+  border: none;
+  border-bottom: 1px solid #333;
+  font-size: 14px;
+  font-family: "Segoe UI", sans-serif;
+  outline: none;
+}
+#cpInput::placeholder {
+  color: #666;
+}
+.palette-list {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 400px;
+}
+.palette-item {
+  padding: 8px 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #ccc;
+  font-family: "Consolas", monospace;
+  border-bottom: 1px solid #2a2a2a;
+}
+.palette-item:hover {
+  background: #2a2d2e;
+}
+.palette-item.selected {
+  background: #094771;
+  color: #fff;
+}
+.palette-item .pi-icon {
+  width: 18px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.palette-item .pi-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-item .pi-hint {
+  color: #666;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.palette-section {
+  padding: 6px 14px;
+  font-size: 10px;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  background: #1e1e1e;
+  border-bottom: 1px solid #2a2a2a;
+}
+.palette-empty {
+  padding: 30px 20px;
+  text-align: center;
+  color: #666;
+  font-style: italic;
+  font-size: 12px;
+}
+
+/* ===== Скрытие textarea при активном CM ===== */
+#codeInput.cm-hidden {
+  display: none !important;
 }

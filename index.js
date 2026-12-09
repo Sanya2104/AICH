@@ -10,9 +10,10 @@ import {
   writeFile,
   copyFile,
   access,
+  rm,
 } from "node:fs/promises";
 import { constants as FS_CONST, mkdirSync } from "node:fs";
-import { exec } from "node:child_process";
+import { exec, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
 const execAsync = promisify(exec);
@@ -86,7 +87,6 @@ const MAX_READ_BYTES = 1024 * 1024;
 const MAX_FILES = 5000;
 const MAX_DEPTH = 15;
 const SINGLE_FILE_CHARS = 12000;
-const SINGLE_FILE_CHARS_MIN = 5000;
 const MAX_FILES_IN_MAP = 120;
 const MAX_FILE_CONTEXT_CHARS = 4000;
 const MAX_TOTAL_CONTEXT_CHARS = 10000;
@@ -105,6 +105,8 @@ const GREP_MAX_FILES = 500;
 const GREP_MAX_MATCHES = 50;
 const BACKUP_DIR = ".ai-backups";
 const BACKUP_TIMESTAMP_RE = /^[0-9T-]+$/;
+const AI_IGNORE_FILE = ".aiignore";
+const SEARCH_MAX_RESULTS = 300;
 
 const THINKING_INSTRUCTION =
   "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
@@ -197,6 +199,8 @@ const IGNORE_DIRS = new Set([
   BACKUP_DIR,
   ".data",
 ]);
+
+const JS_EXTENSIONS = new Set([".js", ".mjs", ".cjs"]);
 
 const SYSTEM_PROMPT =
   "Ты — опытный программист-помощник, разбираешься в том числе в ассемблерах (Smali/Dalvik, ARM, x86) и байткоде. " +
@@ -293,7 +297,47 @@ if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.Selected
   return folder;
 }
 
-async function walkDir(dir, root, depth, counter) {
+async function loadAiIgnoreMatcher(root) {
+  const ignorePath = path.join(root, AI_IGNORE_FILE);
+  let content;
+  try {
+    content = await readFile(ignorePath, "utf-8");
+  } catch {
+    return () => false;
+  }
+  const lines = content
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"));
+  if (!lines.length) return () => false;
+  const matchers = [];
+  for (const raw of lines) {
+    if (raw.startsWith("!")) continue;
+    let p = raw;
+    const isDir = p.endsWith("/");
+    if (isDir) p = p.slice(0, -1);
+    const anchored = p.startsWith("/");
+    if (anchored) p = p.slice(1);
+    const hasSlash = p.includes("/");
+    const re = p
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*\*/g, "<<DS>>")
+      .replace(/\*/g, "[^/]*")
+      .replace(/<<DS>>/g, ".*")
+      .replace(/\?/g, ".");
+    let pattern;
+    if (anchored || hasSlash)
+      pattern = new RegExp("^" + re + (isDir ? "(?:/.*)?$" : "$"));
+    else pattern = new RegExp("(?:^|/)" + re + (isDir ? "(?:/.*)?$" : "$"));
+    try {
+      matchers.push(pattern);
+    } catch {}
+  }
+  if (!matchers.length) return () => false;
+  return (relPath) => matchers.some((m) => m.test(relPath));
+}
+
+async function walkDir(dir, root, depth, counter, isIgnored) {
   if (depth > MAX_DEPTH || counter.count >= MAX_FILES) return [];
   let entries;
   try {
@@ -306,19 +350,20 @@ async function walkDir(dir, root, depth, counter) {
     if (counter.count >= MAX_FILES) break;
     if (entry.name.startsWith(".")) continue;
     const full = path.join(dir, entry.name);
+    const rel = path.relative(root, full).replace(/\\/g, "/");
+    if (isIgnored && isIgnored(rel)) continue;
     if (entry.isDirectory()) {
       if (IGNORE_DIRS.has(entry.name)) continue;
-      results.push(...(await walkDir(full, root, depth + 1, counter)));
+      results.push(
+        ...(await walkDir(full, root, depth + 1, counter, isIgnored)),
+      );
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name).toLowerCase();
       if (!CODE_EXTENSIONS.has(ext)) continue;
       try {
         const s = await stat(full);
         if (s.size > MAX_READ_BYTES) continue;
-        results.push({
-          path: path.relative(root, full).replace(/\\/g, "/"),
-          size: s.size,
-        });
+        results.push({ path: rel, size: s.size });
         counter.count++;
       } catch {}
     }
@@ -327,8 +372,9 @@ async function walkDir(dir, root, depth, counter) {
 }
 
 async function listFiles(root) {
+  const isIgnored = await loadAiIgnoreMatcher(root);
   const counter = { count: 0 };
-  const list = await walkDir(root, root, 0, counter);
+  const list = await walkDir(root, root, 0, counter, isIgnored);
   list.sort((a, b) => a.path.localeCompare(b.path));
   return list;
 }
@@ -350,11 +396,28 @@ async function readFileInRoot(root, relPath) {
   return await readFile(fullPath, "utf-8");
 }
 
+// ---------- Синтаксическая проверка ----------
+async function syntaxCheck(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+  if (!JS_EXTENSIONS.has(ext)) return { ok: true };
+  return new Promise((resolve) => {
+    const proc = spawn(process.execPath, ["--check", filePath], {
+      windowsHide: true,
+    });
+    let stderr = "";
+    proc.stderr.on("data", (d) => (stderr += d.toString()));
+    proc.on("close", (code) => {
+      if (code === 0) resolve({ ok: true });
+      else resolve({ ok: false, error: stderr.trim().slice(0, 800) });
+    });
+    proc.on("error", (e) => resolve({ ok: false, error: e.message }));
+  });
+}
+
 // ---------- Бэкапы ----------
 function validateTimestamp(timestamp) {
-  if (typeof timestamp !== "string" || !BACKUP_TIMESTAMP_RE.test(timestamp)) {
+  if (typeof timestamp !== "string" || !BACKUP_TIMESTAMP_RE.test(timestamp))
     throw new Error("Некорректный идентификатор версии");
-  }
   return timestamp;
 }
 
@@ -393,7 +456,6 @@ async function listBackups(root, relPath) {
   return result;
 }
 
-// ---------- Все снимки проекта ----------
 async function listAllBackups(root) {
   const backupsDir = path.join(root, BACKUP_DIR);
   const snapshots = [];
@@ -421,9 +483,8 @@ async function listAllBackups(root) {
       for (const e of sub) {
         const full = path.join(dir, e.name);
         const rel = relBase ? relBase + "/" + e.name : e.name;
-        if (e.isDirectory()) {
-          await walkBackupDir(full, rel);
-        } else if (e.isFile()) {
+        if (e.isDirectory()) await walkBackupDir(full, rel);
+        else if (e.isFile()) {
           try {
             const s = await stat(full);
             files.push({ path: rel, size: s.size });
@@ -480,6 +541,111 @@ async function restoreBackup(root, relPath, timestamp) {
   };
 }
 
+async function dirSize(dir) {
+  let total = 0;
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) total += await dirSize(full);
+      else {
+        try {
+          total += (await stat(full)).size;
+        } catch {}
+      }
+    }
+  } catch {}
+  return total;
+}
+
+async function cleanupBackups(root, options = {}) {
+  const maxAgeDays = Math.max(1, Math.min(options.maxAgeDays || 30, 3650));
+  const backupsDir = path.join(root, BACKUP_DIR);
+  let entries;
+  try {
+    entries = await readdir(backupsDir, { withFileTypes: true });
+  } catch {
+    return { removed: 0, kept: 0, freedBytes: 0 };
+  }
+
+  const now = Date.now();
+  const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
+  let removed = 0,
+    kept = 0,
+    freedBytes = 0;
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (!BACKUP_TIMESTAMP_RE.test(entry.name)) continue;
+    const fullDir = path.join(backupsDir, entry.name);
+    let ts;
+    try {
+      const iso = entry.name.replace(/T(\d{2})-(\d{2})-(\d{2})$/, "T$1:$2:$3");
+      ts = new Date(iso + "Z").getTime();
+    } catch {}
+    if (ts && !isNaN(ts) && now - ts > maxAgeMs) {
+      try {
+        const size = await dirSize(fullDir);
+        await rm(fullDir, { recursive: true, force: true });
+        removed++;
+        freedBytes += size;
+      } catch {}
+    } else {
+      kept++;
+    }
+  }
+  return { removed, kept, freedBytes };
+}
+
+// ---------- Поиск по содержимому ----------
+async function searchInProject(root, query, options = {}) {
+  if (!query || typeof query !== "string") throw new Error("Пустой запрос");
+  const caseSensitive = !!options.caseSensitive;
+  const useRegex = !!options.useRegex;
+  const maxResults = Math.min(options.maxResults || SEARCH_MAX_RESULTS, 1000);
+
+  let pattern;
+  if (useRegex) {
+    try {
+      pattern = new RegExp(query, caseSensitive ? "" : "i");
+    } catch (e) {
+      throw new Error("Некорректная регулярка: " + e.message);
+    }
+  } else {
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = new RegExp(escaped, caseSensitive ? "" : "i");
+  }
+
+  const files = await listFiles(root);
+  const results = [];
+  let scanned = 0;
+
+  for (const f of files) {
+    if (results.length >= maxResults) break;
+    scanned++;
+    try {
+      const content = await readFileInRoot(root, f.path);
+      const lines = content.split("\n");
+      for (let i = 0; i < lines.length; i++) {
+        if (pattern.test(lines[i])) {
+          results.push({
+            path: f.path,
+            line: i + 1,
+            preview: lines[i].slice(0, 300),
+          });
+          if (results.length >= maxResults) break;
+        }
+      }
+    } catch {}
+  }
+  return {
+    results,
+    total: results.length,
+    truncated: results.length >= maxResults,
+    scanned,
+  };
+}
+
 // ---------- AI ----------
 function applyThinkingPrompt(messages) {
   if (messages.length && messages[0].role === "system") {
@@ -497,12 +663,11 @@ function applyThinkingPrompt(messages) {
 function extractThinking(text) {
   if (!text) return { reasoning: "", answer: "" };
   const match = text.match(/<thinking>([\s\S]*?)<\/thinking>/i);
-  if (match) {
+  if (match)
     return {
       reasoning: match[1].trim(),
       answer: text.replace(/<thinking>[\s\S]*?<\/thinking>/i, "").trim(),
     };
-  }
   return { reasoning: "", answer: text };
 }
 
@@ -574,7 +739,10 @@ async function callAIWithFallback(
       }
       const parsed = extractThinking(rawContent);
       const content = parsed.answer || rawContent;
-      const reasoning = nativeReasoning || parsed.reasoning || "";
+      // КЛЮЧЕВОЙ ФИКС: reasoning возвращаем ТОЛЬКО если thinking включён
+      const reasoning = thinking
+        ? nativeReasoning || parsed.reasoning || ""
+        : "";
       providerCooldowns.delete(provider.id);
       return { content, reasoning, provider: provider.id };
     } catch (e) {
@@ -641,6 +809,29 @@ async function askAI(
   return await tryOnce(SINGLE_FILE_CHARS);
 }
 
+async function summarizeChat(messages, preferredProvider = null) {
+  if (!Array.isArray(messages) || !messages.length) return "";
+  const history = messages
+    .filter((m) => m.role === "user" || m.role === "assistant")
+    .map(
+      (m) =>
+        `${m.role === "user" ? "Пользователь" : "Ассистент"}: ${m.content}`,
+    )
+    .join("\n\n");
+  const prompt =
+    "Сожми следующий диалог в краткое summary (5–10 строк). Сохрани: ключевые задачи, имена файлов, " +
+    "принятые решения, открытые вопросы. Пиши только summary, без вступлений и пояснений.\n\n" +
+    history;
+  const r = await callAI(
+    "Ты — сжиматель диалогов. Отвечай только текстом summary.",
+    prompt,
+    null,
+    preferredProvider,
+  );
+  return r.content;
+}
+
+// ---------- Анализ проекта ----------
 function priorityScore(file) {
   const depth = (file.path.match(/\//g) || []).length;
   const name = file.path.split("/").pop().toLowerCase();
@@ -1005,6 +1196,7 @@ async function analyzeProjectFull(
   }
 }
 
+// ---------- Агент ----------
 function extractAction(text) {
   const tryParse = (s) => {
     try {
@@ -1172,6 +1364,13 @@ async function agentExecute(root, toolAction) {
     }
     const backupRel = await backupExistingFile(root, relPath);
     await writeFile(fullPath, newContent, "utf-8");
+    const syntax = await syntaxCheck(fullPath);
+    if (!syntax.ok) {
+      await writeFile(fullPath, currentContent, "utf-8");
+      throw new Error(
+        `Синтаксическая ошибка после применения патча:\n${syntax.error}\n\nВсе изменения откачены.`,
+      );
+    }
     const delta = newContent.length - currentContent.length;
     return `Файл ${relPath}: применено патчей ${applied.length} из ${patches.length}. Размер: ${currentContent.length} → ${newContent.length} (${delta >= 0 ? "+" : ""}${delta}).${backupRel ? " Резервная копия: " + backupRel + "." : ""}`;
   }
@@ -1179,10 +1378,27 @@ async function agentExecute(root, toolAction) {
     const relPath = toolAction.path;
     if (!relPath) throw new Error("Не указан путь для write_file");
     const fullPath = resolveInsideRoot(root, relPath);
+    let oldContent = null;
+    try {
+      oldContent = await readFile(fullPath, "utf-8");
+    } catch {}
     const backupRel = await backupExistingFile(root, relPath);
     await mkdir(path.dirname(fullPath), { recursive: true });
-    await writeFile(fullPath, String(toolAction.content ?? ""), "utf-8");
-    return `Файл ${relPath} ${backupRel ? "перезаписан" : "создан"}.${backupRel ? " Резервная копия: " + backupRel + "." : ""}`;
+    const content = String(toolAction.content ?? "");
+    await writeFile(fullPath, content, "utf-8");
+    const syntax = await syntaxCheck(fullPath);
+    if (!syntax.ok) {
+      if (oldContent !== null) await writeFile(fullPath, oldContent, "utf-8");
+      else {
+        try {
+          await rm(fullPath, { force: true });
+        } catch {}
+      }
+      throw new Error(
+        `Синтаксическая ошибка в файле:\n${syntax.error}\n\nЗапись откачена.`,
+      );
+    }
+    return `Файл ${relPath} ${backupRel ? "перезаписан" : "создан"}.${backupRel ? " Резервная копия: " + backupRel + "." : ""} Символов: ${content.length}.`;
   }
   throw new Error("Неизвестное действие: " + action);
 }
@@ -1229,6 +1445,22 @@ webview.onIpcMessage(async (message) => {
         result = { saved: true, path: relPath, size: content.length };
         break;
       }
+      case "search-in-project":
+        result = await searchInProject(
+          payload.root,
+          payload.query,
+          payload.options || {},
+        );
+        break;
+      case "summarize-chat":
+        result = await summarizeChat(
+          payload.messages || [],
+          payload.preferredProvider || null,
+        );
+        break;
+      case "cleanup-backups":
+        result = await cleanupBackups(payload.root, payload.options || {});
+        break;
       case "list-backups":
         result = await listBackups(payload.root, payload.path);
         break;
