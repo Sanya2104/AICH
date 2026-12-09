@@ -85,7 +85,7 @@ export function extractAction(text) {
         const end = fixed.lastIndexOf("}");
         if (start >= 0 && end > start) {
           fixed = fixed.slice(start, end + 1);
-          fixed = fixed.replace(/,\s*([}\]])/g, "$1");
+          fixed = fixed.replace(/,\s*([}\]])/g, "$1"); // Убираем висячие запятые
           return JSON.parse(fixed);
         }
       } catch {}
@@ -112,6 +112,18 @@ export function extractAction(text) {
         );
       return obj;
     }
+  }
+
+  // АВАРИЙНЫЙ ПАРСЕР: если JSON невалидный (например, из-за переносов строк или неэкранированных кавычек),
+  // но текст явно начинается с {"action":"done","message":"..."
+  const doneMatch = text.match(
+    /\{\s*"action"\s*:\s*"done"\s*,\s*"message"\s*:\s*"([\s\S]*)"\s*\}/,
+  );
+  if (doneMatch) {
+    let msg = doneMatch[1];
+    // Разэкранируем то, что модель могла заэкранировать
+    msg = msg.replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    return { action: "done", message: msg };
   }
 
   console.warn("extractAction fallback, текст:", text.slice(0, 200));
@@ -349,7 +361,6 @@ export async function agentExecute(root, toolAction, appRoot) {
 
       const result = tryApplyPatch(newContent, search, replace);
       if (!result.ok) {
-        // Если упало, но файл маленький (до 15КБ) — советуем агенту write_file
         const fallbackHint =
           currentContent.length < 15000
             ? `\n\n💡 СОВЕТ: Поскольку файл небольшой (${currentContent.length} симв.), используй write_file, чтобы перезаписать файл целиком с нужными изменениями.`

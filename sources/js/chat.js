@@ -93,16 +93,23 @@ async function analyzeSelection() {
   await sendCustomMessage(prompt, sel.text, `${file}:${startLine}-${endLine}`);
 }
 
-// ============ Render ============
+// ============ Markdown render ============
 
-function renderWithCodeBlocks(text) {
-  const escaped = text
+function escapeHtml(s) {
+  return String(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
-  return escaped.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+}
+
+function renderMarkdown(text) {
+  if (!text) return "";
+
+  // ─── 1. Код-блоки → плейсхолдеры ───
+  const codeBlocks = [];
+  let src = text.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     const l = lang.toLowerCase();
-    let highlighted = code;
+    let highlighted = escapeHtml(code);
     if (l && hljs.getLanguage(l)) {
       try {
         highlighted = hljs.highlight(code, { language: l }).value;
@@ -111,12 +118,127 @@ function renderWithCodeBlocks(text) {
     const lineCount = code.split("\n").length;
     const cls = l ? `hljs language-${l}` : "hljs";
     const inner = `<pre><code class="${cls}">${highlighted}</code></pre>`;
+    let block;
     if (lineCount > COLLAPSE_CODE_LINES) {
-      return `<details class="code-block-details" open><summary>Код · ${lineCount} строк · ${l || "plaintext"}</summary>${inner}</details>`;
+      block = `<details class="code-block-details" open><summary>Код · ${lineCount} строк · ${l || "plaintext"}</summary>${inner}</details>`;
+    } else {
+      block = inner;
     }
-    return inner;
+    const idx = codeBlocks.length;
+    codeBlocks.push(block);
+    return `\x00CODE${idx}\x00`;
   });
+
+  // ─── 2. Экранируем HTML ───
+  src = escapeHtml(src);
+
+  // ─── 3. Inline-код `code` ───
+  src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+
+  // ─── 4. Построчный парсер (заголовки, списки, цитаты, hr) ───
+  const lines = src.split("\n");
+  const out = [];
+  let listMode = null; // "ul" | "ol" | null
+  let quoteBuf = [];
+
+  const closeList = () => {
+    if (listMode) {
+      out.push(`</${listMode}>`);
+      listMode = null;
+    }
+  };
+  const flushQuote = () => {
+    if (quoteBuf.length) {
+      out.push(`<blockquote>${quoteBuf.join("<br>")}</blockquote>`);
+      quoteBuf = [];
+    }
+  };
+
+  for (const line of lines) {
+    // Только плейсхолдер кода (и, может, пробелы)
+    if (/^\s*(\x00CODE\d+\x00\s*)+$/.test(line)) {
+      closeList();
+      flushQuote();
+      out.push(line);
+      continue;
+    }
+
+    // Цитата
+    const bq = line.match(/^&gt;\s?(.*)$/);
+    if (bq) {
+      closeList();
+      quoteBuf.push(bq[1]);
+      continue;
+    }
+    flushQuote();
+
+    // HR
+    if (/^---+$/.test(line.trim())) {
+      closeList();
+      out.push("<hr>");
+      continue;
+    }
+
+    // Заголовки
+    const h = line.match(/^(#{1,6})\s+(.+)$/);
+    if (h) {
+      closeList();
+      const lvl = h[1].length;
+      out.push(`<h${lvl}>${h[2]}</h${lvl}>`);
+      continue;
+    }
+
+    // UL
+    const ul = line.match(/^[-*+]\s+(.+)$/);
+    if (ul) {
+      if (listMode !== "ul") {
+        closeList();
+        out.push("<ul>");
+        listMode = "ul";
+      }
+      out.push(`<li>${ul[1]}</li>`);
+      continue;
+    }
+
+    // OL
+    const ol = line.match(/^\d+\.\s+(.+)$/);
+    if (ol) {
+      if (listMode !== "ol") {
+        closeList();
+        out.push("<ol>");
+        listMode = "ol";
+      }
+      out.push(`<li>${ol[1]}</li>`);
+      continue;
+    }
+
+    closeList();
+    if (line.trim() === "") continue;
+    out.push(`<p>${line}</p>`);
+  }
+  closeList();
+  flushQuote();
+
+  src = out.join("\n");
+
+  // ─── 5. Inline-стили ───
+  src = src.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
+  src = src.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
+  src = src.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
+  src = src.replace(
+    /\[([^\]]+)\]\(([^)\s]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener">$1</a>',
+  );
+
+  // ─── 6. Возвращаем код-блоки ───
+  for (let i = 0; i < codeBlocks.length; i++) {
+    src = src.replace(`\x00CODE${i}\x00`, codeBlocks[i]);
+  }
+
+  return src;
 }
+
+// ============ Render ============
 
 function addMessage(role, content, opts = {}) {
   const msg = { role, content, timestamp: Date.now(), ...opts };
@@ -174,9 +296,14 @@ function renderMessage(msg, idx) {
 
   const body = document.createElement("div");
   body.className = "content";
-  if (msg.role === "user" || msg.isError) body.textContent = msg.content;
-  else {
-    body.innerHTML = renderWithCodeBlocks(msg.content);
+
+  if (msg.role === "user" || msg.isError) {
+    // Plain text — без Markdown
+    body.textContent = msg.content;
+  } else {
+    // Markdown для ответов AI
+    body.innerHTML = renderMarkdown(msg.content);
+    // На случай, если hljs не подсветил — добиваем вручную
     body.querySelectorAll("pre code").forEach((block) => {
       if (window.hljs && !block.classList.contains("hljs")) {
         try {

@@ -21,12 +21,14 @@
           </button>
         </div>
         <div class="sidebar-root" id="rootPath" title=""></div>
-        <input
-          type="text"
-          id="filterInput"
-          placeholder="Фильтр по имени файла..."
-          oninput="renderFileList()"
-        />
+        <div class="sidebar-filter">
+          <input
+            type="text"
+            id="filterInput"
+            placeholder="Фильтр файлов..."
+            oninput="renderFileList()"
+          />
+        </div>
         <div class="sidebar-tools">
           <span id="fileCount"></span>
           <span class="spacer"></span>
@@ -59,58 +61,69 @@
           >
             ◀
           </button>
-          <span class="label">Контекст:</span>
-          <span id="contextFile" class="path empty">файл не выбран</span>
-          <span
-            id="selfEditIndicator"
-            class="self-edit-indicator"
-            style="display: none"
-            title="Открыт сам AICH — включён режим self-edit"
-            >⚙ Self</span
-          >
-          <button id="openEditorBtn" onclick="openEditorModal()" disabled>
-            📝 Открыть редактор
-          </button>
-          <button
-            id="clearContextBtn"
-            onclick="clearContext()"
-            title="Убрать файл из контекста"
-            disabled
-          >
-            ✕
-          </button>
-          <button
-            id="projectHistoryBtn"
-            onclick="openProjectHistory()"
-            title="История изменений проекта"
-            disabled
-          >
-            📜 История проекта
-          </button>
-          <button
-            id="restartBtn"
-            class="btn-restart"
-            onclick="restartApp()"
-            style="display: none"
-            title="Перезапустить AICH (применить изменения)"
-          >
-            🔄 Перезапустить
-          </button>
+
+          <div class="toolbar-group">
+            <span class="label">Контекст:</span>
+            <span id="contextFile" class="path empty">файл не выбран</span>
+            <span
+              id="selfEditIndicator"
+              class="self-edit-indicator"
+              style="display: none"
+              title="Открыт сам AICH — включён режим self-edit"
+              >⚙ Self</span
+            >
+          </div>
+
+          <div class="toolbar-sep"></div>
+
+          <div class="toolbar-group">
+            <button
+              id="openEditorBtn"
+              onclick="openEditorModal()"
+              disabled
+              title="Открыть редактор"
+            >
+              📝 Редактор
+            </button>
+            <button
+              id="clearContextBtn"
+              onclick="clearContext()"
+              title="Убрать файл из контекста"
+              disabled
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="toolbar-sep"></div>
+
+          <div class="toolbar-group">
+            <button
+              id="projectHistoryBtn"
+              onclick="openProjectHistory()"
+              title="История изменений проекта"
+              disabled
+            >
+              📜 История
+            </button>
+            <button
+              id="restartBtn"
+              class="btn-restart"
+              onclick="restartApp()"
+              style="display: none"
+              title="Перезапустить AICH (применить изменения)"
+            >
+              🔄 Перезапустить
+            </button>
+          </div>
+
           <span class="spacer"></span>
+
           <button
             onclick="openCommandPalette()"
             title="Палитра команд (Ctrl+K)"
           >
             ⌘ Команды
-          </button>
-          <button
-            onclick="summarizeHistory()"
-            title="Сжать старые сообщения в summary"
-          >
-            📦 Сжать историю
-          </button>
-          <button onclick="clearChat()" title="Очистить историю">
-            🗑 Очистить чат
           </button>
         </div>
 
@@ -118,61 +131,96 @@
 
         <div class="chat-input-area">
           <div class="chat-controls">
-            <select id="modelSelect" title="Выберите провайдера">
-              <option value="auto">🤖 Авто (fallback)</option>
-              <option value="kilo-auto">Kilo Auto</option>
-              <option value="pollinations-openai">Pollinations</option>
-              <option value="airforce-gpt4o-mini">Airforce GPT-4o-mini</option>
-              <option value="ovh-gpt-oss">OVHcloud gpt-oss</option>
-              <option value="llm7-default">LLM7 default</option>
-            </select>
-            <button
-              id="quickBtn"
-              class="btn-quick"
-              onclick="runProjectAnalysis('quick')"
-              title="Быстрый анализ"
-            >
-              🚀 Быстрый анализ
-            </button>
-            <button
-              id="fullBtn"
-              class="btn-full"
-              onclick="runProjectAnalysis('full')"
-              title="Полный анализ"
-            >
-              🔬 Полный анализ
-            </button>
-            <label
-              class="think-toggle"
-              id="thinkToggleLabel"
-              title="Размышление"
-            >
-              <input type="checkbox" id="thinkMode" /> 🧠 Размышление
-            </label>
-            <label
-              class="agent-toggle"
-              id="agentToggleLabel"
-              title="Режим агента"
-            >
-              <input type="checkbox" id="agentMode" /> 🤖 Агент
-            </label>
-            <label class="auto-toggle" id="autoApproveLabel" title="Авто-режим">
-              <input type="checkbox" id="autoApprove" /> ⚡ Авто
-            </label>
-            <label
-              class="agent-steps"
-              title="Жёсткий лимит шагов агента (5–100)"
-            >
-              <input
-                type="number"
-                id="agentMaxSteps"
-                min="5"
-                max="100"
-                step="5"
-                value="40"
-              />
-              шагов
-            </label>
+            <div class="toolbar-group">
+              <select id="modelSelect" title="Выберите провайдера">
+                <option value="auto">🤖 Авто (fallback)</option>
+                <option value="kilo-auto">Kilo Auto</option>
+                <option value="pollinations-openai">Pollinations</option>
+                <option value="airforce-gpt4o-mini">
+                  Airforce GPT-4o-mini
+                </option>
+                <option value="ovh-gpt-oss">OVHcloud gpt-oss</option>
+                <option value="llm7-default">LLM7 default</option>
+              </select>
+              <label
+                class="agent-toggle"
+                id="agentToggleLabel"
+                title="Режим агента"
+              >
+                <input type="checkbox" id="agentMode" /> 🤖
+              </label>
+              <label
+                class="think-toggle"
+                id="thinkToggleLabel"
+                title="Размышление"
+              >
+                <input type="checkbox" id="thinkMode" /> 🧠
+              </label>
+              <label
+                class="auto-toggle"
+                id="autoApproveLabel"
+                title="Авто-режим (без подтверждений)"
+              >
+                <input type="checkbox" id="autoApprove" /> ⚡
+              </label>
+              <label
+                class="agent-steps"
+                title="Жёсткий лимит шагов агента (5–100)"
+              >
+                <input
+                  type="number"
+                  id="agentMaxSteps"
+                  min="5"
+                  max="100"
+                  step="5"
+                  value="40"
+                />
+                шагов
+              </label>
+            </div>
+
+            <div class="toolbar-sep"></div>
+
+            <div class="toolbar-group">
+              <button
+                id="quickBtn"
+                class="btn-quick"
+                onclick="runProjectAnalysis('quick')"
+                title="Быстрый анализ проекта"
+              >
+                🚀 Быстрый
+              </button>
+              <button
+                id="fullBtn"
+                class="btn-full"
+                onclick="runProjectAnalysis('full')"
+                title="Полный анализ всех файлов"
+              >
+                🔬 Полный
+              </button>
+            </div>
+
+            <div class="toolbar-sep"></div>
+
+            <div class="toolbar-group">
+              <button
+                class="btn-icon"
+                onclick="summarizeHistory()"
+                title="Сжать историю в summary"
+              >
+                📦
+              </button>
+              <button
+                class="btn-icon"
+                onclick="clearChat()"
+                title="Очистить чат"
+              >
+                🗑
+              </button>
+            </div>
+
+            <span class="spacer"></span>
+
             <span id="projectProgress"></span>
             <button
               id="cancelBtn"
@@ -180,9 +228,10 @@
               onclick="cancelAnalysis()"
               style="display: none"
             >
-              ⏹ Отменить
+              ⏹ Отмена
             </button>
           </div>
+
           <div class="chat-input-row">
             <div class="chat-input-wrapper">
               <textarea

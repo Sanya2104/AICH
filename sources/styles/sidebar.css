@@ -9,6 +9,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-right: 1px solid #1a1a1a;
   transition:
     width 0.15s ease,
     min-width 0.15s ease;
@@ -40,23 +41,32 @@ body.resizing .resizer {
 
 /* ============ Header ============ */
 .sidebar-header {
-  padding: 8px;
-  border-bottom: 1px solid #333;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid #1a1a1a;
   display: flex;
   gap: 6px;
+  background: #252526;
 }
 .btn-open-folder {
   width: 100%;
-  padding: 7px 12px;
+  padding: 8px 12px;
   background: #0e639c;
-  color: white;
-  border: none;
-  border-radius: 3px;
+  color: #fff;
+  border: 1px solid #1177bb;
+  border-radius: 4px;
   cursor: pointer;
   font-size: 13px;
+  font-weight: 500;
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
 }
 .btn-open-folder:hover {
   background: #1177bb;
+  border-color: #0e639c;
+}
+.btn-open-folder:active {
+  transform: translateY(1px);
 }
 
 /* ============ Root path ============ */
@@ -64,55 +74,99 @@ body.resizing .resizer {
   padding: 6px 12px;
   font-size: 11px;
   font-family: "Consolas", monospace;
-  color: #888;
+  color: #aaa;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-bottom: 1px solid #333;
+  background: #1e1e1e;
+  border-bottom: 1px solid #1a1a1a;
+  line-height: 1.6;
 }
 .sidebar-root:empty::before {
   content: "Проект не выбран";
   color: #666;
   font-style: italic;
 }
+.sidebar-root:not(:empty)::before {
+  content: "📁 ";
+  margin-right: 2px;
+}
 
-/* ============ Filter input ============ */
-.sidebar input[type="text"] {
+/* ============ Filter ============ */
+.sidebar-filter {
+  position: relative;
   margin: 8px 8px 0;
-  padding: 6px 8px;
+}
+.sidebar-filter::before {
+  content: "🔍";
+  position: absolute;
+  left: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  opacity: 0.5;
+  pointer-events: none;
+}
+.sidebar-filter input[type="text"] {
+  width: 100%;
+  padding: 6px 8px 6px 28px;
   background: #1e1e1e;
   color: #eee;
   border: 1px solid #444;
   border-radius: 3px;
   font-size: 12px;
+  font-family: "Consolas", monospace;
+  transition: border-color 0.12s ease;
+}
+.sidebar-filter input[type="text"]:focus {
+  outline: none;
+  border-color: #0e639c;
+}
+.sidebar-filter input[type="text"]::placeholder {
+  color: #555;
 }
 
 /* ============ Tools row ============ */
 .sidebar-tools {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px 6px;
+  gap: 4px;
+  padding: 6px 8px;
   font-size: 11px;
   color: #aaa;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid #1a1a1a;
+  background: #252526;
 }
 .sidebar-tools #fileCount {
-  color: #666;
-  font-size: 11px;
+  color: #888;
+  font-size: 10px;
+  font-family: "Consolas", monospace;
+  padding: 2px 7px;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.sidebar-tools #fileCount:empty {
+  display: none;
 }
 .sidebar-tools button {
-  padding: 2px 8px;
+  padding: 3px 8px;
   font-size: 11px;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
+  background: transparent;
+  color: #888;
+  border: 1px solid transparent;
   border-radius: 3px;
   cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .sidebar-tools button:hover {
-  background: #444;
-  color: #fff;
+  background: #1e1e1e;
+  color: #ddd;
+  border-color: #444;
 }
 .sidebar-tools .spacer {
   flex: 1;
@@ -122,7 +176,7 @@ body.resizing .resizer {
 #fileList {
   list-style: none;
   margin: 0;
-  padding: 4px 0 10px;
+  padding: 4px 0 12px;
   overflow-y: auto;
   flex: 1;
   font-family: "Consolas", monospace;
@@ -130,38 +184,61 @@ body.resizing .resizer {
   user-select: none;
 }
 .tree-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   cursor: pointer;
   color: #ccc;
   white-space: nowrap;
   overflow: hidden;
+  line-height: 1.4;
+  transition: background 0.08s ease;
 }
 .tree-item:hover {
   background: #2a2d2e;
 }
+
+/* Папки */
 .tree-folder {
   color: #ddd;
 }
 .tree-folder .name {
-  font-weight: 500;
+  font-weight: 600;
+  letter-spacing: 0.1px;
 }
+
+/* Активный файл — левая акцентная полоска */
 .tree-item.active {
   background: #094771 !important;
   color: #fff;
 }
+.tree-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: #0e639c;
+}
+
+/* Файлы, использованные AI */
 .tree-item.used .name {
   color: #6a9955;
 }
 .tree-item.active .name {
   color: #fff;
 }
+
+/* Маркер несохранённых изменений */
 .dirty-marker {
   color: #e8b543;
   font-weight: bold;
   margin-left: 2px;
+  font-size: 13px;
+  line-height: 1;
 }
 
 /* ============ Twisty ============ */
@@ -170,9 +247,16 @@ body.resizing .resizer {
   width: 14px;
   flex: 0 0 14px;
   text-align: center;
-  color: #888;
-  font-size: 10px;
+  color: #777;
+  font-size: 9px;
   user-select: none;
+  transition: color 0.1s ease;
+}
+.tree-item:hover .twisty {
+  color: #ccc;
+}
+.tree-item.active .twisty {
+  color: #fff;
 }
 .twisty.invisible {
   visibility: hidden;
@@ -184,13 +268,14 @@ body.resizing .resizer {
   align-items: center;
   justify-content: center;
   width: 20px;
-  height: 14px;
+  height: 15px;
   flex: 0 0 20px;
-  border-radius: 2px;
+  border-radius: 3px;
   font-size: 9px;
-  font-weight: bold;
+  font-weight: 700;
   color: #fff;
   letter-spacing: 0.2px;
+  font-family: "Segoe UI", sans-serif;
 }
 .badge.smali {
   background: #4a7;
@@ -225,14 +310,16 @@ body.resizing .resizer {
 
 /* ============ Footer ============ */
 .sidebar-footer {
-  padding: 8px 12px;
-  border-top: 1px solid #333;
+  padding: 6px 12px;
+  border-top: 1px solid #1a1a1a;
   font-size: 10px;
-  color: #666;
+  color: #555;
   text-align: center;
   font-family: "Segoe UI", sans-serif;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   flex-shrink: 0;
+  background: #1e1e1e;
+  letter-spacing: 0.2px;
 }

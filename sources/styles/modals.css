@@ -76,10 +76,10 @@
 .search-status {
   padding: 6px 12px;
   font-size: 11px;
-  color: #888;
+  color: #aaa; /* было #888 */
   font-style: italic;
   border-bottom: 1px solid #2a2a2a;
-  background: #252526;
+  background: #1e1e1e; /* было #252526 — теперь как фон панели */
   min-height: 24px;
 }
 .search-status.error {
