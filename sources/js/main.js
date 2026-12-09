@@ -90,6 +90,14 @@ const viewModeBtn = document.getElementById("viewModeBtn");
 const structureBtn = document.getElementById("structureBtn");
 const saveBtn = document.getElementById("saveBtn");
 
+const projectHistoryBtn = document.getElementById("projectHistoryBtn");
+const projectHistoryModal = document.getElementById("projectHistoryModal");
+const phFilterInput = document.getElementById("phFilterInput");
+const phSnapshotsEl = document.getElementById("phSnapshots");
+const phDiffTitle = document.getElementById("phDiffTitle");
+const phDiffContent = document.getElementById("phDiffContent");
+const phRestoreBtn = document.getElementById("phRestoreBtn");
+
 const structureModal = document.getElementById("structureModal");
 const structureBody = document.getElementById("structureBody");
 const structureTitle = document.getElementById("structureTitle");
@@ -112,6 +120,10 @@ let expandedFolders = new Set();
 let busy = false;
 let agentRunning = false;
 let isDirty = false;
+let projectSnapshots = [];
+let selectedSnapshotTimestamp = null;
+let selectedSnapshotPath = null;
+const expandedSnapshots = new Set();
 const pending = new Map();
 const MAX_RENDERED = 3000;
 const AGENT_MAX_STEPS = 10;
@@ -119,6 +131,7 @@ const CHAT_INPUT_MAX_HEIGHT = 240;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 600;
 const PATCH_PREVIEW_CHARS = 1200;
+const MAX_DIFF_LINES = 2000;
 
 // ============ Сохранение состояния ============
 const STORAGE_KEY = "aich.state.v1";
@@ -395,11 +408,13 @@ async function loadRoot(root, opts = {}) {
     if (!silent) alert("Не удалось прочитать папку: " + res.data);
     currentRoot = "";
     rootPathEl.textContent = "";
+    updateContextUI();
     throw new Error(res.data);
   }
   currentFiles = res.data;
   fileCountEl.textContent = `${currentFiles.length} файлов`;
   renderFileList();
+  updateContextUI();
   saveState();
 }
 
@@ -594,6 +609,7 @@ function updateContextUI() {
     clearContextBtn.disabled = true;
   }
   updateEditorTitle();
+  if (projectHistoryBtn) projectHistoryBtn.disabled = !currentRoot;
 }
 
 function clearContextUI() {
@@ -680,6 +696,405 @@ async function saveCurrentFile() {
   }
 }
 
+function formatBackupTime(timestamp) {
+  // "2026-12-09T14-32-15" → "2026-12-09 14:32:15"
+  return timestamp.replace("T", " ").replace(/-(\d{2})-(\d{2})$/, ":$1:$2");
+}
+
+// ============ История проекта ============
+function openProjectHistory() {
+  if (!currentRoot) return;
+  projectHistoryModal.classList.add("open");
+  loadProjectSnapshots();
+}
+
+function closeProjectHistory() {
+  projectHistoryModal.classList.remove("open");
+  selectedSnapshotTimestamp = null;
+  selectedSnapshotPath = null;
+  phSnapshotsEl.innerHTML = "";
+  phDiffContent.innerHTML =
+    '<div class="history-empty">Выберите снимок и файл в левой панели</div>';
+  phDiffTitle.textContent = "Выберите файл слева";
+  phRestoreBtn.disabled = true;
+  phFilterInput.value = "";
+}
+
+async function loadProjectSnapshots() {
+  phSnapshotsEl.innerHTML = '<div class="history-empty">Загрузка…</div>';
+  phDiffContent.innerHTML =
+    '<div class="history-empty">Выберите снимок и файл в левой панели</div>';
+  phDiffTitle.textContent = "Выберите файл слева";
+  phRestoreBtn.disabled = true;
+  selectedSnapshotTimestamp = null;
+  selectedSnapshotPath = null;
+  expandedSnapshots.clear();
+
+  const res = await window.ipcCall("list-all-backups", { root: currentRoot });
+  if (!res.ok) {
+    phSnapshotsEl.innerHTML = `<div class="history-empty history-error">Ошибка: ${escapeHtml(String(res.data))}</div>`;
+    return;
+  }
+
+  projectSnapshots = res.data || [];
+  if (!projectSnapshots.length) {
+    phSnapshotsEl.innerHTML =
+      '<div class="history-empty">Снимков пока нет.<br><br><small>Снимки создаются:<br>• при изменениях через агента (apply_patch / write_file)<br>• при восстановлении файлов из истории</small></div>';
+    return;
+  }
+
+  // Разворачиваем самый свежий снимок
+  if (projectSnapshots.length) {
+    expandedSnapshots.add(projectSnapshots[0].timestamp);
+  }
+
+  renderProjectSnapshots();
+}
+
+function renderProjectSnapshots() {
+  const q = phFilterInput.value.trim().toLowerCase();
+  phSnapshotsEl.innerHTML = "";
+
+  for (const snap of projectSnapshots) {
+    const files = q
+      ? snap.files.filter((f) => f.path.toLowerCase().includes(q))
+      : snap.files;
+    if (!files.length) continue;
+
+    const wrap = document.createElement("div");
+    wrap.className = "ph-snapshot";
+    if (expandedSnapshots.has(snap.timestamp)) wrap.classList.add("expanded");
+
+    const header = document.createElement("div");
+    header.className = "ph-snapshot-header";
+    const twisty = document.createElement("span");
+    twisty.className = "twisty";
+    twisty.textContent = expandedSnapshots.has(snap.timestamp) ? "▼" : "▶";
+    const time = document.createElement("span");
+    time.className = "ph-time";
+    time.textContent = formatBackupTime(snap.timestamp);
+    const count = document.createElement("span");
+    count.className = "ph-count";
+    count.textContent = `(${files.length})`;
+    header.appendChild(twisty);
+    header.appendChild(time);
+    header.appendChild(count);
+    header.onclick = () => {
+      if (expandedSnapshots.has(snap.timestamp))
+        expandedSnapshots.delete(snap.timestamp);
+      else expandedSnapshots.add(snap.timestamp);
+      renderProjectSnapshots();
+    };
+    wrap.appendChild(header);
+
+    const filesWrap = document.createElement("div");
+    filesWrap.className = "ph-snapshot-files";
+    for (const f of files) {
+      const item = document.createElement("div");
+      item.className = "ph-file";
+      item.dataset.timestamp = snap.timestamp;
+      item.dataset.path = f.path;
+      if (
+        f.path === selectedSnapshotPath &&
+        snap.timestamp === selectedSnapshotTimestamp
+      ) {
+        item.classList.add("selected");
+      }
+      const pathSpan = document.createElement("span");
+      pathSpan.className = "ph-file-path";
+      pathSpan.textContent = f.path;
+      pathSpan.title = f.path;
+      item.appendChild(pathSpan);
+      const sizeSpan = document.createElement("span");
+      sizeSpan.className = "ph-file-size";
+      sizeSpan.textContent = `${(f.size / 1024).toFixed(1)} KB`;
+      item.appendChild(sizeSpan);
+      item.onclick = (e) => {
+        e.stopPropagation();
+        selectSnapshotFile(snap.timestamp, f.path, item);
+      };
+      filesWrap.appendChild(item);
+    }
+    wrap.appendChild(filesWrap);
+    phSnapshotsEl.appendChild(wrap);
+  }
+
+  if (!phSnapshotsEl.children.length) {
+    phSnapshotsEl.innerHTML = q
+      ? '<div class="history-empty">Нет файлов, содержащих указанную подстроку.</div>'
+      : '<div class="history-empty">Снимков нет.</div>';
+  }
+}
+
+function filterProjectHistory() {
+  const q = phFilterInput.value.trim();
+  if (q) {
+    for (const snap of projectSnapshots) expandedSnapshots.add(snap.timestamp);
+  }
+  renderProjectSnapshots();
+}
+
+async function selectSnapshotFile(timestamp, path, itemEl) {
+  document
+    .querySelectorAll("#phSnapshots .ph-file")
+    .forEach((el) => el.classList.remove("selected"));
+  if (itemEl) itemEl.classList.add("selected");
+  selectedSnapshotTimestamp = timestamp;
+  selectedSnapshotPath = path;
+
+  phDiffTitle.textContent = `${path} · ${formatBackupTime(timestamp)}`;
+  phDiffContent.innerHTML = '<div class="history-empty">Загрузка…</div>';
+  phRestoreBtn.disabled = true;
+
+  // Параллельно читаем старую версию (из бэкапа) и текущий файл
+  const backupRes = await window.ipcCall("read-backup", {
+    root: currentRoot,
+    path,
+    timestamp,
+  });
+  let currentRes;
+  try {
+    currentRes = await window.ipcCall("read-file", {
+      root: currentRoot,
+      path,
+    });
+  } catch {
+    currentRes = { ok: false, data: null };
+  }
+
+  if (!backupRes.ok) {
+    phDiffContent.innerHTML = `<div class="history-empty history-error">Ошибка чтения версии: ${escapeHtml(String(backupRes.data))}</div>`;
+    return;
+  }
+
+  const oldText = String(backupRes.data);
+  const currentExists = currentRes.ok;
+  const newText = currentExists ? String(currentRes.data) : "";
+
+  if (!currentExists) {
+    phDiffContent.innerHTML = "";
+    const note = document.createElement("div");
+    note.className = "diff-note";
+    note.textContent =
+      "Не удалось прочитать текущую версию файла (возможно, он удалён). Ниже — содержимое сохранённой версии.";
+    phDiffContent.appendChild(note);
+    const pre = document.createElement("pre");
+    pre.className = "diff-fallback-old";
+    pre.textContent = oldText;
+    phDiffContent.appendChild(pre);
+    phRestoreBtn.disabled = false;
+    return;
+  }
+
+  renderDiff(phDiffContent, oldText, newText);
+  phRestoreBtn.disabled = false;
+}
+
+function computeDiff(oldText, newText) {
+  const oldLines = oldText.split("\n");
+  const newLines = newText.split("\n");
+  const m = oldLines.length;
+  const n = newLines.length;
+
+  if (m > MAX_DIFF_LINES || n > MAX_DIFF_LINES) {
+    return { tooLarge: true, oldLines, newLines };
+  }
+
+  // LCS-таблица (Uint32Array для экономии памяти)
+  const dp = new Array(m + 1);
+  for (let i = 0; i <= m; i++) dp[i] = new Uint32Array(n + 1);
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (oldLines[i - 1] === newLines[j - 1]) {
+        dp[i][j] = dp[i - 1][j - 1] + 1;
+      } else {
+        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+  }
+
+  // Восстанавливаем diff обратным ходом
+  const result = [];
+  let i = m,
+    j = n;
+  while (i > 0 && j > 0) {
+    if (oldLines[i - 1] === newLines[j - 1]) {
+      result.push({
+        type: "same",
+        text: oldLines[i - 1],
+        oldLine: i,
+        newLine: j,
+      });
+      i--;
+      j--;
+    } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+      result.push({ type: "del", text: oldLines[i - 1], oldLine: i });
+      i--;
+    } else {
+      result.push({ type: "add", text: newLines[j - 1], newLine: j });
+      j--;
+    }
+  }
+  while (i > 0) {
+    result.push({ type: "del", text: oldLines[i - 1], oldLine: i });
+    i--;
+  }
+  while (j > 0) {
+    result.push({ type: "add", text: newLines[j - 1], newLine: j });
+    j--;
+  }
+  result.reverse();
+
+  return { tooLarge: false, lines: result };
+}
+
+function renderDiff(container, oldText, newText) {
+  container.innerHTML = "";
+  const diff = computeDiff(oldText, newText);
+
+  if (diff.tooLarge) {
+    const note = document.createElement("div");
+    note.className = "diff-note";
+    note.textContent = `Файл слишком большой для построчного diff (>${MAX_DIFF_LINES} строк). Показано «было» и «стало» целиком.`;
+    container.appendChild(note);
+    const oldPre = document.createElement("pre");
+    oldPre.className = "diff-fallback-old";
+    oldPre.textContent = oldText;
+    container.appendChild(oldPre);
+    const newPre = document.createElement("pre");
+    newPre.className = "diff-fallback-new";
+    newPre.textContent = newText;
+    container.appendChild(newPre);
+    return;
+  }
+
+  if (!diff.lines.length) {
+    container.innerHTML = '<div class="diff-empty">Файлы пусты</div>';
+    return;
+  }
+
+  const hasChanges = diff.lines.some((l) => l.type !== "same");
+  if (!hasChanges) {
+    container.innerHTML =
+      '<div class="diff-empty">Изменений нет — текущий файл совпадает с этой версией.</div>';
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const line of diff.lines) {
+    const row = document.createElement("div");
+    row.className = "diff-line diff-" + line.type;
+
+    const oldNum = document.createElement("span");
+    oldNum.className = "diff-num";
+    oldNum.textContent = line.type === "add" ? "" : line.oldLine || "";
+
+    const newNum = document.createElement("span");
+    newNum.className = "diff-num";
+    newNum.textContent = line.type === "del" ? "" : line.newLine || "";
+
+    const prefix = document.createElement("span");
+    prefix.className = "diff-prefix";
+    prefix.textContent =
+      line.type === "add" ? "+" : line.type === "del" ? "-" : " ";
+
+    const text = document.createElement("span");
+    text.className = "diff-text";
+    text.textContent = line.text;
+
+    row.appendChild(oldNum);
+    row.appendChild(newNum);
+    row.appendChild(prefix);
+    row.appendChild(text);
+    frag.appendChild(row);
+  }
+  container.appendChild(frag);
+}
+
+async function restoreSelectedFileFromSnapshot() {
+  if (!selectedSnapshotTimestamp || !selectedSnapshotPath || !currentRoot)
+    return;
+
+  const isActiveDirty = selectedSnapshotPath === activeFile && isDirty;
+  if (isActiveDirty) {
+    if (
+      !confirm(
+        `В файле ${activeFile} есть несохранённые изменения.\n\nВосстановление заменит их. Продолжить?`,
+      )
+    )
+      return;
+  }
+
+  const ok = confirm(
+    `Восстановить файл ${selectedSnapshotPath} из версии ${formatBackupTime(selectedSnapshotTimestamp)}?\n\n` +
+      `Текущее состояние будет сохранено в .ai-backups/ на случай откатa.`,
+  );
+  if (!ok) return;
+
+  const originalText = "↺ Восстановить файл";
+  phRestoreBtn.disabled = true;
+  phRestoreBtn.textContent = "⏳…";
+
+  const res = await window.ipcCall("restore-backup", {
+    root: currentRoot,
+    path: selectedSnapshotPath,
+    timestamp: selectedSnapshotTimestamp,
+  });
+
+  phRestoreBtn.textContent = originalText;
+  phRestoreBtn.disabled = false;
+
+  if (!res.ok) {
+    alert("Ошибка восстановления: " + res.data);
+    return;
+  }
+
+  // Если открыт этот же файл в редакторе — перечитываем
+  if (selectedSnapshotPath === activeFile) {
+    try {
+      const readRes = await window.ipcCall("read-file", {
+        root: currentRoot,
+        path: activeFile,
+      });
+      if (readRes.ok) {
+        codeInput.value = readRes.data;
+        isDirty = false;
+        if (getExt(activeFile) === ".smali") {
+          currentStructure = parseSmaliStructure(readRes.data);
+        }
+        updateContextUI();
+        if (viewMode === "view") renderCodeView();
+      }
+    } catch {}
+  }
+
+  // Сохраняем выбор и перечитываем список — появился новый снимок
+  const keepTs = selectedSnapshotTimestamp;
+  const keepPath = selectedSnapshotPath;
+  await loadProjectSnapshots();
+  selectedSnapshotTimestamp = keepTs;
+  selectedSnapshotPath = keepPath;
+  renderProjectSnapshots();
+
+  // Перечитываем diff — теперь текущий файл совпадает с бэкапом
+  const stillExists = projectSnapshots.some(
+    (s) =>
+      s.timestamp === selectedSnapshotTimestamp &&
+      s.files.some((f) => f.path === selectedSnapshotPath),
+  );
+  if (stillExists) {
+    const itemEl = document.querySelector(
+      `#phSnapshots .ph-file[data-timestamp="${selectedSnapshotTimestamp}"][data-path="${selectedSnapshotPath}"]`,
+    );
+    await selectSnapshotFile(
+      selectedSnapshotTimestamp,
+      selectedSnapshotPath,
+      itemEl,
+    );
+  }
+}
+
+// ============ Просмотр и редактор ============
 function setViewMode(mode) {
   viewMode = mode;
   if (mode === "view") {
@@ -874,6 +1289,7 @@ function scrollToLine(lineNum) {
   }
 }
 
+// ============ Чат ============
 function renderWithCodeBlocks(text) {
   const escaped = text
     .replace(/&/g, "&amp;")
@@ -1572,7 +1988,8 @@ codeInput.addEventListener("input", () => {
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (structureModal.classList.contains("open")) closeStructure();
+    if (projectHistoryModal.classList.contains("open")) closeProjectHistory();
+    else if (structureModal.classList.contains("open")) closeStructure();
     else if (editorModal.classList.contains("open")) closeEditorModal();
     return;
   }

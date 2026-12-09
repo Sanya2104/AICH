@@ -60,6 +60,14 @@
           >
             ✕
           </button>
+          <button
+            id="projectHistoryBtn"
+            onclick="openProjectHistory()"
+            title="История изменений проекта"
+            disabled
+          >
+            📜 История проекта
+          </button>
           <span class="spacer"></span>
           <button onclick="clearChat()" title="Очистить историю">
             🗑 Очистить чат
@@ -85,7 +93,7 @@
               id="quickBtn"
               class="btn-quick"
               onclick="runProjectAnalysis('quick')"
-              title="Быстрый анализ всего проекта (ИИ выберет релевантные файлы)"
+              title="Быстрый анализ"
             >
               🚀 Быстрый анализ
             </button>
@@ -93,25 +101,23 @@
               id="fullBtn"
               class="btn-full"
               onclick="runProjectAnalysis('full')"
-              title="Полный анализ: каждый файл проекта отдельным запросом"
+              title="Полный анализ"
             >
               🔬 Полный анализ
             </button>
             <label
               class="think-toggle"
               id="thinkToggleLabel"
-              title="ИИ будет рассуждать перед ответом (показывается отдельным блоком)"
+              title="Размышление"
             >
-              <input type="checkbox" id="thinkMode" />
-              🧠 Размышление
+              <input type="checkbox" id="thinkMode" /> 🧠 Размышление
             </label>
             <label
               class="agent-toggle"
               id="agentToggleLabel"
-              title="AI будет предлагать действия с файлами (read/write/grep), каждое требует вашего подтверждения"
+              title="Режим агента"
             >
-              <input type="checkbox" id="agentMode" />
-              🤖 Агент
+              <input type="checkbox" id="agentMode" /> 🤖 Агент
             </label>
             <span id="projectProgress"></span>
             <button
@@ -200,6 +206,54 @@
           </button>
         </div>
         <div class="modal-body" id="structureBody"></div>
+      </div>
+    </div>
+
+    <div
+      id="projectHistoryModal"
+      class="modal"
+      onclick="if (event.target === this) closeProjectHistory();"
+    >
+      <div class="modal-content project-history-modal-content">
+        <div class="modal-header">
+          <h3 id="projectHistoryTitle">История проекта</h3>
+          <button
+            class="close-btn"
+            onclick="closeProjectHistory()"
+            title="Закрыть"
+          >
+            ×
+          </button>
+        </div>
+        <div class="modal-body project-history-body">
+          <div class="ph-sidebar">
+            <input
+              type="text"
+              id="phFilterInput"
+              placeholder="Фильтр по пути файла..."
+              oninput="filterProjectHistory()"
+            />
+            <div class="ph-snapshots" id="phSnapshots"></div>
+          </div>
+          <div class="ph-diff-pane">
+            <div class="ph-diff-header">
+              <span id="phDiffTitle">Выберите файл слева</span>
+              <button
+                id="phRestoreBtn"
+                class="btn-restore"
+                onclick="restoreSelectedFileFromSnapshot()"
+                disabled
+              >
+                ↺ Восстановить файл
+              </button>
+            </div>
+            <div class="ph-diff-content" id="phDiffContent">
+              <div class="history-empty">
+                Выберите снимок и файл в левой панели
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 

@@ -18,7 +18,6 @@ import { promisify } from "node:util";
 const execAsync = promisify(exec);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// ---------- Локальная папка данных ----------
 const userDataPath = path.join(__dirname, ".data", "WebView2Data");
 mkdirSync(userDataPath, { recursive: true });
 process.env["WEBVIEW2_USER_DATA_FOLDER"] = userDataPath;
@@ -86,14 +85,12 @@ function setCooldown(id, ms) {
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_FILES = 5000;
 const MAX_DEPTH = 15;
-
 const SINGLE_FILE_CHARS = 12000;
 const SINGLE_FILE_CHARS_MIN = 5000;
 const MAX_FILES_IN_MAP = 120;
 const MAX_FILE_CONTEXT_CHARS = 4000;
 const MAX_TOTAL_CONTEXT_CHARS = 10000;
 const MAX_PICKED_FILES = 6;
-
 const FULL_ANALYSIS_MAX_FILES = 200;
 const FULL_ANALYSIS_BATCH_FILES = 6;
 const FULL_ANALYSIS_BATCH_CHARS = 11000;
@@ -101,13 +98,13 @@ const FULL_ANALYSIS_PER_FILE_CHARS = 3000;
 const FULL_ANALYSIS_FINDING_MAX_CHARS = 1200;
 const FULL_ANALYSIS_MAX_REDUCE_CHARS = 12000;
 const FULL_ANALYSIS_CONCURRENCY = 3;
-
 const AGENT_MAX_STEPS = 10;
 const AGENT_HISTORY_KEEP = 40;
 const AGENT_TOOL_RESULT_MAX = 6000;
 const GREP_MAX_FILES = 500;
 const GREP_MAX_MATCHES = 50;
 const BACKUP_DIR = ".ai-backups";
+const BACKUP_TIMESTAMP_RE = /^[0-9T-]+$/;
 
 const THINKING_INSTRUCTION =
   "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
@@ -209,8 +206,7 @@ const SYSTEM_PROMPT =
   "Для (Ljava/lang/String;J)Z правильно: invoke-static {v2, v0}, ... Лишний регистр wide-пары — ошибка сборки.";
 
 const AGENT_SYSTEM_PROMPT =
-  "Ты — программист-агент, который работает с файлами проекта. " +
-  "Отвечай ТОЛЬКО валидным JSON-объектом без markdown-обёрток.\n\n" +
+  "Ты — программист-агент, который работает с файлами проекта. Отвечай ТОЛЬКО валидным JSON-объектом без markdown-обёрток.\n\n" +
   "Доступные действия:\n" +
   '  {"action":"read_file","path":"..."}\n' +
   '  {"action":"list_dir","path":"..."}\n' +
@@ -218,18 +214,8 @@ const AGENT_SYSTEM_PROMPT =
   '  {"action":"apply_patch","path":"...","patches":[{"search":"...","replace":"..."}]}\n' +
   '  {"action":"write_file","path":"...","content":"..."}\n' +
   '  {"action":"done","message":"..."}\n\n' +
-  "Правила:\n" +
-  "- Работай только внутри проекта; пути относительны от корня.\n" +
-  "- Сначала изучай задачу через read_file/list_dir/grep — не гадай.\n" +
-  "- apply_patch — точечная правка СУЩЕСТВУЮЩЕГО файла. Для каждой пары {search, replace}: " +
-  "search должен встречаться в файле РОВНО ОДИН РАЗ и содержать 2-3 строки контекста вокруг изменения, " +
-  "чтобы не было неоднозначности. Все патчи одного apply_patch применяются АТОМАРНО: если хоть один search " +
-  "не найден или найден несколько раз — файл не меняется, действие вернёт ошибку. " +
-  "Не допускай пересечения search-фрагментов между патчами одного набора — применяй их последовательно и учитывай, " +
-  "что предыдущий replace может изменить контекст следующего search.\n" +
-  "- write_file — только для СОЗДАНИЯ НОВЫХ файлов. Не используй для правки существующих.\n" +
-  "- Одно действие за шаг. Завершай через done.\n" +
-  "- Не пиши ничего вне JSON.";
+  "Правила: работай только внутри проекта; сначала изучай через read_file/list_dir/grep; " +
+  "apply_patch — для правки существующих файлов, write_file — только для новых; одно действие за шаг; завершай через done.";
 
 let currentAnalysis = null;
 
@@ -364,8 +350,137 @@ async function readFileInRoot(root, relPath) {
   return await readFile(fullPath, "utf-8");
 }
 
-// ---------- AI с fallback и thinking ----------
+// ---------- Бэкапы ----------
+function validateTimestamp(timestamp) {
+  if (typeof timestamp !== "string" || !BACKUP_TIMESTAMP_RE.test(timestamp)) {
+    throw new Error("Некорректный идентификатор версии");
+  }
+  return timestamp;
+}
 
+function resolveBackupPath(root, relPath, timestamp) {
+  validateTimestamp(timestamp);
+  const rootResolved = path.resolve(root);
+  const full = path.resolve(rootResolved, BACKUP_DIR, timestamp, relPath);
+  if (!full.startsWith(rootResolved + path.sep) && full !== rootResolved)
+    throw new Error("Путь вне проекта");
+  return full;
+}
+
+async function listBackups(root, relPath) {
+  if (!relPath) throw new Error("Не указан путь файла");
+  const backupsDir = path.join(root, BACKUP_DIR);
+  const result = [];
+  let entries;
+  try {
+    entries = await readdir(backupsDir, { withFileTypes: true });
+  } catch {
+    return result;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (!BACKUP_TIMESTAMP_RE.test(entry.name)) continue;
+    try {
+      const full = path.resolve(backupsDir, entry.name, relPath);
+      const rootResolved = path.resolve(root);
+      if (!full.startsWith(rootResolved + path.sep)) continue;
+      const s = await stat(full);
+      if (!s.isFile()) continue;
+      result.push({ timestamp: entry.name, size: s.size });
+    } catch {}
+  }
+  result.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return result;
+}
+
+// ---------- Все снимки проекта ----------
+async function listAllBackups(root) {
+  const backupsDir = path.join(root, BACKUP_DIR);
+  const snapshots = [];
+  let entries;
+  try {
+    entries = await readdir(backupsDir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (!BACKUP_TIMESTAMP_RE.test(entry.name)) continue;
+    const timestamp = entry.name;
+    const snapshotDir = path.join(backupsDir, timestamp);
+    const files = [];
+
+    async function walkBackupDir(dir, relBase) {
+      let sub;
+      try {
+        sub = await readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of sub) {
+        const full = path.join(dir, e.name);
+        const rel = relBase ? relBase + "/" + e.name : e.name;
+        if (e.isDirectory()) {
+          await walkBackupDir(full, rel);
+        } else if (e.isFile()) {
+          try {
+            const s = await stat(full);
+            files.push({ path: rel, size: s.size });
+          } catch {}
+        }
+      }
+    }
+
+    await walkBackupDir(snapshotDir, "");
+    if (files.length) {
+      files.sort((a, b) => a.path.localeCompare(b.path));
+      snapshots.push({ timestamp, files });
+    }
+  }
+  snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  return snapshots;
+}
+
+async function readBackup(root, relPath, timestamp) {
+  const fullPath = resolveBackupPath(root, relPath, timestamp);
+  const s = await stat(fullPath);
+  if (!s.isFile()) throw new Error("Версия не найдена");
+  if (s.size > MAX_READ_BYTES)
+    throw new Error(`Версия слишком большая: ${(s.size / 1024).toFixed(1)} KB`);
+  return await readFile(fullPath, "utf-8");
+}
+
+async function backupExistingFile(root, relPath) {
+  const fullPath = resolveInsideRoot(root, relPath);
+  try {
+    await access(fullPath, FS_CONST.F_OK);
+  } catch {
+    return null;
+  }
+  const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const backupPath = path.join(root, BACKUP_DIR, timestamp, relPath);
+  await mkdir(path.dirname(backupPath), { recursive: true });
+  await copyFile(fullPath, backupPath);
+  return backupPath.replace(root + path.sep, "").replace(/\\/g, "/");
+}
+
+async function restoreBackup(root, relPath, timestamp) {
+  const content = await readBackup(root, relPath, timestamp);
+  const newBackupRel = await backupExistingFile(root, relPath);
+  const fullPath = resolveInsideRoot(root, relPath);
+  await mkdir(path.dirname(fullPath), { recursive: true });
+  await writeFile(fullPath, content, "utf-8");
+  return {
+    restored: true,
+    path: relPath,
+    fromTimestamp: timestamp,
+    newBackup: newBackupRel,
+    size: content.length,
+  };
+}
+
+// ---------- AI ----------
 function applyThinkingPrompt(messages) {
   if (messages.length && messages[0].role === "system") {
     return [
@@ -398,9 +513,7 @@ async function callAIWithFallback(
   options = {},
 ) {
   const { thinking = false } = options;
-
   const finalMessages = thinking ? applyThinkingPrompt(messages) : messages;
-
   const ordered = [...AI_PROVIDERS].sort((a, b) => {
     if (preferredProviderId) {
       if (a.id === preferredProviderId) return -1;
@@ -408,19 +521,15 @@ async function callAIWithFallback(
     }
     return a.priority - b.priority;
   });
-
   const errors = [];
-
   for (const provider of ordered) {
     if (!isProviderAvailable(provider.id)) {
       errors.push(`${provider.name}: в кулдауне`);
       continue;
     }
-
     try {
       const headers = { "Content-Type": "application/json" };
       if (provider.auth) headers["Authorization"] = provider.auth;
-
       const response = await fetch(provider.endpoint, {
         method: "POST",
         headers,
@@ -430,7 +539,6 @@ async function callAIWithFallback(
         }),
         signal: signal || undefined,
       });
-
       if (response.status === 413) {
         errors.push(`${provider.name}: 413`);
         continue;
@@ -444,7 +552,6 @@ async function callAIWithFallback(
         errors.push(`${provider.name}: HTTP ${response.status}`);
         continue;
       }
-
       const raw = await response.text();
       let data;
       try {
@@ -453,7 +560,6 @@ async function callAIWithFallback(
         errors.push(`${provider.name}: некорректный JSON`);
         continue;
       }
-
       const msg = data?.choices?.[0]?.message;
       const rawContent = msg?.content || "";
       const nativeReasoning =
@@ -462,16 +568,13 @@ async function callAIWithFallback(
         (Array.isArray(msg?.reasoning_details) &&
           msg.reasoning_details[0]?.text) ||
         "";
-
       if (!rawContent && !nativeReasoning) {
         errors.push(`${provider.name}: пустой ответ`);
         continue;
       }
-
       const parsed = extractThinking(rawContent);
       const content = parsed.answer || rawContent;
       const reasoning = nativeReasoning || parsed.reasoning || "";
-
       providerCooldowns.delete(provider.id);
       return { content, reasoning, provider: provider.id };
     } catch (e) {
@@ -483,7 +586,6 @@ async function callAIWithFallback(
       errors.push(`${provider.name}: ${e.message}`);
     }
   }
-
   throw new Error(
     "Все AI-провайдеры недоступны. Попробуйте позже.\n" + errors.join("\n"),
   );
@@ -539,7 +641,6 @@ async function askAI(
   return await tryOnce(SINGLE_FILE_CHARS);
 }
 
-// ---------- Анализ проекта ----------
 function priorityScore(file) {
   const depth = (file.path.match(/\//g) || []).length;
   const name = file.path.split("/").pop().toLowerCase();
@@ -598,10 +699,8 @@ async function analyzeProject(
   progress("scan", "Сканирую проект…");
   const files = await listFiles(root);
   if (!files.length) throw new Error("В папке не найдено файлов с кодом");
-
   const ranked = [...files].sort((a, b) => priorityScore(b) - priorityScore(a));
   const mapFiles = ranked.slice(0, MAX_FILES_IN_MAP);
-
   progress("plan", `Определяю релевантные файлы (${mapFiles.length} в карте)…`);
   const planSystem =
     "Отвечай ТОЛЬКО валидным JSON-массивом строк-путей. Если ничего не подходит — [].";
@@ -613,7 +712,6 @@ async function analyzeProject(
       .join("\n");
     return `Файлы:\n${list}\n\nЗадача: ${userPrompt}\n\nВыбери до ${MAX_PICKED_FILES} файлов. Формат: ["путь1","путь2"].`;
   };
-
   let pickedPaths = [];
   for (let i = 0; i < 3; i++) {
     try {
@@ -638,7 +736,6 @@ async function analyzeProject(
     pickedPaths = ranked
       .slice(0, Math.min(4, ranked.length))
       .map((f) => f.path);
-
   progress("read", `Читаю ${pickedPaths.length} файлов…`);
   const fileCache = {};
   for (const p of pickedPaths) {
@@ -649,7 +746,6 @@ async function analyzeProject(
   pickedPaths = pickedPaths.filter((p) => fileCache[p] !== undefined);
   if (!pickedPaths.length)
     throw new Error("Не удалось прочитать ни одного файла");
-
   const buildContext = (factor) => {
     const perFile = Math.floor(MAX_FILE_CONTEXT_CHARS * factor);
     const total = Math.floor(MAX_TOTAL_CONTEXT_CHARS * factor);
@@ -675,14 +771,12 @@ async function analyzeProject(
     }
     return { context, used };
   };
-
   progress(
     "answer",
     thinking ? "Формирую ответ (с размышлением)…" : "Формирую ответ…",
   );
   const buildFinalPrompt = (context) =>
     `Задача: ${userPrompt}\n\nФайлы:\n${context}\n\nДай конкретный ответ: что менять / где проблема / как улучшить.`;
-
   let answer = null;
   let reasoning = "";
   let usedFiles = [];
@@ -712,7 +806,6 @@ async function analyzeProject(
   return { answer, reasoning, filesUsed: usedFiles };
 }
 
-// ---------- Полный анализ ----------
 function makeBatches(files) {
   const batches = [];
   let current = { paths: [], chars: 0 };
@@ -748,7 +841,6 @@ async function mapBatch(batch, userPrompt, signal, preferredProvider) {
     } catch {}
   }
   if (!context) return { findings: "", filesRead: [] };
-
   const prompt = `Задача: ${userPrompt}\n\nНайди во фрагментах ВСЁ по теме. Компактно (до ${FULL_ANALYSIS_FINDING_MAX_CHARS} симв.):\n- путь:строка → что нашёл\n\nЕсли ничего — ответь ровно: NOTHING\n\nФайлы:\n${context}`;
   try {
     const r = await callAI(SYSTEM_PROMPT, prompt, signal, preferredProvider);
@@ -790,7 +882,6 @@ async function analyzeProjectFull(
     progress("scan", "Сканирую проект…");
     const files = await listFiles(root);
     if (!files.length) throw new Error("В папке не найдено файлов с кодом");
-
     const ranked = [...files].sort(
       (a, b) => priorityScore(b) - priorityScore(a),
     );
@@ -802,12 +893,10 @@ async function analyzeProjectFull(
       "plan",
       `Файлов: ${toAnalyze.length}, пачек: ${total}${skipped ? ` (ещё ${skipped} не влезли)` : ""}`,
     );
-
     const results = new Array(total);
     let nextIdx = 0,
       completed = 0,
       processed = 0;
-
     const worker = async () => {
       while (true) {
         if (job.cancelled || job.controller.signal.aborted) return;
@@ -839,7 +928,6 @@ async function analyzeProjectFull(
         }
       }
     };
-
     await Promise.all(
       Array.from(
         { length: Math.min(FULL_ANALYSIS_CONCURRENCY, total) },
@@ -851,7 +939,6 @@ async function analyzeProjectFull(
       err.isCancelled = true;
       throw err;
     }
-
     const allFindings = [];
     const filesWithFindings = new Set();
     for (let i = 0; i < results.length; i++) {
@@ -864,7 +951,6 @@ async function analyzeProjectFull(
     }
     if (!allFindings.length)
       throw new Error("AI не нашёл ничего релевантного ни в одном файле");
-
     progress(
       "reduce",
       thinking
@@ -875,7 +961,6 @@ async function analyzeProjectFull(
     if (combined.length > FULL_ANALYSIS_MAX_REDUCE_CHARS)
       combined = combined.slice(0, FULL_ANALYSIS_MAX_REDUCE_CHARS) + "\n\n...";
     const finalPrompt = `Задача: ${userPrompt}\n\nНаходки:\n${combined}\n\nСформулируй единый ответ: где проблема, в каких файлах, что менять. Ссылайся на файлы. Markdown.`;
-
     let answer = null;
     let reasoning = "";
     try {
@@ -904,7 +989,6 @@ async function analyzeProjectFull(
       answer = r.content;
       reasoning = r.reasoning;
     }
-
     progress(
       "done",
       `Готово — обработано ${processed} файлов, пачек: ${total}`,
@@ -921,7 +1005,6 @@ async function analyzeProjectFull(
   }
 }
 
-// ---------- Агент ----------
 function extractAction(text) {
   const tryParse = (s) => {
     try {
@@ -956,20 +1039,6 @@ async function agentStep(root, history, preferredProvider = null) {
   ];
   const r = await callAIChat(messages, null, preferredProvider);
   return { action: extractAction(r.content), raw: r.content };
-}
-
-async function backupExistingFile(root, relPath) {
-  const fullPath = resolveInsideRoot(root, relPath);
-  try {
-    await access(fullPath, FS_CONST.F_OK);
-  } catch {
-    return null;
-  }
-  const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  const backupPath = path.join(root, BACKUP_DIR, timestamp, relPath);
-  await mkdir(path.dirname(backupPath), { recursive: true });
-  await copyFile(fullPath, backupPath);
-  return backupPath.replace(root + path.sep, "").replace(/\\/g, "/");
 }
 
 async function agentExecute(root, toolAction) {
@@ -1056,15 +1125,11 @@ async function agentExecute(root, toolAction) {
       return `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов).`;
     return `Найдено ${matches.length} совпадений (проверено ${scanned} файлов):\n${matches.join("\n")}`;
   }
-
-  // ---------- apply_patch ----------
   if (action === "apply_patch") {
     const relPath = toolAction.path;
     if (!relPath) throw new Error("Не указан путь для apply_patch");
-
     const patches = Array.isArray(toolAction.patches) ? toolAction.patches : [];
     if (!patches.length) throw new Error("Пустой список патчей (patches)");
-
     const fullPath = resolveInsideRoot(root, relPath);
     let currentContent;
     try {
@@ -1082,54 +1147,34 @@ async function agentExecute(root, toolAction) {
         );
       throw new Error(`Не удалось прочитать ${relPath}: ${e.message}`);
     }
-
     let newContent = currentContent;
     const applied = [];
-
     for (let i = 0; i < patches.length; i++) {
       const p = patches[i];
       const search = String(p?.search ?? "");
       const replace = String(p?.replace ?? "");
-
       if (!search) throw new Error(`Патч #${i + 1}: пустой search`);
-
       const occurrences = newContent.split(search).length - 1;
-
       if (occurrences === 0) {
         const preview = search.slice(0, 80).replace(/\n/g, "⏎");
         throw new Error(
-          `Патч #${i + 1}: фрагмент не найден в ${relPath}. ` +
-            `Начало фрагмента: "${preview}${search.length > 80 ? "…" : ""}". ` +
-            `Возможно, search отличается пробелами/переносами строк или контекст изменился после предыдущего патча.`,
+          `Патч #${i + 1}: фрагмент не найден в ${relPath}. Начало: "${preview}${search.length > 80 ? "…" : ""}".`,
         );
       }
       if (occurrences > 1) {
         const preview = search.slice(0, 80).replace(/\n/g, "⏎");
         throw new Error(
-          `Патч #${i + 1}: фрагмент встречается ${occurrences} раз в ${relPath}. ` +
-            `Нужно расширить search (добавь 2-3 строки контекста), чтобы он был уникальным. ` +
-            `Начало фрагмента: "${preview}${search.length > 80 ? "…" : ""}".`,
+          `Патч #${i + 1}: фрагмент встречается ${occurrences} раз. Расширь search. Начало: "${preview}${search.length > 80 ? "…" : ""}".`,
         );
       }
-
-      // Заменяем ровно одно вхождение (split с 2 частями → join)
       newContent = newContent.split(search).join(replace);
       applied.push(i + 1);
     }
-
-    // Атомарная запись с бэкапом (после всех проверок)
     const backupRel = await backupExistingFile(root, relPath);
     await writeFile(fullPath, newContent, "utf-8");
-
     const delta = newContent.length - currentContent.length;
-    const deltaStr = delta >= 0 ? `+${delta}` : `${delta}`;
-    return (
-      `Файл ${relPath}: применено патчей ${applied.length} из ${patches.length}. ` +
-      `Размер: ${currentContent.length} → ${newContent.length} симв. (${deltaStr}). ` +
-      (backupRel ? `Резервная копия: ${backupRel}.` : "")
-    );
+    return `Файл ${relPath}: применено патчей ${applied.length} из ${patches.length}. Размер: ${currentContent.length} → ${newContent.length} (${delta >= 0 ? "+" : ""}${delta}).${backupRel ? " Резервная копия: " + backupRel + "." : ""}`;
   }
-
   if (action === "write_file") {
     const relPath = toolAction.path;
     if (!relPath) throw new Error("Не указан путь для write_file");
@@ -1137,12 +1182,11 @@ async function agentExecute(root, toolAction) {
     const backupRel = await backupExistingFile(root, relPath);
     await mkdir(path.dirname(fullPath), { recursive: true });
     await writeFile(fullPath, String(toolAction.content ?? ""), "utf-8");
-    return `Файл ${relPath} ${backupRel ? "перезаписан" : "создан"}.${backupRel ? " Резервная копия: " + backupRel : ""} Символов: ${String(toolAction.content ?? "").length}.`;
+    return `Файл ${relPath} ${backupRel ? "перезаписан" : "создан"}.${backupRel ? " Резервная копия: " + backupRel + "." : ""}`;
   }
   throw new Error("Неизвестное действие: " + action);
 }
 
-// ---------- IPC ----------
 webview.onIpcMessage(async (message) => {
   let req;
   try {
@@ -1152,7 +1196,6 @@ webview.onIpcMessage(async (message) => {
   }
   const { id, action, payload } = req;
   if (!id) return;
-
   const reply = (ok, data) => {
     webview.evaluateScript(
       `window.onIpcResponse && window.onIpcResponse(${id}, ${ok}, ${JSON.stringify(data)})`,
@@ -1186,6 +1229,26 @@ webview.onIpcMessage(async (message) => {
         result = { saved: true, path: relPath, size: content.length };
         break;
       }
+      case "list-backups":
+        result = await listBackups(payload.root, payload.path);
+        break;
+      case "list-all-backups":
+        result = await listAllBackups(payload.root);
+        break;
+      case "read-backup":
+        result = await readBackup(
+          payload.root,
+          payload.path,
+          payload.timestamp,
+        );
+        break;
+      case "restore-backup":
+        result = await restoreBackup(
+          payload.root,
+          payload.path,
+          payload.timestamp,
+        );
+        break;
       case "ask-ai": {
         const job = { controller: new AbortController(), cancelled: false };
         currentAnalysis = job;
