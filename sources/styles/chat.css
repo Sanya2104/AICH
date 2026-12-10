@@ -293,6 +293,71 @@
   cursor: not-allowed;
 }
 
+/* ─── Кнопки в user-сообщениях (синий фон) ─── */
+.chat-message.user .msg-actions {
+  border-top-color: rgba(255, 255, 255, 0.22);
+}
+.chat-message.user .msg-action-btn {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.chat-message.user .msg-action-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+/* ============ Инлайн-редактор user-сообщения ============ */
+.chat-message.user.editing {
+  background: #0b4f7d;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset;
+}
+.msg-edit-wrap {
+  margin-top: 8px;
+}
+.msg-edit-textarea {
+  width: 100%;
+  min-height: 60px;
+  max-height: 300px;
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.28);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+  box-sizing: border-box;
+  white-space: pre-wrap;
+}
+.msg-edit-textarea::placeholder {
+  color: rgba(255, 255, 255, 0.5);
+}
+.msg-edit-textarea:focus {
+  border-color: rgba(255, 255, 255, 0.7);
+  background: rgba(0, 0, 0, 0.35);
+}
+.msg-edit-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+.chat-message.user .msg-edit-actions .msg-action-btn.primary {
+  background: #4a7;
+  color: #fff;
+  border-color: #4a7;
+  font-weight: 500;
+}
+.chat-message.user
+  .msg-edit-actions
+  .msg-action-btn.primary:hover:not(:disabled) {
+  background: #5b8;
+  border-color: #5b8;
+}
+
 /* ============ Thinking block (в сообщении) ============ */
 .thinking-block {
   margin: 8px 0;
@@ -338,21 +403,42 @@
 
 /* ============ Pending dots ============ */
 .chat-message.pending .content::after {
-  content: ".";
+  content: ".*...........";
   animation: dots 1.2s steps(4, end) infinite;
 }
 @keyframes dots {
   0% {
-    content: ".";
+    content: ".*...........";
   }
-  25% {
-    content: "..";
+  10% {
+    content: "..*..........";
+  }
+  20% {
+    content: "...*.........";
+  }
+  30% {
+    content: "....*........";
+  }
+  40% {
+    content: ".....*.......";
   }
   50% {
-    content: "...";
+    content: "......*......";
   }
-  75% {
-    content: "....";
+  60% {
+    content: ".......*.....";
+  }
+  70% {
+    content: "........*....";
+  }
+  80% {
+    content: ".........*...";
+  }
+  90% {
+    content: "..........*..";
+  }
+  100% {
+    content: "...........*.";
   }
 }
 
@@ -732,4 +818,18 @@
   50% {
     box-shadow: 0 0 0 4px rgba(230, 126, 34, 0);
   }
+}
+
+/* Ошибочные карточки агента */
+.agent-card.agent-card-error {
+  border-color: #c33;
+  background: #2d2020;
+}
+.agent-card.agent-card-error .agent-card-header {
+  color: #f88;
+}
+.agent-card-status.error {
+  color: #f88;
+  background: #3a1f1f;
+  border-left-color: #c33;
 }

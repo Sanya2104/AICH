@@ -46,24 +46,31 @@ function renderAgentCard(msg) {
   el.className = "agent-card";
   if (msg.status === "done") el.classList.add("executed");
   else if (msg.status === "auto") el.classList.add("auto-executed");
+  if (msg.isError) el.classList.add("agent-card-error");
 
   const header = document.createElement("div");
   header.className = "agent-card-header";
   let headerText = "";
-  if (msg.status === "done") headerText = "✓ Действие выполнено";
+  if (msg.isError) headerText = "✗ Ошибка действия";
+  else if (msg.status === "done") headerText = "✓ Действие выполнено";
   else if (msg.status === "auto") headerText = "⚡ Авто — выполняется";
   else if (msg.status === "denied") headerText = "✕ Отклонено";
   else headerText = "🔧 AI хочет выполнить действие";
+
   header.innerHTML = `<span>${headerText}</span>`;
+
   if (msg.elapsedMs != null) {
     const elapsed = document.createElement("span");
     elapsed.className = "agent-card-elapsed";
-    elapsed.textContent = `${(msg.elapsedMs / 1000).toFixed(1)}с`;
+    elapsed.textContent =
+      msg.elapsedMs < 1000
+        ? `${msg.elapsedMs}ms`
+        : `${(msg.elapsedMs / 1000).toFixed(1)}s`;
     header.appendChild(elapsed);
   }
   el.appendChild(header);
 
-  if (msg.reasoning && String(msg.reasoning).trim()) {
+  if (msg.reasoning && String(msg.reasoning).trim().length > 10) {
     const det = document.createElement("details");
     det.className = "agent-reasoning";
     const sum = document.createElement("summary");
@@ -146,7 +153,7 @@ function renderAgentCard(msg) {
     msg.resultText
   ) {
     const st = document.createElement("div");
-    st.className = "agent-card-status";
+    st.className = "agent-card-status" + (msg.isError ? " error" : "");
     st.textContent = msg.resultText;
     el.appendChild(st);
   } else if (msg.status === "denied") {
@@ -212,11 +219,12 @@ function showActionCardAuto(toolAction, reasoning) {
   });
 }
 
-function updateCardStatus(toolAction, status, resultText) {
+function updateCardStatus(toolAction, status, resultText, ok = true) {
   for (const m of chatHistory) {
     if (m.kind === "agent-action" && m.toolAction === toolAction) {
       m.status = status;
       m.resultText = resultText;
+      m.isError = !ok;
       if (m.startedAt) m.elapsedMs = Date.now() - m.startedAt;
       break;
     }

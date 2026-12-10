@@ -1,6 +1,8 @@
 // sources/server/ai.js
-// AI-провайдеры, fallback, обёртки над чатом. Никакой ФС, никакого IPC.
+// AI-провайдеры, fallback, обёртки над чатом.
 
+import https from "node:https";
+import http from "node:http";
 import {
   AI_PROVIDERS,
   AI_TIMEOUT_MS,
@@ -44,6 +46,77 @@ function extractThinking(text) {
   return { reasoning: "", answer: text };
 }
 
+// ★ Надёжный HTTP-запрос с ЖЁСТКИМ внешним таймаутом (req.destroy через setTimeout).
+function requestUrl(url, headers, body, timeoutMs, signal) {
+  return new Promise((resolve, reject) => {
+    let urlObj;
+    try {
+      urlObj = new URL(url);
+    } catch {
+      return reject(new Error(`Некорректный URL: ${url}`));
+    }
+
+    const lib = urlObj.protocol === "https:" ? https : http;
+    let settled = false;
+    let hardTimeout;
+
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      if (hardTimeout) clearTimeout(hardTimeout);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      fn(arg);
+    };
+
+    const req = lib.request(
+      {
+        hostname: urlObj.hostname,
+        port: urlObj.port || (urlObj.protocol === "https:" ? 443 : 80),
+        path: urlObj.pathname + urlObj.search,
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          data += chunk;
+        });
+        res.on("end", () =>
+          finish(resolve, { status: res.statusCode, text: data }),
+        );
+        res.on("error", (e) => finish(reject, e));
+      },
+    );
+
+    const onAbort = () => {
+      finish(reject, Object.assign(new Error("ABORTED"), { isAborted: true }));
+      try {
+        req.destroy();
+      } catch {}
+    };
+    if (signal) {
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    hardTimeout = setTimeout(() => {
+      finish(reject, new Error("TIMEOUT"));
+      try {
+        req.destroy();
+      } catch {}
+    }, timeoutMs);
+
+    req.on("error", (e) => finish(reject, e));
+
+    req.write(body);
+    req.end();
+  });
+}
+
 export async function callAIWithFallback(
   messages,
   preferredProviderId = null,
@@ -59,6 +132,7 @@ export async function callAIWithFallback(
     }
     return a.priority - b.priority;
   });
+
   const errors = [];
   for (const provider of ordered) {
     if (!isProviderAvailable(provider.id)) {
@@ -70,31 +144,30 @@ export async function callAIWithFallback(
       err.isCancelled = true;
       throw err;
     }
-    const timeoutController = new AbortController();
-    const timeoutId = setTimeout(
-      () => timeoutController.abort(),
-      AI_TIMEOUT_MS,
-    );
-    const combinedSignal = signal
-      ? AbortSignal.any([signal, timeoutController.signal])
-      : timeoutController.signal;
+
     try {
       const headers = { "Content-Type": "application/json" };
       if (provider.auth) headers["Authorization"] = provider.auth;
-      const response = await fetch(provider.endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          model: provider.model,
-          messages: finalMessages,
-          // ФИКС: температура 0.2 для снижения галлюцинаций
-          temperature: options.temperature ?? 0.2,
-        }),
-        signal: combinedSignal,
+      const body = JSON.stringify({
+        model: provider.model,
+        messages: finalMessages,
+        temperature: options.temperature ?? 0.2,
       });
-      clearTimeout(timeoutId);
+
+      console.log(`[AI] → ${provider.name}`);
+      const response = await requestUrl(
+        provider.endpoint,
+        headers,
+        body,
+        AI_TIMEOUT_MS,
+        signal,
+      );
+      console.log(`[AI] ← ${provider.name}: HTTP ${response.status}`);
+
       if (response.status === 413) {
-        errors.push(`${provider.name}: 413`);
+        // ★ Короткий cooldown (5с) — контекст слишком большой, но провайдер жив
+        setCooldown(provider.id, 5_000);
+        errors.push(`${provider.name}: 413 (контекст слишком большой)`);
         continue;
       }
       if (response.status === 429 || response.status === 402) {
@@ -102,18 +175,24 @@ export async function callAIWithFallback(
         errors.push(`${provider.name}: ${response.status} лимит`);
         continue;
       }
-      if (!response.ok) {
+      if (response.status >= 500) {
+        setCooldown(provider.id, 15_000);
         errors.push(`${provider.name}: HTTP ${response.status}`);
         continue;
       }
-      const raw = await response.text();
+      if (response.status !== 200) {
+        errors.push(`${provider.name}: HTTP ${response.status}`);
+        continue;
+      }
+
       let data;
       try {
-        data = JSON.parse(raw);
+        data = JSON.parse(response.text);
       } catch {
         errors.push(`${provider.name}: некорректный JSON`);
         continue;
       }
+
       const msg = data?.choices?.[0]?.message;
       const rawContent = msg?.content || "";
       const nativeReasoning =
@@ -122,31 +201,34 @@ export async function callAIWithFallback(
         (Array.isArray(msg?.reasoning_details) &&
           msg.reasoning_details[0]?.text) ||
         "";
+
       if (!rawContent && !nativeReasoning) {
         errors.push(`${provider.name}: пустой ответ`);
         continue;
       }
+
       const parsed = extractThinking(rawContent);
       const content = parsed.answer || rawContent;
       const reasoning = thinking
         ? nativeReasoning || parsed.reasoning || ""
         : "";
+
       providerCooldowns.delete(provider.id);
       return { content, reasoning, provider: provider.id };
     } catch (e) {
-      clearTimeout(timeoutId);
-      if (e.name === "AbortError") {
-        if (signal && signal.aborted) {
-          const err = new Error("Отменено пользователем");
-          err.isCancelled = true;
-          throw err;
-        }
-        errors.push(`${provider.name}: таймаут ${AI_TIMEOUT_MS / 1000}с`);
-        continue;
+      if (e.isAborted || (signal && signal.aborted)) {
+        const err = new Error("Отменено пользователем");
+        err.isCancelled = true;
+        throw err;
       }
-      errors.push(`${provider.name}: ${e.message}`);
+      if (e.message === "TIMEOUT") {
+        errors.push(`${provider.name}: таймаут ${AI_TIMEOUT_MS / 1000}с`);
+      } else {
+        errors.push(`${provider.name}: ${e.message}`);
+      }
     }
   }
+
   throw new Error(
     "Все AI-провайдеры недоступны. Попробуйте позже.\n" + errors.join("\n"),
   );

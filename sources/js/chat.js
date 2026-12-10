@@ -1,5 +1,8 @@
 // sources/js/chat.js
-// Чат: рендер, регенерация, продолжение, кастомные запросы, summary, звук.
+// Чат: рендер, регенерация, продолжение, повтор/редактирование запроса
+// пользователя, кастомные запросы, summary, звук, экспорт истории.
+
+let editingMessageIdx = -1;
 
 function setBusy(isBusy) {
   busy = isBusy;
@@ -38,13 +41,19 @@ function resizeChatInput() {
   updateTokenCounter();
 }
 
+// ★ Отмена — отправляем сигнал и НЕ ждём ответа.
+//   Главное — чтобы на бэкенде сработал abort. Кнопка разблокируется через 4 сек.
 async function cancelAnalysis() {
   if (!busy) return;
   projectProgressEl.textContent = "Отмена…";
   cancelBtn.disabled = true;
-  try {
-    await window.ipcCall("cancel-analysis");
-  } catch {}
+  window.ipcCall("cancel-analysis").catch(() => {});
+  setTimeout(() => {
+    if (busy) {
+      cancelBtn.disabled = false;
+      projectProgressEl.textContent = "Отмена отправлена — ожидание…";
+    }
+  }, 4000);
 }
 
 async function restartApp() {
@@ -227,6 +236,15 @@ function addMessage(role, content, opts = {}) {
 }
 
 function renderChat() {
+  if (editingMessageIdx >= 0) {
+    if (
+      editingMessageIdx >= chatHistory.length ||
+      chatHistory[editingMessageIdx].role !== "user"
+    ) {
+      editingMessageIdx = -1;
+    }
+  }
+
   chatMessagesEl.innerHTML = "";
   if (!chatHistory.length) {
     chatMessagesEl.innerHTML = '<div class="chat-empty">Начните диалог.</div>';
@@ -238,7 +256,19 @@ function renderChat() {
       chatMessagesEl.appendChild(renderAgentCard(msg));
     else chatMessagesEl.appendChild(renderMessage(msg, i));
   }
-  chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+
+  if (editingMessageIdx >= 0) {
+    requestAnimationFrame(() => {
+      const ta = chatMessagesEl.querySelector(".msg-edit-textarea");
+      if (ta) {
+        ta.scrollIntoView({ block: "center", behavior: "smooth" });
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    });
+  } else {
+    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  }
 }
 
 function renderMessage(msg, idx) {
@@ -246,10 +276,66 @@ function renderMessage(msg, idx) {
   el.className = "chat-message " + (msg.isError ? "error" : msg.role);
   if (msg.isPending) el.classList.add("pending");
   if (msg.isSummary) el.classList.add("summary-message");
+  if (msg.role === "user" && editingMessageIdx === idx)
+    el.classList.add("editing");
+
+  const time = new Date(msg.timestamp).toLocaleTimeString();
+
+  if (msg.role === "user" && editingMessageIdx === idx) {
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = `Вы · ${time} · редактирование`;
+    el.appendChild(meta);
+
+    const wrap = document.createElement("div");
+    wrap.className = "msg-edit-wrap";
+
+    const ta = document.createElement("textarea");
+    ta.className = "msg-edit-textarea";
+    ta.value = msg.content;
+    const autosize = () => {
+      ta.style.height = "auto";
+      ta.style.height = Math.min(ta.scrollHeight, 300) + "px";
+    };
+    ta.addEventListener("input", autosize);
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        saveEditedMessage(idx, ta.value);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        cancelEditMessage();
+      }
+    });
+    wrap.appendChild(ta);
+
+    const actions = document.createElement("div");
+    actions.className = "msg-edit-actions";
+
+    const saveBtn = document.createElement("button");
+    saveBtn.className = "msg-action-btn primary";
+    saveBtn.textContent = "💾 Сохранить и отправить";
+    saveBtn.title = "Ctrl+Enter";
+    saveBtn.onclick = () => saveEditedMessage(idx, ta.value);
+    actions.appendChild(saveBtn);
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.className = "msg-action-btn";
+    cancelBtn.textContent = "✕ Отмена";
+    cancelBtn.title = "Esc";
+    cancelBtn.onclick = () => cancelEditMessage();
+    actions.appendChild(cancelBtn);
+
+    wrap.appendChild(actions);
+    el.appendChild(wrap);
+
+    requestAnimationFrame(autosize);
+    return el;
+  }
+
   const meta = document.createElement("div");
   meta.className = "meta";
   const who = msg.role === "user" ? "Вы" : "AI";
-  const time = new Date(msg.timestamp).toLocaleTimeString();
   const extras = [];
   if (msg.filesUsed && msg.filesUsed.length)
     extras.push(msg.filesUsed.length + " файлов");
@@ -295,6 +381,44 @@ function renderMessage(msg, idx) {
     el.appendChild(fu);
   }
 
+  if (msg.role === "user" && !msg.isPending && idx >= 0) {
+    const actions = document.createElement("div");
+    actions.className = "msg-actions";
+
+    const resendBtn = document.createElement("button");
+    resendBtn.className = "msg-action-btn";
+    resendBtn.textContent = "↻ Повторить";
+    resendBtn.title = "Отправить этот запрос ещё раз";
+    resendBtn.onclick = () => resendUserMessage(idx);
+    actions.appendChild(resendBtn);
+
+    const copyBtn = document.createElement("button");
+    copyBtn.className = "msg-action-btn";
+    copyBtn.textContent = "📋 Копировать";
+    copyBtn.title = "Скопировать текст в буфер обмена";
+    copyBtn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(msg.content);
+        copyBtn.textContent = "✓";
+        setTimeout(() => (copyBtn.textContent = "📋 Копировать"), 1200);
+      } catch {}
+    };
+    actions.appendChild(copyBtn);
+
+    const editBtn = document.createElement("button");
+    editBtn.className = "msg-action-btn";
+    editBtn.textContent = "✏ Редактировать";
+    editBtn.title = "Изменить текст и отправить заново";
+    editBtn.onclick = () => {
+      if (busy) return;
+      editingMessageIdx = idx;
+      renderChat();
+    };
+    actions.appendChild(editBtn);
+
+    el.appendChild(actions);
+  }
+
   if (
     msg.role === "assistant" &&
     !msg.isPending &&
@@ -328,6 +452,82 @@ function renderMessage(msg, idx) {
     el.appendChild(actions);
   }
   return el;
+}
+
+// ============ Повторить / редактировать запрос пользователя ============
+
+function cancelEditMessage() {
+  editingMessageIdx = -1;
+  renderChat();
+}
+
+async function resendUserMessage(idx) {
+  if (busy) return;
+  const msg = chatHistory[idx];
+  if (!msg || msg.role !== "user") return;
+  const text = String(msg.content || "").trim();
+  if (!text) return;
+
+  const hasFollowing = chatHistory.length > idx + 1;
+  if (hasFollowing) {
+    if (
+      !confirm(
+        "Повторить запрос?\n\nВсе ответы после этого сообщения будут удалены из текущего чата, и запрос выполнится заново.",
+      )
+    )
+      return;
+  }
+
+  chatHistory.splice(idx);
+  editingMessageIdx = -1;
+  renderChat();
+  saveState();
+
+  chatInputEl.value = text;
+  resizeChatInput();
+  chatInputEl.focus();
+  await sendMessage();
+}
+
+async function saveEditedMessage(idx, newText) {
+  if (busy) return;
+  const text = String(newText || "").trim();
+  if (!text) {
+    alert("Текст не может быть пустым.");
+    return;
+  }
+  const msg = chatHistory[idx];
+  if (!msg || msg.role !== "user") {
+    editingMessageIdx = -1;
+    renderChat();
+    return;
+  }
+
+  if (text === String(msg.content || "").trim()) {
+    editingMessageIdx = -1;
+    renderChat();
+    return;
+  }
+
+  const hasFollowing = chatHistory.length > idx + 1;
+  if (hasFollowing) {
+    if (
+      !confirm(
+        "Сохранить изменения?\n\nВсе ответы после этого сообщения будут удалены, и запрос выполнится заново с новым текстом.",
+      )
+    )
+      return;
+  }
+
+  chatHistory.splice(idx);
+  editingMessageIdx = -1;
+  renderChat();
+  saveState();
+
+  chatInputEl.value = text;
+  resizeChatInput();
+  chatInputEl.focus();
+  await sendMessage();
 }
 
 // ============ Regenerate / Continue / Custom ============
@@ -503,6 +703,7 @@ async function summarizeHistory() {
     const keepMessages = chatHistory.slice(keepFrom);
     chatHistory.length = 0;
     chatHistory.push(summaryMsg, ...keepMessages);
+    editingMessageIdx = -1;
     renderChat();
     saveState();
   } catch (e) {
@@ -522,6 +723,173 @@ function clearChat() {
   if (!chatHistory.length) return;
   if (!confirm("Очистить чат?")) return;
   chatHistory.length = 0;
+  editingMessageIdx = -1;
   renderChat();
   saveState();
+}
+
+// ============ Копирование всей истории для отладки ============
+
+function formatMessageForExport(msg, idx) {
+  const lines = [];
+  const sep = "─".repeat(70);
+  lines.push(sep);
+
+  if (msg.kind === "agent-action") {
+    const flags = [msg.status];
+    if (msg.isError) flags.push("ERROR");
+    lines.push(`[${idx + 1}] AGENT-ACTION · ${flags.join(" · ")}`);
+    if (msg.startedAt && msg.elapsedMs != null) {
+      lines.push(
+        `Time: ${new Date(msg.startedAt).toISOString()} · duration=${msg.elapsedMs}ms`,
+      );
+    }
+    lines.push(`Action: ${msg.toolAction?.action || "?"}`);
+    if (msg.toolAction?.path) lines.push(`Path: ${msg.toolAction.path}`);
+    if (msg.toolAction?.pattern)
+      lines.push(`Pattern: ${msg.toolAction.pattern}`);
+    if (msg.toolAction?.offset !== undefined && msg.toolAction?.offset !== 0)
+      lines.push(`Offset: ${msg.toolAction.offset}`);
+    if (msg.reasoning && String(msg.reasoning).trim()) {
+      lines.push(`Reasoning:`);
+      lines.push(msg.reasoning);
+    }
+    if (
+      Array.isArray(msg.toolAction?.patches) &&
+      msg.toolAction.patches.length
+    ) {
+      lines.push(`Patches (${msg.toolAction.patches.length}):`);
+      msg.toolAction.patches.forEach((p, i) => {
+        lines.push(`  ─── patch #${i + 1} ───`);
+        lines.push(`  SEARCH:`);
+        lines.push(
+          String(p.search || "")
+            .split("\n")
+            .map((l) => "    " + l)
+            .join("\n"),
+        );
+        lines.push(`  REPLACE:`);
+        lines.push(
+          String(p.replace || "")
+            .split("\n")
+            .map((l) => "    " + l)
+            .join("\n"),
+        );
+      });
+    }
+    if (msg.toolAction?.content) {
+      const c = String(msg.toolAction.content);
+      lines.push(`Content (${c.length} chars):`);
+      lines.push(c.length > 5000 ? c.slice(0, 5000) + "\n... (обрезано)" : c);
+    }
+    if (msg.resultText) {
+      lines.push(`Result: ${msg.resultText}`);
+    }
+    return lines.join("\n");
+  }
+
+  const flags = [];
+  if (msg.isError) flags.push("ERROR");
+  if (msg.isPending) flags.push("PENDING");
+  if (msg.isSummary) flags.push("SUMMARY");
+  if (msg.provider) flags.push(`provider=${msg.provider}`);
+  if (msg.filesUsed?.length) flags.push(`files=${msg.filesUsed.length}`);
+
+  const ts = msg.timestamp ? new Date(msg.timestamp).toISOString() : "?";
+  lines.push(
+    `[${idx + 1}] ${String(msg.role || "?").toUpperCase()} · ${ts}${flags.length ? " · " + flags.join(" · ") : ""}`,
+  );
+  if (msg.reasoning && String(msg.reasoning).trim()) {
+    lines.push(`Reasoning:`);
+    lines.push(msg.reasoning);
+  }
+  if (msg.filesUsed?.length) {
+    lines.push(`Files: ${msg.filesUsed.join(", ")}`);
+  }
+  lines.push(`Content:`);
+  lines.push(String(msg.content ?? ""));
+  return lines.join("\n");
+}
+
+async function copyFullChatHistory() {
+  if (!chatHistory.length) {
+    alert("Чат пуст — нечего копировать.");
+    return;
+  }
+
+  const header = [];
+  header.push("═".repeat(70));
+  header.push("AICH — Полная история чата (для отладки)");
+  header.push("═".repeat(70));
+  header.push(`Сессия:     ${sessionNameEl?.textContent || "(без имени)"}`);
+  header.push(`Проект:     ${currentRoot || "(не открыт)"}`);
+  header.push(`Модель:     ${modelSelectEl.value}`);
+  header.push(
+    `Режимы:     agent=${agentModeEl.checked ? "on" : "off"}, think=${thinkModeEl.checked ? "on" : "off"}, auto=${autoApproveEl?.checked ? "on" : "off"}, maxSteps=${getAgentHardLimit()}`,
+  );
+  header.push(`Активный:   ${getActiveFile() || "(нет)"}`);
+  header.push(`Сообщений:  ${chatHistory.length}`);
+  header.push(`Экспорт:    ${new Date().toISOString()}`);
+  header.push(`Версия:     AICH v1.0`);
+  header.push("");
+
+  const body = chatHistory.map((m, i) => formatMessageForExport(m, i));
+  const footer = ["", "═".repeat(70), "Конец истории", "═".repeat(70)];
+  const text = [...header, ...body, ...footer].join("\n");
+
+  const btn = document.getElementById("copyHistoryBtn");
+  const original = btn ? btn.textContent : "";
+
+  try {
+    await navigator.clipboard.writeText(text);
+    if (btn) {
+      btn.textContent = "✓";
+      btn.title = "Скопировано в буфер обмена";
+      setTimeout(() => {
+        btn.textContent = original;
+        btn.title = "Скопировать всю историю чата (для отладки)";
+      }, 1500);
+    }
+    return;
+  } catch (e) {
+    console.warn("clipboard.writeText failed:", e);
+  }
+
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    if (ok) {
+      if (btn) {
+        btn.textContent = "✓";
+        setTimeout(() => (btn.textContent = original), 1500);
+      }
+      return;
+    }
+  } catch (e) {
+    console.warn("execCommand copy failed:", e);
+  }
+
+  try {
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `aich-chat-${Date.now()}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (btn) {
+      btn.textContent = "💾";
+      setTimeout(() => (btn.textContent = original), 1500);
+    }
+  } catch (e) {
+    alert("Не удалось скопировать или скачать: " + (e.message || e));
+  }
 }

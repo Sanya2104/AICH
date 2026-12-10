@@ -170,6 +170,7 @@ const AGENT_TIME_BUDGET_MS = 5 * 60 * 1000;
 const AGENT_LOOP_WINDOW = 3;
 const AGENT_IDLE_LIMIT = 25;
 const AGENT_PROGRESS_WINDOW = 5;
+const AGENT_CONTEXT_CHARS_LIMIT = 100_000; // ★ ДОБАВЛЕНО: лимит символов истории для модели
 const CHAT_INPUT_MAX_HEIGHT = 240;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 600;
@@ -283,15 +284,28 @@ function playNotificationSound() {
 window.ipcCall = (action, payload = {}) =>
   new Promise((resolve) => {
     const id = ++msgId;
-    pending.set(id, resolve);
+
+    // Страховка: если бэкенд молчит дольше 3 минут — прерываем
+    const timeout = setTimeout(() => {
+      if (pending.has(id)) {
+        pending.delete(id);
+        resolve({
+          ok: false,
+          data: "Таймаут ответа сервера (180 сек). Возможно, провайдер завис.",
+        });
+      }
+    }, 180_000);
+
+    pending.set(id, { resolve, timeout });
     window.ipc.postMessage(JSON.stringify({ id, action, payload }));
   });
 
 window.onIpcResponse = (id, ok, data) => {
-  const resolve = pending.get(id);
-  if (resolve) {
+  const item = pending.get(id);
+  if (item) {
+    clearTimeout(item.timeout);
     pending.delete(id);
-    resolve({ ok, data });
+    item.resolve({ ok, data });
   }
 };
 window.onIpcProgress = (id, phase, msg) => {

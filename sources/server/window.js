@@ -1,21 +1,29 @@
 // sources/server/window.js
 // Создание Application, окна, протокола "app://" и WebView2.
-// Ничего не запускает — только готовит объекты.
 
 import { Application } from "@webviewjs/webview";
 import path from "path";
 import { fileURLToPath } from "url";
 import { readFile } from "node:fs/promises";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export function createApp() {
-  // appRoot — это корень AICH (там, где index.html, sources/, node_modules/)
+  // appRoot — это корень AICH
   const appRoot = path.resolve(__dirname, "..", "..");
 
-  // Каталог данных WebView2 (изолирован от %LOCALAPPDATA%)
+  // Каталог данных WebView2
   const userDataPath = path.join(appRoot, ".data", "WebView2Data");
+
+  // ★ Принудительно чистим кэш при запуске, чтобы WebView2 не подсовывал старые JS
+  try {
+    const cacheDirs = ["Cache", "Code Cache", "GPUCache", "Service Worker"];
+    for (const dir of cacheDirs) {
+      const p = path.join(userDataPath, "Default", dir);
+      rmSync(p, { recursive: true, force: true });
+    }
+  } catch {}
   mkdirSync(userDataPath, { recursive: true });
   process.env["WEBVIEW2_USER_DATA_FOLDER"] = userDataPath;
 
@@ -59,6 +67,9 @@ export function createApp() {
       return new Response(data, {
         headers: {
           "Content-Type": mimeTypes[ext] || "application/octet-stream",
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+          Pragma: "no-cache",
+          Expires: "0",
         },
       });
     } catch {
@@ -70,8 +81,9 @@ export function createApp() {
   });
 
   const webview = win.createWebview({
-    url: "app://localhost/index.html",
-    enableDevtools: true, // Явно включаем поддержку DevTools
+    // ★ Добавляем ?t=... чтобы гарантированно сбросить кэш HTML
+    url: "app://localhost/index.html?t=" + Date.now(),
+    enableDevtools: true,
   });
 
   return { app, win, webview, appRoot };

@@ -5,15 +5,14 @@
     <title>AI-помощник по коду</title>
     <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
-    <link rel="stylesheet" href="sources/styles/main.css" />
-    <link rel="stylesheet" href="sources/styles/sidebar.css" />
-    <link rel="stylesheet" href="sources/styles/chat.css" />
-    <link rel="stylesheet" href="sources/styles/editor.css" />
-    <link rel="stylesheet" href="sources/styles/modals.css" />
-    <link rel="stylesheet" href="sources/styles/diff.css" />
+    <link rel="stylesheet" href="sources/styles/main.css?v=3" />
+    <link rel="stylesheet" href="sources/styles/sidebar.css?v=3" />
+    <link rel="stylesheet" href="sources/styles/chat.css?v=3" />
+    <link rel="stylesheet" href="sources/styles/editor.css?v=3" />
+    <link rel="stylesheet" href="sources/styles/modals.css?v=3" />
+    <link rel="stylesheet" href="sources/styles/diff.css?v=3" />
 
     <!-- Import map для CodeMirror 6 (esm.sh CDN) -->
-    <!-- ?external= гарантирует, что @codemirror/state импортируется только один раз -->
     <script type="importmap">
       {
         "imports": {
@@ -217,6 +216,14 @@
               </button>
               <button
                 class="btn-icon"
+                id="copyHistoryBtn"
+                onclick="copyFullChatHistory()"
+                title="Скопировать всю историю чата (для отладки)"
+              >
+                📋
+              </button>
+              <button
+                class="btn-icon"
                 onclick="clearChat()"
                 title="Очистить чат"
               >
@@ -272,6 +279,10 @@
               <option value="airforce-gpt4o-mini">Airforce GPT-4o-mini</option>
               <option value="ovh-gpt-oss">OVHcloud gpt-oss</option>
               <option value="llm7-default">LLM7 default</option>
+              <option value="blockrun">BlockRun</option>
+              <option value="vireonix">Vireonix</option>
+              <option value="ch-at">ch.at</option>
+              <option value="keylessai">KeylessAI (Proxy)</option>
             </select>
           </div>
           <div class="settings-group">
@@ -504,22 +515,22 @@
       </div>
     </div>
 
-    <script src="sources/js/highlight.min.js"></script>
-    <script src="sources/js/core.js"></script>
-    <script src="sources/js/editor.js"></script>
-    <script src="sources/js/sidebar.js"></script>
-    <script src="sources/js/chat.js"></script>
-    <script src="sources/js/agent-ui.js"></script>
-    <script src="sources/js/ui-panels.js"></script>
-    <script src="sources/js/history.js"></script>
-    <script src="sources/js/actions.js"></script>
-    <script src="sources/js/agent-run.js"></script>
-    <script src="sources/js/send.js"></script>
-    <script src="sources/js/palette.js"></script>
-    <script src="sources/js/sessions.js"></script>
-    <script src="sources/js/settings-panel.js"></script>
-    <script src="sources/js/shortcuts.js"></script>
-    <script src="sources/js/boot.js"></script>
-    <script type="module" src="sources/js/editor-codemirror.js"></script>
+    <script src="sources/js/highlight.min.js?v=3"></script>
+    <script src="sources/js/core.js?v=3"></script>
+    <script src="sources/js/editor.js?v=3"></script>
+    <script src="sources/js/sidebar.js?v=3"></script>
+    <script src="sources/js/chat.js?v=3"></script>
+    <script src="sources/js/agent-ui.js?v=3"></script>
+    <script src="sources/js/ui-panels.js?v=3"></script>
+    <script src="sources/js/history.js?v=3"></script>
+    <script src="sources/js/actions.js?v=3"></script>
+    <script src="sources/js/agent-run.js?v=3"></script>
+    <script src="sources/js/send.js?v=3"></script>
+    <script src="sources/js/palette.js?v=3"></script>
+    <script src="sources/js/sessions.js?v=3"></script>
+    <script src="sources/js/settings-panel.js?v=3"></script>
+    <script src="sources/js/shortcuts.js?v=3"></script>
+    <script src="sources/js/boot.js?v=3"></script>
+    <script type="module" src="sources/js/editor-codemirror.js?v=3"></script>
   </body>
 </html>
