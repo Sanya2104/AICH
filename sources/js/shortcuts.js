@@ -35,7 +35,7 @@ modelSelectEl.addEventListener("change", saveState);
 const agentMaxStepsEl = document.getElementById("agentMaxSteps");
 if (agentMaxStepsEl) agentMaxStepsEl.addEventListener("change", saveState);
 
-// ============ Editor textarea (fallback, если CM не загрузился) ============
+// ============ Editor textarea (fallback) ============
 codeInput.addEventListener("input", () => {
   if (!isDirty()) setDirty(true);
   if (getExt(getActiveFile()) === ".smali")
@@ -79,6 +79,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape") {
+    if (settingsPanelOpen) {
+      closeSettingsPanel();
+      return;
+    }
     if (commandPalette.classList.contains("open")) {
       closeCommandPalette();
       return;
@@ -127,11 +131,14 @@ async function refreshProvidersStatus() {
       const baseName = opt.textContent.split(" (")[0];
       if (p.available) opt.textContent = baseName;
       else {
-        const left = Math.ceil(p.cooldownLeftMs / 1000);
+        const left = Math.ceil(providerCooldownLeft(p) / 1000);
         opt.textContent = `${baseName} (⏸ ${left}с)`;
       }
     }
   } catch {}
+}
+function providerCooldownLeft(p) {
+  return p.cooldownLeftMs || 0;
 }
 setInterval(refreshProvidersStatus, 5000);
 setTimeout(refreshProvidersStatus, 1000);

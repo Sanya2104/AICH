@@ -1,0 +1,123 @@
+// sources/js/sessions.js
+// Сессии чата: список в сайдбаре, создание, переключение, rename, удаление.
+
+function renderSessionsList() {
+  if (!sessionsListEl) return;
+  const sessions = loadSessions().sort((a, b) => b.updatedAt - a.updatedAt);
+  sessionsListEl.innerHTML = "";
+  if (!sessions.length) {
+    sessionsListEl.innerHTML = '<div class="sessions-empty">Нет сессий</div>';
+    return;
+  }
+  for (const s of sessions) {
+    const item = document.createElement("div");
+    item.className =
+      "session-item" + (s.id === currentSessionId ? " current" : "");
+
+    const name = document.createElement("span");
+    name.className = "session-item-name";
+    name.textContent = s.name || "Без имени";
+    name.title = s.name || "Без имени";
+    item.appendChild(name);
+
+    const actions = document.createElement("span");
+    actions.className = "session-item-actions";
+
+    const renameBtn = document.createElement("button");
+    renameBtn.textContent = "✏";
+    renameBtn.title = "Переименовать";
+    renameBtn.onclick = (e) => {
+      e.stopPropagation();
+      const newName = prompt("Новое имя сессии:", s.name);
+      if (newName && newName.trim()) renameSession(s.id, newName.trim());
+    };
+    actions.appendChild(renameBtn);
+
+    const delBtn = document.createElement("button");
+    delBtn.textContent = "✕";
+    delBtn.title = "Удалить";
+    delBtn.onclick = (e) => {
+      e.stopPropagation();
+      deleteSession(s.id);
+    };
+    actions.appendChild(delBtn);
+    item.appendChild(actions);
+
+    item.onclick = () => switchSession(s.id);
+    sessionsListEl.appendChild(item);
+  }
+}
+
+async function newChat() {
+  if (busy) {
+    alert("Дождитесь завершения текущего запроса.");
+    return;
+  }
+  saveCurrentChat();
+  const session = createSession();
+  currentSessionId = session.id;
+  chatHistory.length = 0;
+  renderChat();
+  if (sessionNameEl) sessionNameEl.textContent = session.name;
+  renderSessionsList();
+  saveState();
+}
+
+function switchSession(id) {
+  if (id === currentSessionId) return;
+  if (busy) {
+    alert("Дождитесь завершения текущего запроса.");
+    return;
+  }
+  saveCurrentChat();
+  currentSessionId = id;
+  const messages = loadSessionMessages(id);
+  chatHistory.length = 0;
+  for (const m of messages) chatHistory.push(m);
+  renderChat();
+  const sessions = loadSessions();
+  const s = sessions.find((x) => x.id === id);
+  if (sessionNameEl) sessionNameEl.textContent = s ? s.name : "Чат";
+  renderSessionsList();
+  saveState();
+}
+
+function deleteSession(id) {
+  const sessions = loadSessions();
+  if (sessions.length <= 1) {
+    alert("Нельзя удалить последнюю сессию.");
+    return;
+  }
+  const s = sessions.find((x) => x.id === id);
+  if (!s) return;
+  if (!confirm(`Удалить сессию "${s.name}"?`)) return;
+  const filtered = sessions.filter((x) => x.id !== id);
+  saveSessions(filtered);
+  if (id === currentSessionId) {
+    currentSessionId = filtered[0].id;
+    const messages = loadSessionMessages(currentSessionId);
+    chatHistory.length = 0;
+    for (const m of messages) chatHistory.push(m);
+    renderChat();
+    const cur = filtered.find((x) => x.id === currentSessionId);
+    if (sessionNameEl) sessionNameEl.textContent = cur.name;
+  }
+  renderSessionsList();
+  saveState();
+}
+
+function renameSession(id, newName) {
+  const sessions = loadSessions();
+  const s = sessions.find((x) => x.id === id);
+  if (!s) return;
+  s.name = newName;
+  saveSessions(sessions);
+  if (id === currentSessionId && sessionNameEl) {
+    sessionNameEl.textContent = newName;
+  }
+  renderSessionsList();
+}
+
+if (newChatBtn) {
+  newChatBtn.addEventListener("click", newChat);
+}

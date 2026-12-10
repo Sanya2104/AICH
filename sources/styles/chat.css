@@ -1,5 +1,5 @@
 /* ============================================================
-   chat.css — чат: сообщения, карточки агента, input area
+   chat.css — чат: сообщения, markdown, карточки агента, input area
    ============================================================ */
 
 /* ============ Messages ============ */
@@ -42,7 +42,6 @@
   background: #2d2d2d;
   border-left: 3px solid #4a7;
   border-bottom-left-radius: 3px;
-  /* Для ассистента — читаемый шрифт, а не моно */
   font-family: "Segoe UI", sans-serif;
   white-space: normal;
 }
@@ -195,7 +194,7 @@
   color: #ddd;
 }
 
-/* Inline-код (одинарные бэктики) */
+/* Inline-код */
 .chat-message.assistant .content .inline-code {
   background: #1a1a1a;
   color: #e6c07b;
@@ -207,7 +206,7 @@
   white-space: nowrap;
 }
 
-/* Таблицы (если AI пришлёт raw HTML-таблицу) */
+/* Таблицы (raw HTML, если AI пришлёт) */
 .chat-message.assistant .content table {
   border-collapse: collapse;
   margin: 10px 0;
@@ -225,7 +224,7 @@
   color: #fff;
 }
 
-/* ============ Code blocks (collapsible) ============ */
+/* ============ Code blocks ============ */
 .code-block-details {
   margin: 8px 0;
   border: 1px solid #2a2a2a;
@@ -294,7 +293,7 @@
   cursor: not-allowed;
 }
 
-/* ============ Thinking block ============ */
+/* ============ Thinking block (в сообщении) ============ */
 .thinking-block {
   margin: 8px 0;
   background: #1a1a1a;
@@ -377,7 +376,13 @@
   border-color: #e67e22;
   opacity: 0.85;
 }
+
+/* Header — flex для размещения elapsed справа */
 .agent-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   color: #4a7;
   font-weight: 500;
   font-size: 11px;
@@ -391,6 +396,57 @@
 .agent-card.auto-executed .agent-card-header {
   color: #e67e22;
 }
+
+/* Elapsed time */
+.agent-card-elapsed {
+  color: #888;
+  font-size: 10px;
+  font-weight: normal;
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0;
+  flex-shrink: 0;
+}
+
+/* Reasoning агента */
+.agent-reasoning {
+  margin: 6px 0 8px;
+  background: #1a1a1a;
+  border-left: 2px solid #7a6cd4;
+  border-radius: 3px;
+  font-size: 11px;
+  color: #999;
+  font-family: "Consolas", monospace;
+}
+.agent-reasoning summary {
+  padding: 5px 10px;
+  cursor: pointer;
+  color: #a99cf5;
+  font-style: italic;
+  list-style: none;
+  user-select: none;
+  font-size: 11px;
+}
+.agent-reasoning summary::-webkit-details-marker {
+  display: none;
+}
+.agent-reasoning summary::before {
+  content: "▶ ";
+  font-size: 9px;
+  margin-right: 2px;
+}
+.agent-reasoning[open] summary::before {
+  content: "▼ ";
+}
+.agent-reasoning > div {
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  color: #aaa;
+  line-height: 1.5;
+}
+
+/* Действие в карточке */
 .agent-card .action-name {
   color: #e8b543;
   font-weight: bold;
@@ -499,7 +555,7 @@
   padding-left: 4px;
 }
 
-/* ============ Input area ============ */
+/* ============ Chat input area ============ */
 .chat-input-area {
   border-top: 1px solid #333;
   background: #252526;
@@ -514,22 +570,6 @@
   align-items: center;
   font-size: 12px;
   flex-wrap: wrap;
-}
-.chat-controls select {
-  padding: 5px 10px;
-  background: #1e1e1e;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 3px;
-  font-size: 12px;
-  cursor: pointer;
-}
-.chat-controls select:focus {
-  outline: none;
-  border-color: #0e639c;
-}
-#modelSelect {
-  max-width: 220px;
 }
 
 /* ============ Quick / Full analysis ============ */
@@ -563,115 +603,6 @@
   cursor: not-allowed;
 }
 
-/* ============ Toggles ============ */
-.agent-toggle,
-.think-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  user-select: none;
-  color: #aaa;
-  font-size: 12px;
-  padding: 3px 8px;
-  background: #1e1e1e;
-  border: 1px solid #444;
-  border-radius: 3px;
-}
-.agent-toggle:hover {
-  border-color: #4a7;
-  color: #4a7;
-}
-.agent-toggle input {
-  accent-color: #4a7;
-}
-.agent-toggle.active {
-  color: #4a7;
-  border-color: #4a7;
-}
-.think-toggle:hover {
-  border-color: #7a6cd4;
-  color: #a99cf5;
-}
-.think-toggle input {
-  accent-color: #7a6cd4;
-}
-.think-toggle.active {
-  color: #a99cf5;
-  border-color: #7a6cd4;
-}
-
-/* ============ Agent steps input ============ */
-.agent-steps {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #aaa;
-  font-size: 12px;
-  padding: 3px 8px;
-  background: #1e1e1e;
-  border: 1px solid #444;
-  border-radius: 3px;
-  user-select: none;
-}
-.agent-steps input[type="number"] {
-  width: 52px;
-  padding: 2px 4px;
-  background: #2d2d2d;
-  color: #eee;
-  border: 1px solid #555;
-  border-radius: 2px;
-  font-size: 12px;
-  font-family: "Consolas", monospace;
-  text-align: center;
-}
-.agent-steps input[type="number"]:focus {
-  outline: none;
-  border-color: #0e639c;
-}
-.agent-steps input[type="number"]::-webkit-inner-spin-button,
-.agent-steps input[type="number"]::-webkit-outer-spin-button {
-  opacity: 0.6;
-}
-
-/* ============ Auto-approve toggle ============ */
-.auto-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  cursor: pointer;
-  user-select: none;
-  color: #aaa;
-  font-size: 12px;
-  padding: 3px 8px;
-  background: #1e1e1e;
-  border: 1px solid #444;
-  border-radius: 3px;
-  transition: all 0.15s ease;
-}
-.auto-toggle:hover {
-  border-color: #e67e22;
-  color: #e67e22;
-}
-.auto-toggle input {
-  accent-color: #e67e22;
-}
-.auto-toggle.active {
-  color: #e67e22;
-  border-color: #e67e22;
-  background: #2a1e10;
-  animation: auto-pulse 2.4s ease-in-out infinite;
-}
-@keyframes auto-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(230, 126, 34, 0.4);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(230, 126, 34, 0);
-  }
-}
-
 /* ============ Progress + cancel ============ */
 #projectProgress {
   flex: 1;
@@ -700,7 +631,7 @@
   cursor: not-allowed;
 }
 
-/* ============ Chat input row ============ */
+/* ============ Chat input ============ */
 .chat-input-row {
   display: flex;
   gap: 8px;
@@ -712,7 +643,6 @@
   display: flex;
   flex-direction: column;
 }
-
 #chatInput {
   width: 100%;
   background: #1e1e1e;
@@ -739,7 +669,6 @@
   outline: none;
   border-color: #0e639c;
 }
-
 .token-counter {
   position: absolute;
   bottom: 4px;
@@ -756,7 +685,6 @@
 .token-counter.danger {
   color: #c33;
 }
-
 #sendBtn {
   padding: 0 22px;
   height: 42px;
@@ -776,4 +704,32 @@
   background: #444;
   color: #999;
   cursor: not-allowed;
+}
+
+/* ============ Toggle colors in settings-panel ============ */
+/* Переопределяем общий .settings-toggle.active для разных режимов */
+#agentToggleLabel.active {
+  color: #4a7;
+  border-color: #4a7;
+  background: #1a2a1a;
+}
+#thinkToggleLabel.active {
+  color: #a99cf5;
+  border-color: #7a6cd4;
+  background: #221c33;
+}
+#autoApproveLabel.active {
+  color: #e67e22;
+  border-color: #e67e22;
+  background: #2a1e10;
+  animation: auto-pulse 2.4s ease-in-out infinite;
+}
+@keyframes auto-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(230, 126, 34, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(230, 126, 34, 0);
+  }
 }

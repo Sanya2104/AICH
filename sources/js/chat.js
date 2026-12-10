@@ -1,7 +1,5 @@
 // sources/js/chat.js
-// Чат: рендер сообщений, регенерация, продолжение, кастомные запросы, summary.
-// Плюс — общие утилиты: setBusy, таймер прогресса, resizeChatInput,
-// cancelAnalysis, restartApp (они нужны чату и живут здесь).
+// Чат: рендер, регенерация, продолжение, кастомные запросы, summary, звук.
 
 function setBusy(isBusy) {
   busy = isBusy;
@@ -105,7 +103,6 @@ function escapeHtml(s) {
 function renderMarkdown(text) {
   if (!text) return "";
 
-  // ─── 1. Код-блоки → плейсхолдеры ───
   const codeBlocks = [];
   let src = text.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
     const l = lang.toLowerCase();
@@ -129,16 +126,12 @@ function renderMarkdown(text) {
     return `\x00CODE${idx}\x00`;
   });
 
-  // ─── 2. Экранируем HTML ───
   src = escapeHtml(src);
-
-  // ─── 3. Inline-код `code` ───
   src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
 
-  // ─── 4. Построчный парсер (заголовки, списки, цитаты, hr) ───
   const lines = src.split("\n");
   const out = [];
-  let listMode = null; // "ul" | "ol" | null
+  let listMode = null;
   let quoteBuf = [];
 
   const closeList = () => {
@@ -155,15 +148,12 @@ function renderMarkdown(text) {
   };
 
   for (const line of lines) {
-    // Только плейсхолдер кода (и, может, пробелы)
     if (/^\s*(\x00CODE\d+\x00\s*)+$/.test(line)) {
       closeList();
       flushQuote();
       out.push(line);
       continue;
     }
-
-    // Цитата
     const bq = line.match(/^&gt;\s?(.*)$/);
     if (bq) {
       closeList();
@@ -171,15 +161,11 @@ function renderMarkdown(text) {
       continue;
     }
     flushQuote();
-
-    // HR
     if (/^---+$/.test(line.trim())) {
       closeList();
       out.push("<hr>");
       continue;
     }
-
-    // Заголовки
     const h = line.match(/^(#{1,6})\s+(.+)$/);
     if (h) {
       closeList();
@@ -187,8 +173,6 @@ function renderMarkdown(text) {
       out.push(`<h${lvl}>${h[2]}</h${lvl}>`);
       continue;
     }
-
-    // UL
     const ul = line.match(/^[-*+]\s+(.+)$/);
     if (ul) {
       if (listMode !== "ul") {
@@ -199,8 +183,6 @@ function renderMarkdown(text) {
       out.push(`<li>${ul[1]}</li>`);
       continue;
     }
-
-    // OL
     const ol = line.match(/^\d+\.\s+(.+)$/);
     if (ol) {
       if (listMode !== "ol") {
@@ -211,7 +193,6 @@ function renderMarkdown(text) {
       out.push(`<li>${ol[1]}</li>`);
       continue;
     }
-
     closeList();
     if (line.trim() === "") continue;
     out.push(`<p>${line}</p>`);
@@ -220,8 +201,6 @@ function renderMarkdown(text) {
   flushQuote();
 
   src = out.join("\n");
-
-  // ─── 5. Inline-стили ───
   src = src.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   src = src.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
   src = src.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
@@ -230,7 +209,6 @@ function renderMarkdown(text) {
     '<a href="$2" target="_blank" rel="noopener">$1</a>',
   );
 
-  // ─── 6. Возвращаем код-блоки ───
   for (let i = 0; i < codeBlocks.length; i++) {
     src = src.replace(`\x00CODE${i}\x00`, codeBlocks[i]);
   }
@@ -296,14 +274,10 @@ function renderMessage(msg, idx) {
 
   const body = document.createElement("div");
   body.className = "content";
-
   if (msg.role === "user" || msg.isError) {
-    // Plain text — без Markdown
     body.textContent = msg.content;
   } else {
-    // Markdown для ответов AI
     body.innerHTML = renderMarkdown(msg.content);
-    // На случай, если hljs не подсветил — добиваем вручную
     body.querySelectorAll("pre code").forEach((block) => {
       if (window.hljs && !block.classList.contains("hljs")) {
         try {
@@ -417,6 +391,7 @@ async function regenerateMessage(idx) {
     projectProgressEl.textContent = "";
     renderChat();
     saveState();
+    playNotificationSound();
   }
 }
 
@@ -480,6 +455,7 @@ async function sendCustomMessage(prompt, code, filePath, opts = {}) {
   } finally {
     setBusy(false);
     projectProgressEl.textContent = "";
+    playNotificationSound();
   }
 }
 
@@ -534,6 +510,7 @@ async function summarizeHistory() {
   } finally {
     setBusy(false);
     projectProgressEl.textContent = "";
+    playNotificationSound();
   }
 }
 

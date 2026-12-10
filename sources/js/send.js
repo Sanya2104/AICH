@@ -1,5 +1,5 @@
 // sources/js/send.js
-// Отправка обычного сообщения и запуск анализа проекта (quick/full).
+// Отправка сообщения и запуск анализа.
 
 async function sendMessage() {
   if (busy) return;
@@ -121,6 +121,7 @@ async function sendMessage() {
     saveState();
   }
   chatInputEl.focus();
+  playNotificationSound();
 }
 
 async function runProjectAnalysis(mode) {
@@ -202,4 +203,5 @@ async function runProjectAnalysis(mode) {
     saveState();
   }
   chatInputEl.focus();
+  playNotificationSound();
 }

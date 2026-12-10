@@ -87,6 +87,8 @@ export async function callAIWithFallback(
         body: JSON.stringify({
           model: provider.model,
           messages: finalMessages,
+          // ФИКС: температура 0.2 для снижения галлюцинаций
+          temperature: options.temperature ?? 0.2,
         }),
         signal: combinedSignal,
       });

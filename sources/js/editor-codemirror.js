@@ -1,235 +1,246 @@
 // sources/js/editor-codemirror.js
-// Модуль CodeMirror 6. Грузится через ESM с esm.sh.
-// Если сеть/сервис недоступны — приложение остаётся на textarea (fallback).
+// CodeMirror 6 с подсветкой синтаксиса. Загружается как ESM.
+// Bare specifiers @codemirror/* разрешаются через <script type="importmap"> в index.html.
+// Загружает ~15 языков с CDN esm.sh.
 
-import { basicSetup, EditorView } from "https://esm.sh/codemirror@6.0.1";
 import {
-  EditorState,
-  Compartment,
-} from "https://esm.sh/@codemirror/state@6.4.1";
-import { keymap } from "https://esm.sh/@codemirror/view@6.28.0";
+  EditorView,
+  keymap,
+  lineNumbers,
+  highlightActiveLineGutter,
+  highlightSpecialChars,
+  drawSelection,
+  dropCursor,
+  rectangularSelection,
+  crosshairCursor,
+  highlightActiveLine,
+} from "@codemirror/view";
+import { EditorState, Compartment } from "@codemirror/state";
 import {
   defaultKeymap,
+  history,
+  historyKeymap,
   indentWithTab,
-} from "https://esm.sh/@codemirror/commands@6.5.0";
-import { oneDark } from "https://esm.sh/@codemirror/theme-one-dark@6.1.2";
-import { StreamLanguage } from "https://esm.sh/@codemirror/language@6.10.2";
-import { javascript } from "https://esm.sh/@codemirror/lang-javascript@6.2.2";
-import { python } from "https://esm.sh/@codemirror/lang-python@6.1.6";
-import { html } from "https://esm.sh/@codemirror/lang-html@6.4.9";
-import { css } from "https://esm.sh/@codemirror/lang-css@6.2.1";
-import { json } from "https://esm.sh/@codemirror/lang-json@6.0.1";
-import { java } from "https://esm.sh/@codemirror/lang-java@6.0.1";
-import { cpp } from "https://esm.sh/@codemirror/lang-cpp@6.0.2";
-import { rust } from "https://esm.sh/@codemirror/lang-rust@6.0.1";
-import { go } from "https://esm.sh/@codemirror/lang-go@6.0.1";
-import { markdown } from "https://esm.sh/@codemirror/lang-markdown@6.2.5";
-import { xml } from "https://esm.sh/@codemirror/lang-xml@6.1.0";
+} from "@codemirror/commands";
+import {
+  bracketMatching,
+  foldGutter,
+  indentOnInput,
+  syntaxHighlighting,
+  defaultHighlightStyle,
+  foldKeymap,
+  indentUnit,
+} from "@codemirror/language";
+import {
+  closeBrackets,
+  autocompletion,
+  closeBracketsKeymap,
+  completionKeymap,
+} from "@codemirror/autocomplete";
+import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+import { oneDark } from "@codemirror/theme-one-dark";
 
-// ---------- Smali (минимальный stream-парсер) ----------
-const smaliLang = StreamLanguage.define({
-  name: "smali",
-  token(stream) {
-    if (stream.match(/^#.*/)) return "comment";
-    if (stream.match(/^"[^"]*"/)) return "string";
-    if (stream.match(/^L[a-zA-Z0-9_/$]+;/)) return "typeName";
-    if (stream.match(/^:[a-zA-Z0-9_]+/)) return "labelName";
-    if (stream.match(/^\.[a-zA-Z0-9_]+/)) return "meta";
-    if (stream.match(/^-?0x[0-9a-fA-F]+[LlSsTt]?/)) return "number";
-    if (stream.match(/^-?\d+(\.\d+)?[LlSsTtFfDd]?/)) return "number";
-    if (stream.match(/^[vp]\d+/)) return "variableName";
-    if (
-      stream.match(
-        /^(invoke-static|invoke-virtual|invoke-direct|invoke-super|invoke-interface|invoke-custom|invoke-polymorphic|const-wide\/32|const-wide\/16|const-wide\/high16|const-wide|const-string\/jumbo|const-string|const\/4|const\/16|const\/high16|const|move-result-wide|move-result-object|move-result|move-object\/from16|move-object\/16|move-object|move\/from16|move\/16|move-wide\/from16|move-wide\/16|move-wide|move-exception|move|return-void|return-wide|return-object|return|new-instance|new-array|filled-new-array|check-cast|instance-of|iget-wide|iget-object|iget-boolean|iget-byte|iget-char|iget-short|iget|iput-wide|iput-object|iput-boolean|iput-byte|iput-char|iput-short|iput|sget-wide|sget-object|sget-boolean|sget-byte|sget-char|sget-short|sget|sput-wide|sput-object|sput-boolean|sput-byte|sput-char|sput-short|sput|if-eqz|if-nez|if-ltz|if-gez|if-gtz|if-lez|if-eq|if-ne|if-lt|if-ge|if-gt|if-le|goto\/32|goto\/16|goto|packed-switch|sparse-switch|throw|array-length|monitor-enter|monitor-exit|nop)/,
-      )
-    )
-      return "keyword";
-    stream.next();
-    return null;
-  },
-});
+import { javascript } from "@codemirror/lang-javascript";
+import { html } from "@codemirror/lang-html";
+import { css } from "@codemirror/lang-css";
+import { json } from "@codemirror/lang-json";
+import { python } from "@codemirror/lang-python";
+import { java } from "@codemirror/lang-java";
+import { cpp } from "@codemirror/lang-cpp";
+import { rust } from "@codemirror/lang-rust";
+import { go } from "@codemirror/lang-go";
+import { xml } from "@codemirror/lang-xml";
+import { markdown } from "@codemirror/lang-markdown";
+import { sql } from "@codemirror/lang-sql";
+import { php } from "@codemirror/lang-php";
 
-// ---------- Выбор языка по расширению ----------
-function langForFile(path) {
-  if (!path) return [];
-  const ext = path.split(".").pop().toLowerCase();
+// ─── Язык по расширению ───
+function getLanguageForPath(path) {
+  const dot = (path || "").lastIndexOf(".");
+  const ext = dot >= 0 ? path.slice(dot).toLowerCase() : "";
   switch (ext) {
-    case "js":
-    case "mjs":
-    case "cjs":
-    case "jsx":
+    case ".js":
+    case ".mjs":
+    case ".cjs":
+      return javascript();
+    case ".jsx":
       return javascript({ jsx: true });
-    case "ts":
-    case "tsx":
+    case ".ts":
+      return javascript({ typescript: true });
+    case ".tsx":
       return javascript({ typescript: true, jsx: true });
-    case "py":
-      return python();
-    case "html":
-    case "htm":
+    case ".html":
+    case ".htm":
       return html();
-    case "css":
-    case "scss":
-    case "sass":
-    case "less":
+    case ".css":
+    case ".scss":
+    case ".sass":
+    case ".less":
       return css();
-    case "json":
+    case ".json":
       return json();
-    case "java":
+    case ".py":
+      return python();
+    case ".java":
       return java();
-    case "cpp":
-    case "cc":
-    case "c":
-    case "h":
-    case "hpp":
+    case ".c":
+    case ".h":
+    case ".cpp":
+    case ".cc":
+    case ".hpp":
       return cpp();
-    case "rs":
+    case ".rs":
       return rust();
-    case "go":
+    case ".go":
       return go();
-    case "md":
-    case "markdown":
-      return markdown();
-    case "xml":
+    case ".xml":
+    case ".svg":
       return xml();
-    case "smali":
-      return smaliLang;
+    case ".md":
+    case ".markdown":
+      return markdown();
+    case ".sql":
+      return sql();
+    case ".php":
+      return php();
     default:
       return [];
   }
 }
 
-// ---------- CMEditor ----------
-const langCompartment = new Compartment();
+// ─── Тема AICH ───
+const aichTheme = EditorView.theme({
+  "&": { height: "100%", fontSize: "13px" },
+  ".cm-scroller": {
+    overflow: "auto",
+    fontFamily: '"Consolas", "Courier New", monospace',
+    lineHeight: "1.45",
+  },
+  ".cm-content": {
+    fontFamily: '"Consolas", "Courier New", monospace',
+    padding: "8px 0",
+  },
+  ".cm-gutters": {
+    fontFamily: '"Consolas", "Courier New", monospace',
+    fontSize: "12px",
+  },
+  "&.cm-focused": { outline: "none" },
+});
 
-class CMEditor {
-  constructor(parentEl, opts = {}) {
-    this.parentEl = parentEl;
-    this.onChange = opts.onChange || (() => {});
-    this.onCursor = opts.onCursor || (() => {});
-    this._suppress = false;
-    this.view = null;
-  }
+// ─── Создание ───
+function createEditor(host, opts = {}) {
+  const languageCompartment = new Compartment();
+  const initialLang = getLanguageForPath(opts.initialPath || "");
 
-  mount(initialText = "", initialPath = "") {
-    const self = this;
-    const state = EditorState.create({
-      doc: initialText,
-      extensions: [
-        basicSetup,
-        oneDark,
-        keymap.of([...defaultKeymap, indentWithTab]),
-        langCompartment.of(langForFile(initialPath)),
-        EditorView.updateListener.of((update) => {
-          if (update.docChanged && !self._suppress) self.onChange();
-          if (update.selectionSet) self.onCursor();
-        }),
-        EditorView.theme({
-          "&": { height: "100%", fontSize: "13px" },
-          ".cm-scroller": {
-            overflow: "auto",
-            fontFamily: "Consolas, 'Courier New', monospace",
-          },
-        }),
-      ],
-    });
-    this.view = new EditorView({ state, parent: this.parentEl });
-  }
+  const startState = EditorState.create({
+    doc: opts.initialText || "",
+    extensions: [
+      lineNumbers(),
+      highlightActiveLineGutter(),
+      highlightSpecialChars(),
+      history(),
+      foldGutter(),
+      drawSelection(),
+      dropCursor(),
+      EditorState.allowMultipleSelections.of(true),
+      indentOnInput(),
+      syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+      bracketMatching(),
+      closeBrackets(),
+      autocompletion(),
+      rectangularSelection(),
+      crosshairCursor(),
+      highlightActiveLine(),
+      highlightSelectionMatches(),
+      keymap.of([
+        ...closeBracketsKeymap,
+        ...defaultKeymap,
+        ...searchKeymap,
+        ...historyKeymap,
+        ...foldKeymap,
+        ...completionKeymap,
+        indentWithTab,
+      ]),
+      indentUnit.of("  "),
+      oneDark,
+      aichTheme,
+      languageCompartment.of(initialLang),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged && typeof opts.onChange === "function") {
+          opts.onChange();
+        }
+        if (update.selectionSet && typeof opts.onCursor === "function") {
+          opts.onCursor();
+        }
+      }),
+    ],
+  });
 
-  getValue() {
-    return this.view ? this.view.state.doc.toString() : "";
-  }
+  const view = new EditorView({ state: startState, parent: host });
 
-  setValue(v) {
-    if (!this.view) return;
-    this._suppress = true;
-    this.view.dispatch({
-      changes: {
-        from: 0,
-        to: this.view.state.doc.length,
-        insert: String(v ?? ""),
-      },
-    });
-    this._suppress = false;
-  }
-
-  setLanguage(path) {
-    if (!this.view) return;
-    try {
-      this.view.dispatch({
-        effects: langCompartment.reconfigure(langForFile(path)),
+  return {
+    view,
+    languageCompartment,
+    getValue: () => view.state.doc.toString(),
+    setValue: (v) => {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: v || "" },
       });
-    } catch (e) {
-      console.warn("CM setLanguage failed:", e);
-    }
-  }
-
-  getSelection() {
-    if (!this.view) return { text: "", from: 0, to: 0 };
-    const { from, to } = this.view.state.selection.main;
-    return { text: this.view.state.sliceDoc(from, to), from, to };
-  }
-
-  getSelectionLineRange() {
-    if (!this.view) return { startLine: 1, endLine: 1 };
-    const { from, to } = this.view.state.selection.main;
-    const doc = this.view.state.doc;
-    const startLine = doc.lineAt(from).number;
-    const endLine = doc.lineAt(to).number;
-    return { startLine, endLine };
-  }
-
-  scrollToLine(line) {
-    if (!this.view) return;
-    const doc = this.view.state.doc;
-    if (line < 1 || line > doc.lines) return;
-    const lineInfo = doc.line(line);
-    this.view.dispatch({
-      selection: { anchor: lineInfo.from },
-      effects: EditorView.scrollIntoView(lineInfo.from, { y: "center" }),
-    });
-    this.view.focus();
-  }
-
-  setCursor(pos) {
-    if (!this.view) return;
-    try {
-      this.view.dispatch({ selection: { anchor: pos } });
-    } catch {}
-  }
-
-  getCursor() {
-    if (!this.view) return 0;
-    return this.view.state.selection.main.head;
-  }
-
-  focus() {
-    if (this.view) this.view.focus();
-  }
-
-  requestMeasure() {
-    if (this.view) this.view.requestMeasure();
-  }
+    },
+    setLanguage: (path) => {
+      const lang = getLanguageForPath(path || "");
+      view.dispatch({ effects: languageCompartment.reconfigure(lang) });
+    },
+    getCursor: () => view.state.selection.main.head,
+    setCursor: (pos) => {
+      if (typeof pos !== "number" || pos < 0) return;
+      const clamped = Math.min(pos, view.state.doc.length);
+      view.dispatch({ selection: { anchor: clamped, head: clamped } });
+    },
+    getSelection: () => {
+      const sel = view.state.selection.main;
+      return {
+        text: view.state.sliceDoc(sel.from, sel.to),
+        from: sel.from,
+        to: sel.to,
+      };
+    },
+    getSelectionLineRange: () => {
+      const sel = view.state.selection.main;
+      const startLine = view.state.doc.lineAt(sel.from).number;
+      const endLine = view.state.doc.lineAt(sel.to).number;
+      return { startLine, endLine };
+    },
+    requestMeasure: () => view.requestMeasure(),
+    scrollToLine: (line) => {
+      if (line < 1) return;
+      const safe = Math.min(line, view.state.doc.lines);
+      const info = view.state.doc.line(safe);
+      view.dispatch({
+        selection: { anchor: info.from, head: info.from },
+        effects: EditorView.scrollIntoView(info.from, { y: "center" }),
+      });
+      view.focus();
+    },
+  };
 }
 
-// ---------- Публичный API на window ----------
+// ─── Глобальный объект (как ожидает editor.js) ───
 window.cm = {
-  loaded: true,
   instance: null,
-  create(parentEl, opts) {
-    const ed = new CMEditor(parentEl, opts);
-    ed.mount(opts.initialText || "", opts.initialPath || "");
-    window.cm.instance = ed;
-    return ed;
+  create: (host, opts) => {
+    window.cm.instance = createEditor(host, opts || {});
+    return window.cm.instance;
   },
-  EditorView,
-  EditorState,
 };
 
-// Сообщаем main.js, что CM готов
-if (typeof window.onCmLoaded === "function") {
-  try {
+// ─── Ждём, пока boot.js выставит window.onCmLoaded ───
+(function waitForBoot() {
+  if (typeof window.onCmLoaded === "function") {
     window.onCmLoaded();
-  } catch (e) {
-    console.error(e);
+  } else {
+    setTimeout(waitForBoot, 30);
   }
-}
+})();
+
+console.log("[CM6] Loaded with syntax highlighting for ~15 languages");

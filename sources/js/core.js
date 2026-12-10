@@ -1,7 +1,6 @@
 // sources/js/core.js
-// Фундамент: hljs-smali, DOM-константы, состояние, IPC, localStorage, базовые помощники.
+// Фундамент: hljs-smali, DOM, состояние, IPC, storage, sessions, звук.
 
-// ============ Smali language for highlight.js ============
 hljs.registerLanguage("smali", function () {
   const INSTR =
     "nop move move/from16 move/16 move-wide move-wide/from16 move-wide/16 " +
@@ -88,6 +87,13 @@ const resizerEl = document.getElementById("resizer");
 const tokenCounterEl = document.getElementById("tokenCounter");
 const selfEditIndicator = document.getElementById("selfEditIndicator");
 const restartBtn = document.getElementById("restartBtn");
+const settingsPanelEl = document.getElementById("settingsPanel");
+const settingsToggleBtn = document.getElementById("settingsToggleBtn");
+const sessionNameEl = document.getElementById("sessionName");
+const sessionsMenuEl = document.getElementById("sessionsMenu");
+const sessionsListEl = document.getElementById("sessionsList");
+const newChatBtn = document.getElementById("newChatBtn");
+const sessionsToggleBtn = document.getElementById("sessionsToggleBtn");
 
 const editorModal = document.getElementById("editorModal");
 const editorTitle = document.getElementById("editorTitle");
@@ -145,6 +151,8 @@ let projectSnapshots = [];
 let selectedSnapshotTimestamp = null;
 let selectedSnapshotPath = null;
 let selfEdit = false;
+let currentSessionId = "";
+let settingsPanelOpen = false;
 const SELF_CRITICAL_BASENAMES = new Set([
   "index.js",
   "main.js",
@@ -160,7 +168,7 @@ const AGENT_HARD_LIMIT_DEFAULT = 40;
 const AGENT_HARD_LIMIT_MAX = 100;
 const AGENT_TIME_BUDGET_MS = 5 * 60 * 1000;
 const AGENT_LOOP_WINDOW = 3;
-const AGENT_IDLE_LIMIT = 25; // УВЕЛИЧЕНО С 10 ДО 25
+const AGENT_IDLE_LIMIT = 25;
 const AGENT_PROGRESS_WINDOW = 5;
 const CHAT_INPUT_MAX_HEIGHT = 240;
 const SIDEBAR_MIN_WIDTH = 220;
@@ -252,6 +260,25 @@ function formatBackupTime(timestamp) {
   return timestamp.replace("T", " ").replace(/-(\d{2})-(\d{2})$/, ":$1:$2");
 }
 
+// ============ Звук ============
+function playNotificationSound() {
+  try {
+    if (!document.hidden) return; // не пиликаем, если юзер смотрит
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+    setTimeout(() => ctx.close().catch(() => {}), 500);
+  } catch {}
+}
+
 // ============ IPC ============
 window.ipcCall = (action, payload = {}) =>
   new Promise((resolve) => {
@@ -271,6 +298,68 @@ window.onIpcProgress = (id, phase, msg) => {
   projectProgressEl.textContent = msg;
 };
 
+// ============ Sessions ============
+const SESSIONS_KEY = "aich.sessions.v1";
+
+function loadSessions() {
+  try {
+    const raw = localStorage.getItem(SESSIONS_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr : [];
+  } catch {
+    return [];
+  }
+}
+function saveSessions(sessions) {
+  try {
+    localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions));
+  } catch (e) {
+    console.warn("saveSessions:", e);
+  }
+}
+function createSession(name = "Новый чат") {
+  const id = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+  const session = {
+    id,
+    name,
+    messages: [],
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  };
+  const sessions = loadSessions();
+  sessions.push(session);
+  saveSessions(sessions);
+  return session;
+}
+function ensureCurrentSession() {
+  if (currentSessionId) {
+    const sessions = loadSessions();
+    if (sessions.find((s) => s.id === currentSessionId)) return;
+  }
+  const session = createSession();
+  currentSessionId = session.id;
+}
+function saveCurrentChat() {
+  if (!currentSessionId) return;
+  const sessions = loadSessions();
+  const s = sessions.find((x) => x.id === currentSessionId);
+  if (!s) return;
+  s.messages = chatHistory.slice();
+  s.updatedAt = Date.now();
+  if (!s.name || s.name === "Новый чат") {
+    const firstUser = chatHistory.find((m) => m.role === "user");
+    if (firstUser) s.name = firstUser.content.slice(0, 40).replace(/\n/g, " ");
+  }
+  saveSessions(sessions);
+  if (sessionNameEl) sessionNameEl.textContent = s.name;
+}
+function loadSessionMessages(id) {
+  const sessions = loadSessions();
+  const s = sessions.find((x) => x.id === id);
+  return s ? s.messages : [];
+}
+
 // ============ Storage ============
 const STORAGE_KEY = "aich.state.v1";
 const MAX_SAVED_MESSAGES = 100;
@@ -278,6 +367,7 @@ const MAX_SAVED_REASONING = 5000;
 
 function saveState() {
   try {
+    saveCurrentChat();
     const state = {
       version: 1,
       savedAt: Date.now(),
@@ -290,25 +380,8 @@ function saveState() {
       agentMaxSteps: getAgentHardLimit(),
       sidebarCollapsed: sidebarEl.classList.contains("collapsed"),
       sidebarWidth: sidebarEl.style.width || null,
-      chatHistory: chatHistory
-        .filter(
-          (m) => m.kind !== "agent-action" && !m.isPending && !m.isSummary,
-        )
-        .slice(-MAX_SAVED_MESSAGES)
-        .map((m) => ({
-          role: m.role,
-          content: m.content,
-          timestamp: m.timestamp,
-          isError: m.isError || false,
-          filesUsed: m.filesUsed || undefined,
-          provider: m.provider || undefined,
-          savedContext: m.savedContext || undefined,
-          reasoning: m.reasoning
-            ? m.reasoning.length > MAX_SAVED_REASONING
-              ? m.reasoning.slice(0, MAX_SAVED_REASONING) + "\n... (обрезано)"
-              : m.reasoning
-            : undefined,
-        })),
+      currentSessionId,
+      settingsPanelOpen,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (e) {
@@ -330,7 +403,46 @@ function loadState() {
 
 async function restoreSession() {
   const saved = loadState();
+
+  // 1. Sessions: восстановить текущую сессию (или создать новую)
+  if (saved && saved.currentSessionId) {
+    const sessions = loadSessions();
+    if (sessions.find((s) => s.id === saved.currentSessionId)) {
+      currentSessionId = saved.currentSessionId;
+    }
+  }
+  if (!currentSessionId) {
+    // Миграция из старого формата, если есть
+    if (saved && Array.isArray(saved.chatHistory) && saved.chatHistory.length) {
+      const session = createSession();
+      session.messages = saved.chatHistory;
+      const sessions = loadSessions();
+      const idx = sessions.findIndex((s) => s.id === session.id);
+      if (idx >= 0) {
+        sessions[idx].messages = saved.chatHistory;
+        saveSessions(sessions);
+      }
+      currentSessionId = session.id;
+    } else {
+      ensureCurrentSession();
+    }
+  }
+
+  // 2. Загрузить сообщения текущей сессии
+  const messages = loadSessionMessages(currentSessionId);
+  if (messages.length) {
+    chatHistory.length = 0;
+    for (const m of messages) chatHistory.push(m);
+    renderChat();
+  }
+
+  // 3. Имя сессии
+  const sessions = loadSessions();
+  const cur = sessions.find((s) => s.id === currentSessionId);
+  if (cur && sessionNameEl) sessionNameEl.textContent = cur.name;
+
   if (!saved) return;
+
   if (saved.sidebarWidth) {
     const w = parseInt(saved.sidebarWidth, 10);
     if (Number.isFinite(w) && w >= SIDEBAR_MIN_WIDTH) {
@@ -367,9 +479,9 @@ async function restoreSession() {
     sidebarEl.classList.add("collapsed");
     sidebarToggleEl.textContent = "▶";
   }
-  if (Array.isArray(saved.chatHistory) && saved.chatHistory.length) {
-    for (const m of saved.chatHistory) chatHistory.push(m);
-    renderChat();
+  if (saved.settingsPanelOpen) {
+    settingsPanelOpen = true;
+    if (settingsPanelEl) settingsPanelEl.style.display = "";
   }
   if (saved.currentRoot) {
     try {

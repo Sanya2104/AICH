@@ -266,6 +266,7 @@ export function registerIpcHandlers(webview, appRoot) {
               payload.history,
               payload.preferredProvider || null,
               job.controller.signal,
+              { thinking: !!payload.thinking },
             );
           } finally {
             if (currentAnalysis === job) currentAnalysis = null;

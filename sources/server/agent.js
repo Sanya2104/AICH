@@ -47,9 +47,7 @@ function extractBalancedJsonObjects(text) {
         escaped = true;
         continue;
       }
-      if (ch === '"') {
-        inString = false;
-      }
+      if (ch === '"') inString = false;
       continue;
     }
     if (ch === '"') {
@@ -85,7 +83,7 @@ export function extractAction(text) {
         const end = fixed.lastIndexOf("}");
         if (start >= 0 && end > start) {
           fixed = fixed.slice(start, end + 1);
-          fixed = fixed.replace(/,\s*([}\]])/g, "$1"); // Убираем висячие запятые
+          fixed = fixed.replace(/,\s*([}\]])/g, "$1");
           return JSON.parse(fixed);
         }
       } catch {}
@@ -105,23 +103,15 @@ export function extractAction(text) {
   const objects = extractBalancedJsonObjects(text);
   for (const candidate of objects) {
     obj = tryParse(candidate);
-    if (obj && obj.action) {
-      if (objects.length > 1)
-        console.warn(
-          `extractAction: модель выдала ${objects.length} JSON, использую первый.`,
-        );
-      return obj;
-    }
+    if (obj && obj.action) return obj;
   }
 
-  // АВАРИЙНЫЙ ПАРСЕР: если JSON невалидный (например, из-за переносов строк или неэкранированных кавычек),
-  // но текст явно начинается с {"action":"done","message":"..."
+  // Аварийный парсер для битого done
   const doneMatch = text.match(
     /\{\s*"action"\s*:\s*"done"\s*,\s*"message"\s*:\s*"([\s\S]*)"\s*\}/,
   );
   if (doneMatch) {
     let msg = doneMatch[1];
-    // Разэкранируем то, что модель могла заэкранировать
     msg = msg.replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
     return { action: "done", message: msg };
   }
@@ -138,19 +128,19 @@ export async function agentStep(
   history,
   preferredProvider = null,
   signal = null,
+  options = {},
 ) {
   const trimmed = history.slice(-AGENT_HISTORY_KEEP);
   const messages = [
     { role: "system", content: AGENT_SYSTEM_PROMPT },
     ...trimmed,
   ];
-  const r = await callAIChat(messages, signal, preferredProvider);
+  const r = await callAIChat(messages, signal, preferredProvider, options);
   const action = extractAction(r.content);
-  return { action, raw: r.content };
+  return { action, raw: r.content, reasoning: r.reasoning || "" };
 }
 
 function tryApplyPatch(currentContent, search, replace) {
-  // 1. Прямое совпадение (идеально)
   const occurrences = currentContent.split(search).length - 1;
   if (occurrences === 1) {
     return { ok: true, content: currentContent.replace(search, () => replace) };
@@ -158,11 +148,9 @@ function tryApplyPatch(currentContent, search, replace) {
   if (occurrences > 1) {
     return {
       ok: false,
-      error: `фрагмент встречается ${occurrences} раз. Расширь search, чтобы он был уникальным.`,
+      error: `фрагмент встречается ${occurrences} раз. Расширь search.`,
     };
   }
-
-  // 2. Fuzzy-совпадение (игнорируем количество пробелов/переносов строк)
   const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const fuzzyRegexStr = escapedSearch.replace(/\s+/g, "\\s+");
   try {
@@ -177,17 +165,11 @@ function tryApplyPatch(currentContent, search, replace) {
     if (matches.length > 1) {
       return {
         ok: false,
-        error: `фрагмент встречается ${matches.length} раз (даже с учётом разных пробелов). Расширь search.`,
+        error: `фрагмент встречается ${matches.length} раз даже с учётом разных пробелов.`,
       };
     }
-  } catch (e) {
-    // Если регулярка сломалась — игнорируем fuzzy-поиск
-  }
-
-  return {
-    ok: false,
-    error: `фрагмент не найден (ни с точными пробелами, ни с плавающими).`,
-  };
+  } catch {}
+  return { ok: false, error: `фрагмент не найден.` };
 }
 
 export async function agentExecute(root, toolAction, appRoot) {
@@ -202,20 +184,16 @@ export async function agentExecute(root, toolAction, appRoot) {
         1000,
         parseInt(toolAction.limit, 10) || AGENT_TOOL_RESULT_MAX,
       );
-
       const sliced = content.slice(offset, offset + limit);
       const isTruncated = offset > 0 || offset + limit < totalLen;
-
       let result = `Файл ${toolAction.path} (всего ${totalLen} симв.):\n${sliced}`;
-
       if (isTruncated) {
-        result += `\n\n⚠️ ВНИМАНИЕ: ФАЙЛ ОБРЕЗАН. Показаны символы с ${offset} по ${Math.min(offset + limit, totalLen)} из ${totalLen}.`;
+        result += `\n\n⚠️ ФАЙЛ ОБРЕЗАН. Показаны ${offset}–${Math.min(offset + limit, totalLen)} из ${totalLen}.`;
         if (offset + limit < totalLen) {
-          result += `\nЕсли нужно продолжение, вызови read_file с "offset": ${offset + limit}.`;
+          result += `\nПродолжение — read_file с "offset": ${offset + limit}.`;
         }
-        result += `\nНЕ ЧИТАЙ ФАЙЛ СНАЧАЛА БЕЗ offset! Лучше используй grep, чтобы найти нужные строки, а затем apply_patch.`;
+        result += `\nНЕ ЧИТАЙ СНАЧАЛА! Используй offset или grep.`;
       }
-
       return result;
     } catch (e) {
       if (e.code === "ENOENT" || /no such file/i.test(e.message)) {
@@ -227,17 +205,16 @@ export async function agentExecute(root, toolAction, appRoot) {
           .slice(0, 5)
           .map((f) => f.path);
         const hint = candidates.length
-          ? `\n\nВозможные совпадения по имени файла: ${candidates.join(", ")}. Используй один из них.`
+          ? `\nВозможные совпадения: ${candidates.join(", ")}.`
           : "";
         throw new Error(
-          `Файл "${userPath}" не найден.${hint}\n` +
-            `Проверь список файлов выше — возможно, путь другой (например, файл лежит в корне, а не в подпапке). ` +
-            `Если не уверен — используй list_dir("."). НЕ возвращай done, пока не найдёшь файл.`,
+          `Файл "${userPath}" не найден.${hint}\nИспользуй list_dir(".").`,
         );
       }
       throw e;
     }
   }
+
   if (action === "list_dir") {
     const dirFull = resolveInsideRoot(root, toolAction.path || ".");
     const entries = await readdir(dirFull, { withFileTypes: true });
@@ -254,9 +231,10 @@ export async function agentExecute(root, toolAction, appRoot) {
       }
     }
     if (!lines.length)
-      return `Папка ${toolAction.path || "."} пуста или содержит только не кодовые файлы.`;
+      return `Папка ${toolAction.path || "."} пуста или без кодовых файлов.`;
     return `Содержимое ${toolAction.path || "."}:\n${lines.slice(0, 300).join("\n")}`;
   }
+
   if (action === "grep") {
     const pattern = toolAction.pattern;
     if (!pattern) throw new Error("Не указан pattern для grep");
@@ -313,26 +291,31 @@ export async function agentExecute(root, toolAction, appRoot) {
       }
     }
 
-    try {
-      const s = await stat(startPath);
-      if (s.isFile()) {
-        await scanFile(startPath);
-      } else if (s.isDirectory()) {
-        await scanDir(startPath);
-      }
-    } catch (e) {
-      throw new Error(`Путь ${toolAction.path} не найден`);
-    }
+    const s = await stat(startPath).catch(() => null);
+    if (!s) throw new Error(`Путь ${toolAction.path} не найден`);
+    if (s.isFile()) await scanFile(startPath);
+    else if (s.isDirectory()) await scanDir(startPath);
 
     if (!matches.length)
-      return `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов).`;
-    return `Найдено ${matches.length} совпадений (проверено ${scanned} файлов):\n${matches.join("\n")}`;
+      return `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned}).`;
+    return `Найдено ${matches.length} совпадений (проверено ${scanned}):\n${matches.join("\n")}`;
   }
+
+  if (action === "verify_syntax") {
+    const relPath = toolAction.path;
+    if (!relPath) throw new Error("Не указан путь для verify_syntax");
+    const fullPath = resolveInsideRoot(root, relPath);
+    const result = await syntaxCheck(fullPath);
+    return result.ok
+      ? `✓ Файл ${relPath} — синтаксис OK`
+      : `✗ Файл ${relPath}: ${result.error}`;
+  }
+
   if (action === "apply_patch") {
     const relPath = toolAction.path;
     if (!relPath) throw new Error("Не указан путь для apply_patch");
     const patches = Array.isArray(toolAction.patches) ? toolAction.patches : [];
-    if (!patches.length) throw new Error("Пустой список патчей (patches)");
+    if (!patches.length) throw new Error("Пустой список патчей");
     const fullPath = resolveInsideRoot(root, relPath);
     let currentContent;
     try {
@@ -345,10 +328,27 @@ export async function agentExecute(root, toolAction, appRoot) {
       currentContent = await readFile(fullPath, "utf-8");
     } catch (e) {
       if (e.code === "ENOENT")
-        throw new Error(
-          `Файл ${relPath} не найден. Для создания нового используй write_file.`,
-        );
+        throw new Error(`Файл ${relPath} не найден. Используй write_file.`);
       throw new Error(`Не удалось прочитать ${relPath}: ${e.message}`);
+    }
+
+    // Валидация search ДО применения
+    for (let i = 0; i < patches.length; i++) {
+      const p = patches[i];
+      const search = String(p?.search ?? "");
+      const replace = String(p?.replace ?? "");
+      if (!search) throw new Error(`Патч #${i + 1}: пустой search`);
+      if (search.length < 15 || search.split("\n").length < 2) {
+        throw new Error(
+          `Патч #${i + 1}: search слишком короткий (${search.length} симв., ${search.split("\n").length} строк). ` +
+            `Расширь до 2–3 строк контекста (20+ символов), чтобы патч был уникальным.`,
+        );
+      }
+      if (replace === undefined || replace === null) {
+        throw new Error(
+          `Патч #${i + 1}: не указан replace (для удаления используй пустую строку "")`,
+        );
+      }
     }
 
     let newContent = currentContent;
@@ -357,15 +357,13 @@ export async function agentExecute(root, toolAction, appRoot) {
       const p = patches[i];
       const search = String(p?.search ?? "");
       const replace = String(p?.replace ?? "");
-      if (!search) throw new Error(`Патч #${i + 1}: пустой search`);
-
       const result = tryApplyPatch(newContent, search, replace);
       if (!result.ok) {
-        const fallbackHint =
+        const hint =
           currentContent.length < 15000
-            ? `\n\n💡 СОВЕТ: Поскольку файл небольшой (${currentContent.length} симв.), используй write_file, чтобы перезаписать файл целиком с нужными изменениями.`
+            ? `\n💡 Файл небольшой — используй write_file для полной перезаписи.`
             : "";
-        throw new Error(`Патч #${i + 1}: ${result.error}${fallbackHint}`);
+        throw new Error(`Патч #${i + 1}: ${result.error}${hint}`);
       }
       newContent = result.content;
       applied.push(i + 1);
@@ -377,7 +375,7 @@ export async function agentExecute(root, toolAction, appRoot) {
     if (!syntax.ok) {
       await writeFile(fullPath, currentContent, "utf-8");
       throw new Error(
-        `Синтаксическая ошибка:\n${syntax.error}\n\nВсе изменения откачены.`,
+        `Синтаксическая ошибка (${path.extname(relPath) || "file"}):\n${syntax.error}\n\nВсе изменения откачены.`,
       );
     }
     const delta = newContent.length - currentContent.length;
@@ -389,6 +387,7 @@ export async function agentExecute(root, toolAction, appRoot) {
       : "";
     return `Файл ${relPath}: применено патчей ${applied.length} из ${patches.length}. Размер: ${currentContent.length} → ${newContent.length} (${delta >= 0 ? "+" : ""}${delta}).${backupRel ? " Бэкап: " + backupRel + "." : ""}${restartNote}`;
   }
+
   if (action === "write_file") {
     const relPath = toolAction.path;
     if (!relPath) throw new Error("Не указан путь для write_file");
@@ -414,7 +413,7 @@ export async function agentExecute(root, toolAction, appRoot) {
       ].includes(ext)
     ) {
       throw new Error(
-        `write_file — текстовый инструмент. Файл ${relPath} бинарный (${ext}), запись текстом сделает его битым. Попроси пользователя положить бинарный файл вручную.`,
+        `write_file — текстовый. Файл ${relPath} бинарный (${ext}), запись текстом сломает его.`,
       );
     }
     const fullPath = resolveInsideRoot(root, relPath);
@@ -435,7 +434,7 @@ export async function agentExecute(root, toolAction, appRoot) {
         } catch {}
       }
       throw new Error(
-        `Синтаксическая ошибка:\n${syntax.error}\n\nЗапись откачена.`,
+        `Синтаксическая ошибка (${ext || "file"}):\n${syntax.error}\n\nЗапись откачена.`,
       );
     }
     const isSelfEdit = path.resolve(root) === path.resolve(appRoot);
@@ -446,5 +445,6 @@ export async function agentExecute(root, toolAction, appRoot) {
       : "";
     return `Файл ${relPath} ${backupRel ? "перезаписан" : "создан"}.${backupRel ? " Бэкап: " + backupRel + "." : ""} Символов: ${content.length}.${restartNote}`;
   }
+
   throw new Error("Неизвестное действие: " + action);
 }

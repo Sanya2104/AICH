@@ -1,6 +1,5 @@
 // sources/server/fs.js
 // Файловые операции: обход директорий, чтение, ignore-фильтр, syntax-check.
-// Никакого IPC, никакого AI.
 
 import path from "path";
 import { readFile, readdir, stat, realpath } from "node:fs/promises";
@@ -16,8 +15,6 @@ import {
 } from "./config.js";
 
 // ─── .aiignore matcher ───
-// Парсит .aiignore в стиле gitignore: поддерживает `**`, `*`, `?`, `/` в конце
-// (только папки), `!negation` (раз-игнорировать). Last match wins — как в git.
 
 export async function loadAiIgnoreMatcher(root) {
   const ignorePath = path.join(root, AI_IGNORE_FILE);
@@ -43,49 +40,34 @@ export async function loadAiIgnoreMatcher(root) {
     const anchored = p.startsWith("/");
     if (anchored) p = p.slice(1);
     const hasSlash = p.includes("/");
-
-    // Экранируем спецсимволы regex, потом обрабатываем глобы.
-    // ** → матчит любое кол-во сегментов (включая /)
-    // *  → матчит что угодно КРОМЕ /
-    // ?  → один символ кроме /
     const escaped = p.replace(/[.+^${}()|[\]\\]/g, "\\$&");
     const withGlobs = escaped
       .replace(/\*\*/g, "<<DOUBLE_STAR>>")
       .replace(/\*/g, "[^/]*")
       .replace(/<<DOUBLE_STAR>>/g, ".*")
       .replace(/\?/g, "[^/]");
-
     let pattern;
     if (anchored || hasSlash) {
       pattern = new RegExp("^" + withGlobs + (isDir ? "(?:/.*)?$" : "$"));
     } else {
-      // Без слэша в начале и без слэша в паттерне — матчим на любом уровне
       pattern = new RegExp("(?:^|/)" + withGlobs + (isDir ? "(?:/.*)?$" : "$"));
     }
     rules.push({ pattern, negated });
   }
 
   return (relPath) => {
-    // Gitignore: последнее совпадение побеждает.
-    // Но: если папка игнорируется, файлы внутри неё тоже игнорируются,
-    // даже если есть `!` для конкретного файла — это упрощение,
-    // но 99% случаев работает как ожидается.
     let ignored = false;
     for (const rule of rules) {
-      if (rule.pattern.test(relPath)) {
-        ignored = !rule.negated;
-      }
+      if (rule.pattern.test(relPath)) ignored = !rule.negated;
     }
     return ignored;
   };
 }
 
-// ─── Рекурсивный обход ───
+// ─── Обход ───
 
 async function walkDir(dir, root, depth, counter, isIgnored, visited) {
   if (depth > MAX_DEPTH || counter.count >= MAX_FILES) return [];
-
-  // Защита от симлинков: читаем realpath и не заходим дважды.
   let realDir;
   try {
     realDir = await realpath(dir);
@@ -105,14 +87,10 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
   const results = [];
   for (const entry of entries) {
     if (counter.count >= MAX_FILES) break;
-
-    // ВАЖНО: пропускаем только dot-ДИРЕКТОРИИ (.git, .idea, .vscode),
-    // но НЕ dot-файлы (.env, .aiignore, .gitignore — они полезны).
     if (entry.isDirectory()) {
       if (entry.name.startsWith(".")) continue;
       if (IGNORE_DIRS.has(entry.name)) continue;
     }
-
     const full = path.join(dir, entry.name);
     const rel = path.relative(root, full).replace(/\\/g, "/");
     if (isIgnored && isIgnored(rel)) continue;
@@ -136,8 +114,6 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
   }
   return results;
 }
-
-// ─── Публичный API ───
 
 export async function listFiles(root) {
   const isIgnored = await loadAiIgnoreMatcher(root);
@@ -165,9 +141,103 @@ export async function readFileInRoot(root, relPath) {
   return await readFile(fullPath, "utf-8");
 }
 
-export async function syntaxCheck(filePath) {
-  const ext = path.extname(filePath).toLowerCase();
-  if (!JS_EXTENSIONS.has(ext)) return { ok: true };
+// ─── Синтаксические проверки ───
+
+function countLinesTo(content, index) {
+  return content.slice(0, index).split("\n").length;
+}
+
+const HTML_VOID_TAGS = new Set([
+  "area",
+  "base",
+  "br",
+  "col",
+  "embed",
+  "hr",
+  "img",
+  "input",
+  "link",
+  "meta",
+  "param",
+  "source",
+  "track",
+  "wbr",
+]);
+
+function stripUnparseableHtml(content) {
+  return content
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replace(/<pre\b[^>]*>[\s\S]*?<\/pre>/gi, "")
+    .replace(/<code\b[^>]*>[\s\S]*?<\/code>/gi, "")
+    .replace(/<textarea\b[^>]*>[\s\S]*?<\/textarea>/gi, "")
+    .replace(/<svg\b[^>]*>[\s\S]*?<\/svg>/gi, "")
+    .replace(/<math\b[^>]*>[\s\S]*?<\/math>/gi, "")
+    .replace(/<!doctype[^>]*>/gi, "")
+    .replace(/<\?[\s\S]*?\?>/g, "");
+}
+
+function checkHtmlBalance(content) {
+  const stripped = stripUnparseableHtml(content);
+  const tagRe = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g;
+  const openStack = [];
+  let m;
+  while ((m = tagRe.exec(stripped))) {
+    const close = m[1] === "/";
+    const tag = m[2].toLowerCase();
+    const attrs = m[3] || "";
+    const selfClosing = attrs.trim().endsWith("/");
+    if (close) {
+      const expected = openStack.pop();
+      if (expected !== tag) {
+        return {
+          ok: false,
+          error: `Несовпадение: закрывающий </${tag}> на строке ${countLinesTo(content, m.index)} (ожидался </${expected || "?"}>)`,
+        };
+      }
+    } else if (!selfClosing && !HTML_VOID_TAGS.has(tag)) {
+      if (openStack.length < 200) openStack.push(tag);
+    }
+  }
+  if (openStack.length) {
+    const unclosed = openStack
+      .slice(-3)
+      .map((t) => `<${t}>`)
+      .join(", ");
+    return {
+      ok: false,
+      error: `Не закрыты теги: ${unclosed}${openStack.length > 3 ? ` (+ещё ${openStack.length - 3})` : ""}`,
+    };
+  }
+  return { ok: true };
+}
+
+function checkCssBalance(content) {
+  const stripped = content
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(["'])(?:\\.|(?!\1).)*\1/g, '""');
+  let depth = 0;
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i];
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth < 0) {
+        return {
+          ok: false,
+          error: `Лишняя закрывающая } на строке ${countLinesTo(stripped, i)}`,
+        };
+      }
+    }
+  }
+  if (depth > 0) {
+    return { ok: false, error: `Не закрыто ${depth} блок(ов) {` };
+  }
+  return { ok: true };
+}
+
+async function checkJsSyntax(filePath) {
   return new Promise((resolve) => {
     const proc = spawn(process.execPath, ["--check", filePath], {
       windowsHide: true,
@@ -180,4 +250,47 @@ export async function syntaxCheck(filePath) {
     });
     proc.on("error", (e) => resolve({ ok: false, error: e.message }));
   });
+}
+
+export async function syntaxCheck(filePath) {
+  const ext = path.extname(filePath).toLowerCase();
+
+  // JS — через node --check
+  if (JS_EXTENSIONS.has(ext)) {
+    return await checkJsSyntax(filePath);
+  }
+
+  // JSON — через JSON.parse
+  if (ext === ".json") {
+    try {
+      const content = await readFile(filePath, "utf-8");
+      JSON.parse(content);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: "JSON: " + e.message };
+    }
+  }
+
+  // HTML — баланс тегов
+  if (ext === ".html" || ext === ".htm") {
+    try {
+      const content = await readFile(filePath, "utf-8");
+      return checkHtmlBalance(content);
+    } catch (e) {
+      return { ok: false, error: "HTML: " + e.message };
+    }
+  }
+
+  // CSS — баланс { }
+  if ([".css", ".scss", ".sass", ".less"].includes(ext)) {
+    try {
+      const content = await readFile(filePath, "utf-8");
+      return checkCssBalance(content);
+    } catch (e) {
+      return { ok: false, error: "CSS: " + e.message };
+    }
+  }
+
+  // Остальное — не проверяем
+  return { ok: true };
 }

@@ -65,13 +65,13 @@ export const MAX_FILES = 5000;
 export const MAX_DEPTH = 15;
 export const SINGLE_FILE_CHARS = 12000;
 export const MAX_FILES_IN_MAP = 120;
-export const MAX_FILE_CONTEXT_CHARS = 4000;
-export const MAX_TOTAL_CONTEXT_CHARS = 10000;
+export const MAX_FILE_CONTEXT_CHARS = 12000; // УВЕЛИЧЕНО ДЛЯ АНАЛИЗА
+export const MAX_TOTAL_CONTEXT_CHARS = 30000; // УВЕЛИЧЕНО ДЛЯ АНАЛИЗА
 export const MAX_PICKED_FILES = 6;
 export const FULL_ANALYSIS_MAX_FILES = 200;
 export const FULL_ANALYSIS_BATCH_FILES = 6;
-export const FULL_ANALYSIS_BATCH_CHARS = 11000;
-export const FULL_ANALYSIS_PER_FILE_CHARS = 3000;
+export const FULL_ANALYSIS_BATCH_CHARS = 30000; // УВЕЛИЧЕНО
+export const FULL_ANALYSIS_PER_FILE_CHARS = 12000; // УВЕЛИЧЕНО
 export const FULL_ANALYSIS_FINDING_MAX_CHARS = 1200;
 export const FULL_ANALYSIS_MAX_REDUCE_CHARS = 12000;
 export const FULL_ANALYSIS_CONCURRENCY = 3;
@@ -209,7 +209,15 @@ export const AGENT_SYSTEM_PROMPT =
   "7. Если пользователь задаёт ВОПРОС (например, «почему не отображается...», «как работает...»), твоя цель — ОТВЕТИТЬ. " +
   "Прочитай нужные файлы и верни done с объяснением. НЕ НУЖНО менять файлы, если тебя об этом не просили.\n" +
   "8. Если apply_patch не сработал (фрагмент не найден), НЕ ПЫТАЙСЯ отправить его снова точь-в-точь. " +
-  "Либо расширь контекст, либо, если файл небольшой — используй write_file для его полной перезаписи.\n\n" +
+  "Либо расширь контекст, либо, если файл небольшой — используй write_file для его полной перезаписи.\n" +
+  "9. КАЖДОЕ утверждение о файле должно быть ОСНОВАНО на реальном выводе read_file или grep. " +
+  "ЗАПРЕЩЕНО утверждать 'файл X сломан в строке Y', если ты не видел эту строку в выводе read_file. " +
+  "Если тебе нужно проверить файл — сначала вызови read_file. Без чтения — нет утверждений.\n" +
+  "10. Если задача — 'аудит', 'проверь', 'найди баги', 'что не так' — ты ОБЯЗАН прочитать " +
+  "КАЖДЫЙ файл, который упоминаешь, через read_file. НЕ полагайся на карту файлов, " +
+  "НЕ додумывай содержимое. Модель, которая аудитит по памяти — галлюцинирует.\n" +
+  "11. Когда пишешь 'файл X сломан' — приводи ТОЧНУЮ цитату из read_file с номером строки. " +
+  "Без цитаты — это не аудит, а фантазия.\n\n" +
   "Доступные действия (ровно одна из форм):\n" +
   '  {"action":"read_file","path":"..."}\n' +
   '  {"action":"read_file","path":"...","offset":10000,"limit":10000}\n' +
@@ -217,6 +225,7 @@ export const AGENT_SYSTEM_PROMPT =
   '  {"action":"grep","pattern":"regex","path":"путь/к/файлу/или/папке"}\n' +
   '  {"action":"apply_patch","path":"...","patches":[{"search":"...","replace":"..."}]}\n' +
   '  {"action":"write_file","path":"...","content":"..."}\n' +
+  '  {"action":"verify_syntax","path":"..."}\n' +
   '  {"action":"done","message":"..."}\n\n' +
   "Детали действий:\n" +
   "- read_file — читает файл. Если файл очень большой, он вернёт только начало и напишет, что обрезан. " +
@@ -226,4 +235,6 @@ export const AGENT_SYSTEM_PROMPT =
   "Все патчи одного apply_patch применяются АТОМАРНО.\n" +
   "- write_file — только для СОЗДАНИЯ НОВЫХ текстовых файлов. Не для правки существующих и не для бинарных " +
   "(иконки .ico, картинки .png/.jpg, шрифты .woff/.ttf — пользователь кладёт вручную).\n" +
+  "- verify_syntax — детерминированная проверка (Node.js / JSON.parse / HTML-balance / CSS-balance). " +
+  "Используй её ПЕРЕД утверждением 'файл сломан'. Не гадай — проверь.\n" +
   "- done — только когда задача реально выполнена. В message опиши конкретно, ЧТО и в КАКОМ файле изменено.";

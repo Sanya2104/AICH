@@ -1,5 +1,5 @@
 // sources/js/agent-run.js
-// Цикл агента: шаги, детекторы, пинания.
+// Цикл агента: шаги, детекторы, валидация done, повтор ошибок, звук.
 
 async function runAgent(task, preferredProvider) {
   addMessage("user", task);
@@ -8,9 +8,6 @@ async function runAgent(task, preferredProvider) {
   setBusy(true);
   agentRunning = true;
 
-  // Определяем тип задачи ОДИН раз и используем везде.
-  // Для вопросов («почему», «как») — не требуем правок, лимит работает как есть.
-  // Для модификаций («добавь», «исправь») — включаем прогресс-гард и idle-гард.
   const looksLikeModification =
     /добав|измен|пропиш|созда|удал|замен|исправ|почин|рефактор|переимен|встав|запиш/i.test(
       task,
@@ -18,27 +15,18 @@ async function runAgent(task, preferredProvider) {
 
   const autoApprove = getAutoApprove();
   const HARD_LIMIT = getAgentHardLimit();
-
-  // Для модификаций: soft-cap 15 шагов, дальше нужен прогресс (правки в последних 5).
-  // Для вопросов: BASE_LIMIT = HARD_LIMIT, прогресс не требуется.
   const BASE_LIMIT = looksLikeModification
     ? Math.min(AGENT_BASE_STEPS, HARD_LIMIT)
     : HARD_LIMIT;
-
-  // Idle-лимит: для модификаций 25 (совпадает с AGENT_IDLE_LIMIT),
-  // для вопросов — не срабатывает вообще (правок и не ожидается).
   const IDLE_LIMIT = looksLikeModification
     ? Math.min(AGENT_IDLE_LIMIT, HARD_LIMIT)
     : HARD_LIMIT;
-
-  // Таймаут масштабируется: ~8 сек на шаг, минимум 3 минуты, максимум 20.
   const TIME_BUDGET_MS = Math.max(
     180_000,
     Math.min(1_200_000, HARD_LIMIT * 8000),
   );
 
   const startedAt = Date.now();
-
   const fileMap = currentFiles
     .slice(0, 60)
     .map((f) => f.path)
@@ -62,9 +50,11 @@ async function runAgent(task, preferredProvider) {
   let finished = false;
   let writesPerformed = 0;
   let nudgeUsed = false;
+  let emptyDoneNudged = false;
   let idleStreak = 0;
   let lastProgressStep = 0;
   const recentKeys = [];
+  const recentErrors = [];
   let stopReason = null;
 
   while (!finished) {
@@ -99,7 +89,7 @@ async function runAgent(task, preferredProvider) {
             idleStreak +
             " шагов на чтение. Если задача требует изменений — СЕЙЧАС ЖЕ используй apply_patch или write_file. " +
             "Если тебе нужно прочитать большой файл, используй read_file с параметром offset, " +
-            "либо grep с паттерном и путём К КОНКРЕТНОМУ ФАЙЛУ. Не продолжай просто читать файлы без цели.",
+            "либо grep с паттерном и путём К КОНКРЕТНОМУ ФАЙЛУ.",
         });
         idleStreak = 0;
         continue;
@@ -109,7 +99,6 @@ async function runAgent(task, preferredProvider) {
       }
     }
 
-    // Детектор циклов работает ВСЕГДА — он безопасен для вопросов.
     if (recentKeys.length >= AGENT_LOOP_WINDOW) {
       const tail = recentKeys.slice(-AGENT_LOOP_WINDOW);
       if (tail.every((k) => k === tail[0])) {
@@ -118,16 +107,14 @@ async function runAgent(task, preferredProvider) {
           const file = tail[0].split(":")[1];
           addMessage(
             "assistant",
-            `⚠ Агент зациклился на read_file("${file}"). Файл слишком большой, чтение обрезается. Подсказываю агенту использовать offset или grep.`,
+            `⚠ Агент зациклился на read_file("${file}"). Подсказываю использовать offset или grep.`,
             { isError: true },
           );
           history.push({
             role: "user",
             content:
-              `ВНИМАНИЕ! Ты читаешь файл "${file}" несколько раз подряд. Скорее всего файл большой, и ты видишь только его часть. ` +
-              `В результатах чтения написано, сколько символов показано. ` +
-              `НЕ ЧИТАЙ ЕГО СНОВА С НАЧАЛА. Используй read_file с параметром offset (например, {"action":"read_file","path":"${file}","offset":6000}) ` +
-              `чтобы прочитать продолжение, либо используй grep для поиска нужной функции и потом apply_patch.`,
+              `ВНИМАНИЕ! Ты читаешь "${file}" несколько раз подряд. НЕ ЧИТАЙ СНОВА С НАЧАЛА. ` +
+              `Используй read_file с "offset": 6000 или grep по нужной функции.`,
           });
           recentKeys.length = 0;
           continue;
@@ -149,6 +136,7 @@ async function runAgent(task, preferredProvider) {
       root: currentRoot,
       history,
       preferredProvider,
+      thinking: getThinking(),
     });
     if (!res.ok) {
       stopProgressTimer();
@@ -164,6 +152,7 @@ async function runAgent(task, preferredProvider) {
     }
     stopProgressTimer();
     const toolAction = res.data.action;
+    const agentReasoning = res.data.reasoning || "";
     if (!toolAction || !toolAction.action) {
       addMessage("assistant", "Агент вернул некорректный ответ.", {
         isError: true,
@@ -172,8 +161,35 @@ async function runAgent(task, preferredProvider) {
       break;
     }
 
+    // ===== done =====
     if (toolAction.action === "done") {
-      if (writesPerformed === 0 && looksLikeModification && !nudgeUsed) {
+      const emptyMessage = !String(toolAction.message || "").trim();
+      // Валидация пустого done
+      if (emptyMessage && !emptyDoneNudged) {
+        emptyDoneNudged = true;
+        addMessage(
+          "assistant",
+          "⚠ Агент вернул «готово» без описания. Прошу продолжить.",
+          { isError: true },
+        );
+        history.push({
+          role: "assistant",
+          content: JSON.stringify(toolAction),
+        });
+        history.push({
+          role: "user",
+          content:
+            "Ты вернул done с пустым message. Опиши конкретно ЧТО ты сделал (какие файлы изменил, что именно изменил). " +
+            "Если задача не выполнена — продолжай работу.",
+        });
+        continue;
+      }
+
+      const looksLikeModDone =
+        /добав|измен|пропиш|созда|удал|замен|исправ|почин|рефактор|переимен|встав|запиш/i.test(
+          task,
+        );
+      if (writesPerformed === 0 && looksLikeModDone && !nudgeUsed) {
         nudgeUsed = true;
         addMessage(
           "assistant",
@@ -187,9 +203,8 @@ async function runAgent(task, preferredProvider) {
         history.push({
           role: "user",
           content:
-            "СТОП. Ты вернул done, но НЕ ВЫПОЛНИЛ НИ ОДНОГО изменения (не было apply_patch или write_file). " +
-            "Задача требует изменить файл. Продолжай: используй list_dir/grep чтобы найти нужный файл, " +
-            "затем apply_patch или write_file. НЕ ВОЗВРАЩАЙ done, пока реально не изменишь файл.",
+            "СТОП. Ты вернул done, но НЕ ВЫПОЛНИЛ НИ ОДНОГО изменения. " +
+            "Задача требует изменить файл. Используй apply_patch или write_file.",
         });
         idleStreak++;
         continue;
@@ -233,7 +248,7 @@ async function runAgent(task, preferredProvider) {
         `⚠ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
           `• Будет создан бэкап\n• После применения потребуется перезапуск (🔄)\n` +
           `• Если сломается — восстанавливать через .ai-backups или 📜 Историю\n\n` +
-          `Режим «⚡ Авто» НЕ отключает это подтверждение — защита от самоповреждения.\n\nПродолжить?`,
+          `Режим «⚡ Авто» НЕ отключает это подтверждение.\n\nПродолжить?`,
       );
       if (!canProceed) {
         history.push({
@@ -246,9 +261,9 @@ async function runAgent(task, preferredProvider) {
 
     let allowed;
     if (autoApprove) {
-      allowed = showActionCardAuto(toolAction);
+      allowed = showActionCardAuto(toolAction, agentReasoning);
     } else {
-      allowed = await showActionCard(toolAction);
+      allowed = await showActionCard(toolAction, agentReasoning);
     }
     if (!allowed) {
       history.push({
@@ -277,6 +292,7 @@ async function runAgent(task, preferredProvider) {
         projectProgressEl.textContent =
           "⚠ Изменён " + toolAction.path + " — требуется перезапуск (🔄)";
       }
+      recentErrors.length = 0;
     } else {
       resultText = "ОШИБКА " + toolAction.action + ": " + execRes.data;
       updateCardStatus(
@@ -284,7 +300,19 @@ async function runAgent(task, preferredProvider) {
         "done",
         "Ошибка: " + String(execRes.data).slice(0, 300),
       );
-      // Если патч упал — сбрасываем прогресс, чтобы агент не зацикливался на немедленной перегенерации
+      // ===== Детектор повторяющихся ошибок =====
+      const errKey = `${toolAction.action}:${toolAction.path || ""}:${String(execRes.data).slice(0, 120)}`;
+      const last = recentErrors[recentErrors.length - 1];
+      if (last && last.key === errKey) {
+        last.count++;
+        if (last.count >= 3) {
+          stopReason = `Агент 3 раза подряд получил одну и ту же ошибку (${toolAction.action}). Попробуй переформулировать задачу или выбрать другую модель.`;
+          break;
+        }
+      } else {
+        recentErrors.push({ key: errKey, count: 1 });
+        if (recentErrors.length > 5) recentErrors.shift();
+      }
       if (toolAction.action === "apply_patch") {
         recentKeys.length = 0;
       }
@@ -344,4 +372,5 @@ async function runAgent(task, preferredProvider) {
   projectProgressEl.textContent = "";
   chatInputEl.focus();
   saveState();
+  playNotificationSound();
 }

@@ -69,7 +69,10 @@ export function createApp() {
     }
   });
 
-  const webview = win.createWebview({ url: "app://localhost/index.html" });
+  const webview = win.createWebview({
+    url: "app://localhost/index.html",
+    enableDevtools: true, // Явно включаем поддержку DevTools
+  });
 
   return { app, win, webview, appRoot };
 }

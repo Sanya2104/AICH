@@ -1,12 +1,12 @@
 // sources/js/boot.js
-// Инициализация приложения: первичный рендер + восстановление сессии.
-// Загружается ПОСЛЕДНИМ из обычных скриптов (перед editor-codemirror.js).
+// Инициализация: рендер + восстановление сессии.
 
 renderChat();
 updateContextUI();
 setupSidebarResizer();
 updateTokenCounter();
 renderTabBar();
+renderSessionsList();
 
 (async () => {
   try {

@@ -1,5 +1,5 @@
 // sources/js/agent-ui.js
-// UI агента: карточки действий, превью патчей, escapeHtml, хелперы isWrite/isCritical.
+// UI агента: карточки действий, превью патчей, escapeHtml, хелперы.
 
 function truncatePatchText(text, max = PATCH_PREVIEW_CHARS) {
   const s = String(text ?? "");
@@ -49,11 +49,31 @@ function renderAgentCard(msg) {
 
   const header = document.createElement("div");
   header.className = "agent-card-header";
-  if (msg.status === "done") header.textContent = "✓ Действие выполнено";
-  else if (msg.status === "auto") header.textContent = "⚡ Авто — выполняется";
-  else if (msg.status === "denied") header.textContent = "✕ Отклонено";
-  else header.textContent = "🔧 AI хочет выполнить действие";
+  let headerText = "";
+  if (msg.status === "done") headerText = "✓ Действие выполнено";
+  else if (msg.status === "auto") headerText = "⚡ Авто — выполняется";
+  else if (msg.status === "denied") headerText = "✕ Отклонено";
+  else headerText = "🔧 AI хочет выполнить действие";
+  header.innerHTML = `<span>${headerText}</span>`;
+  if (msg.elapsedMs != null) {
+    const elapsed = document.createElement("span");
+    elapsed.className = "agent-card-elapsed";
+    elapsed.textContent = `${(msg.elapsedMs / 1000).toFixed(1)}с`;
+    header.appendChild(elapsed);
+  }
   el.appendChild(header);
+
+  if (msg.reasoning && String(msg.reasoning).trim()) {
+    const det = document.createElement("details");
+    det.className = "agent-reasoning";
+    const sum = document.createElement("summary");
+    sum.textContent = "💭 Рассуждения агента";
+    det.appendChild(sum);
+    const body = document.createElement("div");
+    body.textContent = msg.reasoning;
+    det.appendChild(body);
+    el.appendChild(det);
+  }
 
   const body = document.createElement("div");
   body.className = "agent-card-body";
@@ -160,13 +180,15 @@ function isCriticalSelfEdit(toolAction) {
   );
 }
 
-function showActionCard(toolAction) {
+function showActionCard(toolAction, reasoning) {
   return new Promise((resolve) => {
     const msg = {
       kind: "agent-action",
       toolAction,
       status: "pending",
       resolve,
+      reasoning: reasoning || "",
+      startedAt: Date.now(),
       timestamp: Date.now(),
     };
     chatHistory.push(msg);
@@ -174,12 +196,14 @@ function showActionCard(toolAction) {
   });
 }
 
-function showActionCardAuto(toolAction) {
+function showActionCardAuto(toolAction, reasoning) {
   return new Promise((resolve) => {
     const msg = {
       kind: "agent-action",
       toolAction,
       status: "auto",
+      reasoning: reasoning || "",
+      startedAt: Date.now(),
       timestamp: Date.now(),
     };
     chatHistory.push(msg);
@@ -193,6 +217,7 @@ function updateCardStatus(toolAction, status, resultText) {
     if (m.kind === "agent-action" && m.toolAction === toolAction) {
       m.status = status;
       m.resultText = resultText;
+      if (m.startedAt) m.elapsedMs = Date.now() - m.startedAt;
       break;
     }
   }
