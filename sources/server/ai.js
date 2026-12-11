@@ -152,6 +152,9 @@ export async function callAIWithFallback(
         model: provider.model,
         messages: finalMessages,
         temperature: options.temperature ?? 0.2,
+        // ★ ФИКС: явно указываем max_tokens, чтобы провайдер не обрезал ответ
+        // своим низким дефолтом. 8192 хватает для thinking + ответа.
+        max_tokens: options.max_tokens ?? 8192,
       });
 
       console.log(`[AI] → ${provider.name}`);
@@ -165,7 +168,6 @@ export async function callAIWithFallback(
       console.log(`[AI] ← ${provider.name}: HTTP ${response.status}`);
 
       if (response.status === 413) {
-        // ★ Короткий cooldown (5с) — контекст слишком большой, но провайдер жив
         setCooldown(provider.id, 5_000);
         errors.push(`${provider.name}: 413 (контекст слишком большой)`);
         continue;
@@ -193,7 +195,9 @@ export async function callAIWithFallback(
         continue;
       }
 
-      const msg = data?.choices?.[0]?.message;
+      const choice = data?.choices?.[0];
+      const msg = choice?.message;
+      const finishReason = choice?.finish_reason || "";
       const rawContent = msg?.content || "";
       const nativeReasoning =
         msg?.reasoning_content ||
@@ -208,13 +212,27 @@ export async function callAIWithFallback(
       }
 
       const parsed = extractThinking(rawContent);
-      const content = parsed.answer || rawContent;
+      let content = parsed.answer || rawContent;
       const reasoning = thinking
         ? nativeReasoning || parsed.reasoning || ""
         : "";
 
+      // ★ ФИКС: если модель упёрлась в лимит токенов — предупреждаем пользователя
+      if (finishReason === "length") {
+        console.warn(
+          `[AI] ${provider.name}: ответ обрезан по max_tokens (finish_reason=length)`,
+        );
+        content =
+          content +
+          "\n\n---\n⚠ **[ответ обрезан по лимиту токенов]** " +
+          "Модель не успела закончить. Попробуйте:\n" +
+          "• Разбить задачу на части\n" +
+          "• Уменьшить размер контекста\n" +
+          "• Переключить провайдера в настройках";
+      }
+
       providerCooldowns.delete(provider.id);
-      return { content, reasoning, provider: provider.id };
+      return { content, reasoning, provider: provider.id, finishReason };
     } catch (e) {
       if (e.isAborted || (signal && signal.aborted)) {
         const err = new Error("Отменено пользователем");
@@ -302,6 +320,7 @@ export async function summarizeChat(messages, preferredProvider = null) {
     prompt,
     null,
     preferredProvider,
+    { max_tokens: 2048 },
   );
   return r.content;
 }
