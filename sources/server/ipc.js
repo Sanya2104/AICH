@@ -15,7 +15,21 @@ import {
   askAI,
   summarizeChat,
 } from "./ai.js";
-import { listFiles, readFileInRoot, resolveInsideRoot } from "./fs.js";
+import {
+  listFiles,
+  readFileInRoot,
+  readImageInRoot,
+  readFileAbsolute,
+  readImageAbsolute,
+  writeFileAbsolute,
+  resolveInsideRoot,
+  fsMkdirInRoot,
+  fsCreateFileInRoot,
+  fsRenameInRoot,
+  fsDeleteInRoot,
+  fsCopyInRoot,
+} from "./fs.js";
+import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
 import { searchInProject } from "./search.js";
 import { getGitStatus, getGitDiff } from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
@@ -24,6 +38,8 @@ import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 const execAsync = promisify(exec);
 
 let currentAnalysis = null;
+
+// ─── Диалог выбора папки ───
 
 async function pickFolderWindows() {
   const script = `
@@ -79,7 +95,62 @@ async function pickFolder() {
   return folder;
 }
 
-// ★ ФИКС №21: единая валидация корня проекта.
+// ─── Диалог выбора файла ───
+
+async function pickFileWindows() {
+  const script = `
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object System.Windows.Forms.OpenFileDialog
+$f.Filter = 'All files (*.*)|*.*'
+$f.CheckFileExists = $true
+$res = $f.ShowDialog()
+if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName }
+`;
+  const encoded = Buffer.from(script, "utf16le").toString("base64");
+  const { stdout } = await execAsync(
+    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+    { windowsHide: true },
+  );
+  return stdout.trim();
+}
+
+async function pickFileMac() {
+  const { stdout } = await execAsync(
+    `osascript -e 'POSIX path of (choose file)'`,
+  );
+  return stdout.trim();
+}
+
+async function pickFileLinux() {
+  try {
+    const { stdout } = await execAsync(
+      `zenity --file-selection --title="Выберите файл"`,
+    );
+    return stdout.trim();
+  } catch {
+    try {
+      const { stdout } = await execAsync(
+        `kdialog --getopenfilename ~ "Выберите файл"`,
+      );
+      return stdout.trim();
+    } catch {
+      throw new Error(
+        "Не удалось открыть диалог выбора файла. Установите zenity или kdialog.",
+      );
+    }
+  }
+}
+
+async function pickFile() {
+  const os = platform();
+  let file = "";
+  if (os === "win32") file = await pickFileWindows();
+  else if (os === "darwin") file = await pickFileMac();
+  else file = await pickFileLinux();
+  if (!file) throw new Error("Файл не выбран");
+  return file;
+}
+
 async function validateRoot(rawRoot) {
   const root = String(rawRoot || "").trim();
   if (!root) throw new Error("Не указан корень проекта");
@@ -121,14 +192,28 @@ async function processIpcMessage(req, webview, appRoot) {
       case "pick-folder":
         result = await pickFolder();
         break;
+      case "pick-file":
+        result = await pickFile();
+        break;
       case "list-files": {
-        // ★ ФИКС №21: валидируем root, как в read-file/save-file.
         const root = await validateRoot(payload.root);
         result = await listFiles(root);
         break;
       }
       case "read-file":
         result = await readFileInRoot(payload.root, payload.path);
+        break;
+      case "read-image":
+        result = await readImageInRoot(payload.root, payload.path);
+        break;
+      case "read-absolute-file":
+        result = await readFileAbsolute(payload.path);
+        break;
+      case "read-absolute-image":
+        result = await readImageAbsolute(payload.path);
+        break;
+      case "save-absolute-file":
+        result = await writeFileAbsolute(payload.path, payload.content);
         break;
       case "save-file": {
         const relPath = payload.path;
@@ -145,6 +230,45 @@ async function processIpcMessage(req, webview, appRoot) {
         result = { saved: true, path: relPath, size: content.length };
         break;
       }
+      case "fs-mkdir": {
+        const root = await validateRoot(payload.root);
+        result = await fsMkdirInRoot(root, payload.path);
+        break;
+      }
+      case "fs-create-file": {
+        const root = await validateRoot(payload.root);
+        result = await fsCreateFileInRoot(
+          root,
+          payload.path,
+          payload.content || "",
+        );
+        break;
+      }
+      case "fs-rename": {
+        const root = await validateRoot(payload.root);
+        result = await fsRenameInRoot(root, payload.from, payload.to);
+        break;
+      }
+      case "fs-delete": {
+        const root = await validateRoot(payload.root);
+        result = await fsDeleteInRoot(root, payload.path);
+        break;
+      }
+      case "fs-copy": {
+        const root = await validateRoot(payload.root);
+        result = await fsCopyInRoot(root, payload.from, payload.to);
+        break;
+      }
+      case "watch-project": {
+        const root = await validateRoot(payload.root);
+        startProjectWatcher(webview, root);
+        result = { watching: true, root };
+        break;
+      }
+      case "unwatch-project":
+        stopProjectWatcher();
+        result = { watching: false };
+        break;
       case "search-in-project":
         result = await searchInProject(
           payload.root,
@@ -168,9 +292,6 @@ async function processIpcMessage(req, webview, appRoot) {
         reply(true, { restarting: true });
         setTimeout(() => {
           try {
-            // ★ ФИКС №23: pkg/SEA-aware. В упакованном бинаре argv[1] уже не
-            //    скрипт, а внутренние аргументы рантайма. Для pkg и SEA —
-            //    запускаем просто execPath без аргументов.
             const isPkg = typeof process.pkg !== "undefined";
             const isSEA = !!(process.versions && process.versions.sea);
             const args = isPkg || isSEA ? [] : process.argv.slice(1);

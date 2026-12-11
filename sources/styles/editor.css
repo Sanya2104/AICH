@@ -1,5 +1,7 @@
 /* ============================================================
    editor.css — редактор внутри секции Project
+   Палитра совпадает с IDE (VS Code Dark+).
+   Плюс: изображения (#imageViewer), маркеры вкладок.
    ============================================================ */
 
 /* ============ Контейнер редактора ============ */
@@ -76,6 +78,21 @@
   font-weight: bold;
   flex-shrink: 0;
 }
+.editor-tab .tab-image-mark {
+  font-size: 11px;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+/* ★ Маркер внешней вкладки (файл вне проекта) */
+.editor-tab .tab-external-mark {
+  color: #c586c0;
+  font-size: 11px;
+  flex-shrink: 0;
+  margin-right: -2px;
+}
+.editor-tab.active .tab-external-mark {
+  color: #e06ce0;
+}
 .editor-tab .tab-close {
   display: inline-flex;
   align-items: center;
@@ -93,7 +110,7 @@
   color: #fff;
 }
 
-/* ============ Toolbar (режим/структура/сохранить) ============ */
+/* ============ Toolbar (структура/анализ/сохранить) ============ */
 .editor-toolbar {
   display: flex;
   align-items: center;
@@ -116,11 +133,6 @@
 .editor-toolbar button:hover:not(:disabled) {
   background: #444;
   color: #fff;
-}
-.editor-toolbar button.active {
-  background: #0e639c;
-  color: #fff;
-  border-color: #0e639c;
 }
 .editor-toolbar button:disabled {
   opacity: 0.5;
@@ -178,8 +190,8 @@
 .editor-body textarea#codeInput {
   width: 100%;
   height: 100%;
-  background: #2d2d2d;
-  color: #eee;
+  background: #1e1e1e;
+  color: #d4d4d4;
   border: none;
   padding: 12px;
   font-family: "Consolas", monospace;
@@ -192,21 +204,6 @@
 }
 .editor-body textarea#codeInput:focus {
   outline: none;
-}
-.editor-body pre#codeView {
-  flex: 1;
-  margin: 0;
-  background: #2d2d2d !important;
-  padding: 12px;
-  overflow: auto;
-  font-family: "Consolas", monospace;
-  font-size: 13px;
-  line-height: 1.45;
-  white-space: pre;
-  tab-size: 4;
-}
-.editor-body pre#codeView code {
-  background: transparent !important;
 }
 
 /* ============ Structure (Smali) ============ */
@@ -221,7 +218,7 @@
   letter-spacing: 0.5px;
 }
 .struct-section .class-name {
-  color: #6a9955;
+  color: #4ec9b0;
   word-break: break-all;
 }
 .struct-item {
@@ -253,7 +250,7 @@
 .code-mirror-host {
   flex: 1;
   overflow: hidden;
-  background: #282c34;
+  background: #1e1e1e;
   position: relative;
 }
 .code-mirror-host .cm-editor {
@@ -263,11 +260,64 @@
   padding: 0 4px;
 }
 .code-mirror-host .cm-gutters {
-  background: #21252b;
+  background: #252526;
   border-right: 1px solid #333;
 }
 
 /* ============ Fallback textarea hidden when CM active ============ */
 #codeInput.cm-hidden {
   display: none !important;
+}
+
+/* ============ Просмотрщик изображений ============ */
+.image-viewer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #1e1e1e;
+  overflow: hidden;
+}
+.image-viewer-toolbar {
+  padding: 6px 10px;
+  background: #252526;
+  border-bottom: 1px solid #333;
+  flex-shrink: 0;
+}
+.image-viewer-info {
+  font-family: "Consolas", monospace;
+  font-size: 11px;
+  color: #888;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+}
+.image-viewer-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #1e1e1e;
+  background-image:
+    linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
+    linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
+    linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0px;
+  padding: 12px;
+}
+.image-viewer-body img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
 }

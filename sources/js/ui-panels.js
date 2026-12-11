@@ -1,53 +1,6 @@
 // sources/js/ui-panels.js
-// Панели: структура файла (Smali), режимы редактора, поиск по проекту.
-
-// ============ View mode / code view ============
-
-function setViewMode(mode) {
-  viewMode = mode;
-  if (mode === "view") {
-    codeInput.classList.add("cm-hidden");
-    if (codeMirrorHost) codeMirrorHost.style.display = "none";
-    codeView.style.display = "";
-    renderCodeView();
-    editModeBtn.classList.remove("active");
-    viewModeBtn.classList.add("active");
-  } else {
-    codeView.style.display = "none";
-    if (isCmActive()) {
-      codeMirrorHost.style.display = "";
-      codeInput.classList.add("cm-hidden");
-      setTimeout(() => window.cm.instance.requestMeasure(), 50);
-    } else {
-      codeInput.classList.remove("cm-hidden");
-      if (codeMirrorHost) codeMirrorHost.style.display = "none";
-    }
-    editModeBtn.classList.add("active");
-    viewModeBtn.classList.remove("active");
-  }
-  updateSelectionButton();
-}
-
-function renderCodeView() {
-  const content = getEditorValue();
-  const lines = content.split("\n");
-  const limited =
-    lines.length > 5000
-      ? lines.slice(0, 5000).join("\n") + "\n\n... (5000 строк)"
-      : content;
-  const lang = langFor(getActiveFile()) || "plaintext";
-  try {
-    let result;
-    if (lang !== "plaintext" && hljs.getLanguage(lang))
-      result = hljs.highlight(limited, { language: lang }).value;
-    else result = hljs.highlightAuto(limited).value;
-    codeViewCode.className = "hljs language-" + lang;
-    codeViewCode.innerHTML = result;
-  } catch (e) {
-    codeViewCode.className = "hljs";
-    codeViewCode.textContent = limited;
-  }
-}
+// Панели: структура файла (Smali), поиск по проекту.
+// Режим «Просмотр» удалён — редактор всегда редактирует, подсветку делает CM6.
 
 // ============ Structure (Smali) ============
 
@@ -262,7 +215,6 @@ async function runSearch() {
 }
 
 // ★ ФИКС №14: подсветка совпадений в preview через <mark>.
-//    CSS для mark уже был (.search-result-preview mark), но HTML его не создавал.
 function highlightPreview(text, query, useRegex, caseSensitive) {
   const src = String(text ?? "");
   if (!query) return escapeHtml(src);

@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="sources/styles/main.css?v=4" />
     <link rel="stylesheet" href="sources/styles/layout.css?v=4" />
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=4" />
-    <link rel="stylesheet" href="sources/styles/editor.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/editor.css?v=6" />
     <link rel="stylesheet" href="sources/styles/chat.css?v=4" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=4" />
     <link rel="stylesheet" href="sources/styles/git.css?v=4" />
@@ -18,7 +18,7 @@
         "imports": {
           "@codemirror/state": "https://esm.sh/@codemirror/state@6.4.1",
           "@codemirror/view": "https://esm.sh/@codemirror/view@6.34.1?external=@codemirror/state",
-          "@codemirror/language": "https://esm.sh/@codemirror/language@6.10.3?external=@codemirror/state,@codemirror/view",
+          "@codemirror/language": "https://esm.sh/@codemirror/language@6.10.3?external=@codemirror/state,@codemirror/view,@lezer/highlight,@lezer/common",
           "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.7.0?external=@codemirror/state,@codemirror/view,@codemirror/language",
           "@codemirror/search": "https://esm.sh/@codemirror/search@6.5.6?external=@codemirror/state,@codemirror/view",
           "@codemirror/autocomplete": "https://esm.sh/@codemirror/autocomplete@6.18.0?external=@codemirror/state,@codemirror/view,@codemirror/language",
@@ -35,7 +35,9 @@
           "@codemirror/lang-xml": "https://esm.sh/@codemirror/lang-xml@6.1.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
           "@codemirror/lang-markdown": "https://esm.sh/@codemirror/lang-markdown@6.3.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
           "@codemirror/lang-sql": "https://esm.sh/@codemirror/lang-sql@6.8.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-php": "https://esm.sh/@codemirror/lang-php@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete"
+          "@codemirror/lang-php": "https://esm.sh/@codemirror/lang-php@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
+          "@lezer/common": "https://esm.sh/@lezer/common@1.2.3",
+          "@lezer/highlight": "https://esm.sh/@lezer/highlight@1.2.1?external=@lezer/common"
         }
       }
     </script>
@@ -50,6 +52,10 @@
               <button class="menu-item" onclick="pickFolder()">
                 📁 Открыть проект…
               </button>
+              <button class="menu-item" onclick="pickFile()">
+                📄 Открыть файл…
+              </button>
+              <div class="menu-separator"></div>
               <button
                 class="menu-item"
                 id="menuSaveProject"
@@ -176,6 +182,12 @@
                 <button onclick="collapseAll()" title="Свернуть все папки">
                   ⊟
                 </button>
+                <button
+                  onclick="manualRefreshTree()"
+                  title="Обновить дерево (перечитать с диска)"
+                >
+                  🔄
+                </button>
               </div>
               <ul id="fileList"></ul>
             </aside>
@@ -190,16 +202,6 @@
               <div class="editor-header" id="editorHeader">
                 <div class="editor-tab-bar" id="editorTabBar"></div>
                 <div class="editor-toolbar" id="editorToolbar">
-                  <button
-                    id="editModeBtn"
-                    onclick="setViewMode('edit')"
-                    class="active"
-                  >
-                    ✏ Редактировать
-                  </button>
-                  <button id="viewModeBtn" onclick="setViewMode('view')">
-                    👁 Просмотр
-                  </button>
                   <button
                     id="structureBtn"
                     onclick="openStructure()"
@@ -239,10 +241,18 @@
                   class="code-mirror-host"
                   style="display: none"
                 ></div>
-                <pre
-                  id="codeView"
+                <div
+                  id="imageViewer"
+                  class="image-viewer"
                   style="display: none"
-                ><code class="hljs"></code></pre>
+                >
+                  <div class="image-viewer-toolbar">
+                    <span id="imageViewerInfo" class="image-viewer-info"></span>
+                  </div>
+                  <div class="image-viewer-body">
+                    <img id="imageViewerImg" alt="" />
+                  </div>
+                </div>
               </div>
             </div>
           </section>
@@ -515,23 +525,29 @@
       </div>
     </div>
 
+    <div
+      id="treeContextMenu"
+      class="tree-context-menu"
+      style="display: none"
+    ></div>
+
     <script src="sources/js/highlight.min.js?v=4"></script>
-    <script src="sources/js/core.js?v=4"></script>
-    <script src="sources/js/editor.js?v=4"></script>
-    <script src="sources/js/sidebar.js?v=4"></script>
-    <script src="sources/js/chat.js?v=4"></script>
+    <script src="sources/js/core.js?v=7"></script>
+    <script src="sources/js/editor.js?v=7"></script>
+    <script src="sources/js/sidebar.js?v=7"></script>
+    <script src="sources/js/chat.js?v=7"></script>
     <script src="sources/js/agent-ui.js?v=4"></script>
-    <script src="sources/js/ui-panels.js?v=4"></script>
+    <script src="sources/js/ui-panels.js?v=5"></script>
     <script src="sources/js/git.js?v=4"></script>
-    <script src="sources/js/actions.js?v=4"></script>
+    <script src="sources/js/actions.js?v=7"></script>
     <script src="sources/js/agent-run.js?v=4"></script>
     <script src="sources/js/send.js?v=4"></script>
     <script src="sources/js/palette.js?v=4"></script>
     <script src="sources/js/sessions.js?v=4"></script>
     <script src="sources/js/settings-panel.js?v=4"></script>
-    <script src="sources/js/shortcuts.js?v=4"></script>
+    <script src="sources/js/shortcuts.js?v=5"></script>
     <script src="sources/js/layout.js?v=4"></script>
     <script src="sources/js/boot.js?v=4"></script>
-    <script type="module" src="sources/js/editor-codemirror.js?v=4"></script>
+    <script type="module" src="sources/js/editor-codemirror.js?v=7"></script>
   </body>
 </html>

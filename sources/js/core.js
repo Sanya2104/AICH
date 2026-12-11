@@ -106,13 +106,14 @@ const editorTitle = document.getElementById("editorTitle");
 const codeInput = document.getElementById("codeInput");
 const codeMirrorHost = document.getElementById("codeMirrorHost");
 const editorTabBar = document.getElementById("editorTabBar");
-const codeView = document.getElementById("codeView");
-const codeViewCode = codeView.querySelector("code");
-const editModeBtn = document.getElementById("editModeBtn");
-const viewModeBtn = document.getElementById("viewModeBtn");
 const structureBtn = document.getElementById("structureBtn");
 const saveBtn = document.getElementById("saveBtn");
 const selectionAnalyzeBtn = document.getElementById("selectionAnalyzeBtn");
+
+// Просмотрщик изображений
+const imageViewerEl = document.getElementById("imageViewer");
+const imageViewerImgEl = document.getElementById("imageViewerImg");
+const imageViewerInfoEl = document.getElementById("imageViewerInfo");
 
 // Поиск
 const searchQuery = document.getElementById("searchQuery");
@@ -143,7 +144,6 @@ const chatHistory = [];
 let currentFiles = [];
 let currentRoot = "";
 let usedFiles = new Set();
-let viewMode = "edit";
 let currentStructure = null;
 let msgId = 0;
 let expandedFolders = new Set();
@@ -152,8 +152,6 @@ let agentRunning = false;
 let selfEdit = false;
 let currentSessionId = "";
 let settingsPanelOpen = false;
-// ★ ФИКС: ширина сайдбара проекта. Обновляется на mouseup ресайзера
-//    (sidebar.js) и пишется в saveState; восстанавливается в restoreSession.
 let savedSidebarWidth = null;
 
 const SELF_CRITICAL_BASENAMES = new Set([
@@ -180,6 +178,19 @@ const COLLAPSE_CODE_LINES = 15;
 const SUMMARY_KEEP_LAST = 6;
 const IPC_TIMEOUT_MS = 600_000;
 const STATE_SAVE_MAX_BYTES = 4 * 1024 * 1024;
+
+// ★ Расширения, которые открываются в просмотрщике изображений.
+const IMAGE_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".bmp",
+  ".ico",
+  ".tif",
+  ".tiff",
+]);
 
 const openTabs = [];
 let activeTabIndex = -1;
@@ -380,9 +391,14 @@ function saveState() {
       savedAt: Date.now(),
       currentRoot,
       activeFile: getActiveFile(),
+      // ★ Сохраняем root вкладки:
+      //   - строка → вкладка проекта (привязана к currentRoot);
+      //   - null   → внешний файл (открыт через «Открыть файл…»).
       openTabs: openTabs.map((t) => ({
         path: t.path,
         cursor: typeof t.cursor === "number" ? t.cursor : 0,
+        kind: t.kind || "text",
+        root: typeof t.root === "string" && t.root ? t.root : null,
       })),
       model: modelSelectEl.value,
       agentMode: agentModeEl.checked,
@@ -391,7 +407,6 @@ function saveState() {
       agentMaxSteps: getAgentHardLimit(),
       currentSessionId,
       settingsPanelOpen,
-      // ★ ФИКС: ширина сайдбара проекта.
       sidebarWidth: savedSidebarWidth,
     };
     const json = JSON.stringify(state);
@@ -452,14 +467,10 @@ async function restoreSession() {
   if (messages.length) {
     chatHistory.length = 0;
     for (const m of messages) {
-      // ★ ФИКС №6: pending agent-cards после reload не могут быть разрешены.
       if (m && m.kind === "agent-action" && m.status === "pending") {
         m.status = "denied";
         m.resultText = "Прервано перезапуском";
-      }
-      // ★ ФИКС №30: обычные assistant-сообщения с isPending: true тоже
-      //    «висели» бы вечно после reload.
-      else if (m && m.role === "assistant" && m.isPending) {
+      } else if (m && m.role === "assistant" && m.isPending) {
         m.isPending = false;
         m.isError = true;
         if (!String(m.content || "").trim()) {
@@ -480,8 +491,7 @@ async function restoreSession() {
 
   if (!saved) return;
 
-  // ★ ФИКС: восстановить ширину сайдбара проекта (если задавалась).
-  //    Клампим в диапазон CSS: [min-width: 220, max-width: 600].
+  // Ширина сайдбара.
   if (Number.isFinite(saved.sidebarWidth) && saved.sidebarWidth > 0) {
     const w = Math.max(220, Math.min(600, saved.sidebarWidth));
     savedSidebarWidth = w;
@@ -515,53 +525,65 @@ async function restoreSession() {
     if (settingsToggleBtn) settingsToggleBtn.classList.add("active");
   }
 
-  // 4. Восстановить проект и вкладки
+  // 4. Восстановить проект (если был)
   if (saved.currentRoot) {
     try {
       await loadRoot(saved.currentRoot, { silent: true });
-
-      const wantedTabs = Array.isArray(saved.openTabs)
-        ? saved.openTabs
-        : saved.activeFile
-          ? [{ path: saved.activeFile, cursor: 0 }]
-          : [];
-
-      // ★ ФИКС №28: собираем cursor-ы ДО открытия, чтобы openFile
-      //    (который перезаписывает tab.cursor через saveCurrentTabState)
-      //    не «съел» сохранённые позиции.
-      const cursorMap = new Map();
-      for (const t of wantedTabs) {
-        if (t && t.path && typeof t.cursor === "number") {
-          cursorMap.set(t.path, t.cursor);
-        }
-      }
-
-      for (const t of wantedTabs) {
-        if (!t || !t.path) continue;
-        const stillExists = currentFiles.some((f) => f.path === t.path);
-        if (!stillExists) continue;
-        await openFile(t.path, { skipDirtyCheck: true });
-      }
-
-      // Восстановить cursor во всех вкладках
-      for (const tab of openTabs) {
-        if (cursorMap.has(tab.path)) tab.cursor = cursorMap.get(tab.path);
-      }
-
-      // ★ ФИКС №28: активируем целевую вкладку НАПРЯМУЮ, без switchTab,
-      //    чтобы switchTab не перезаписал cursor через saveCurrentTabState.
-      if (saved.activeFile) {
-        const idx = openTabs.findIndex((x) => x.path === saved.activeFile);
-        if (idx >= 0) {
-          activeTabIndex = idx;
-          restoreTabState(idx);
-          updateContextUI();
-          renderTabBar();
-          saveState();
-        }
-      }
     } catch (e) {
-      console.warn("Restore session:", e);
+      console.warn("Restore project:", e);
+    }
+  }
+
+  // 5. Восстановить вкладки — и проектные, и внешние.
+  const wantedTabs = Array.isArray(saved.openTabs)
+    ? saved.openTabs
+    : saved.activeFile
+      ? [{ path: saved.activeFile, cursor: 0 }]
+      : [];
+
+  const cursorMap = new Map();
+  for (const t of wantedTabs) {
+    if (t && t.path && typeof t.cursor === "number") {
+      cursorMap.set(t.path, t.cursor);
+    }
+  }
+
+  for (const t of wantedTabs) {
+    if (!t || !t.path) continue;
+    // ★ Внешняя вкладка (root === null): восстанавливаем через read-absolute.
+    if (t.root === null) {
+      try {
+        if (typeof openExternalFile === "function") {
+          await openExternalFile(t.path);
+        }
+      } catch (e) {
+        console.warn("Restore external tab:", e);
+      }
+      continue;
+    }
+    // Вкладка проекта: только если проект тот же.
+    if (!saved.currentRoot) continue;
+    if (typeof t.root === "string" && t.root && t.root !== saved.currentRoot)
+      continue;
+    const stillExists = currentFiles.some((f) => f.path === t.path);
+    if (!stillExists) continue;
+    await openFile(t.path, { skipDirtyCheck: true });
+  }
+
+  // Восстановить курсоры.
+  for (const tab of openTabs) {
+    if (cursorMap.has(tab.path)) tab.cursor = cursorMap.get(tab.path);
+  }
+
+  // Активировать сохранённый файл.
+  if (saved.activeFile) {
+    const idx = openTabs.findIndex((x) => x.path === saved.activeFile);
+    if (idx >= 0) {
+      activeTabIndex = idx;
+      restoreTabState(idx);
+      updateContextUI();
+      renderTabBar();
+      saveState();
     }
   }
 }

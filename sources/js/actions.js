@@ -1,5 +1,5 @@
 // sources/js/actions.js
-// Действия с проектом: выбор папки, загрузка корня, «Сохранить проект»,
+// Действия с проектом: выбор папки/файла, загрузка корня, «Сохранить проект»,
 // «Закрыть проект», «О программе».
 
 async function pickFolder() {
@@ -15,6 +15,108 @@ async function pickFolder() {
   saveState();
 }
 
+// ★ Открыть файл с диска (вне зависимости от того, открыт ли проект).
+//   Если файл внутри текущего проекта — открываем как вкладку проекта,
+//   иначе — как внешнюю вкладку (project не закрывается).
+async function pickFile() {
+  const res = await window.ipcCall("pick-file");
+  if (!res.ok) {
+    const msg = String(res.data || "");
+    // Отмена диалога — молчим.
+    if (/не выбран/i.test(msg)) return;
+    alert("Ошибка: " + msg);
+    return;
+  }
+  const absPath = String(res.data || "").trim();
+  if (!absPath) return;
+
+  if (currentRoot && isPathInside(currentRoot, absPath)) {
+    // Файл внутри проекта → открываем как обычную вкладку проекта.
+    const relPath = absPath.slice(currentRoot.length).replace(/^[\\/]+/, "");
+    await openFile(relPath.replace(/\\/g, "/"));
+    return;
+  }
+
+  // Файл вне проекта (или проект не открыт) → внешняя вкладка.
+  await openExternalFile(absPath);
+}
+
+// Проверка «путь внутри root» с учётом регистра на Windows.
+function isPathInside(root, fullPath) {
+  if (!root || !fullPath) return false;
+  const isWin =
+    /^[A-Za-z]:[\\/]/.test(root) ||
+    (typeof navigator !== "undefined" &&
+      navigator.platform &&
+      navigator.platform.startsWith("Win"));
+  const r = isWin ? root.toLowerCase() : root;
+  const f = isWin ? fullPath.toLowerCase() : fullPath;
+  const normR = r.replace(/\\/g, "/").replace(/\/+$/, "");
+  const normF = f.replace(/\\/g, "/");
+  return normF === normR || normF.startsWith(normR + "/");
+}
+
+// ★ Открыть файл как внешнюю вкладку. Проект (если открыт) остаётся как есть.
+async function openExternalFile(absPath, opts = {}) {
+  const existingIdx = openTabs.findIndex((t) => !t.root && t.path === absPath);
+  if (existingIdx >= 0) {
+    switchTab(existingIdx);
+    if (typeof switchSection === "function") switchSection("project");
+    return;
+  }
+
+  const ext = getExt(absPath);
+  const isImage = IMAGE_EXTENSIONS.has(ext);
+
+  let content = "";
+  let dataUrl = "";
+  let mime = "";
+
+  if (isImage) {
+    const res = await window.ipcCall("read-absolute-image", {
+      path: absPath,
+    });
+    if (!res.ok) {
+      if (!opts.silent) alert("Ошибка: " + res.data);
+      return;
+    }
+    dataUrl = res.data.dataUrl;
+    mime = res.data.mime;
+  } else {
+    const res = await window.ipcCall("read-absolute-file", {
+      path: absPath,
+    });
+    if (!res.ok) {
+      if (!opts.silent) alert("Ошибка: " + res.data);
+      return;
+    }
+    content = res.data;
+  }
+
+  saveCurrentTabState();
+  const isSmali = ext === ".smali";
+  structureBtn.style.display = isSmali ? "" : "none";
+  openTabs.push({
+    path: absPath,
+    root: null,
+    kind: isImage ? "image" : "text",
+    content,
+    dataUrl,
+    mime,
+    isDirty: false,
+    cursor: 0,
+  });
+  activeTabIndex = openTabs.length - 1;
+  restoreTabState(activeTabIndex);
+  if (isSmali) currentStructure = parseSmaliStructure(content);
+  else currentStructure = null;
+  updateContextUI();
+  renderTabBar();
+  renderFileList();
+  saveState();
+  if (typeof switchSection === "function") switchSection("project");
+}
+
 async function loadRoot(root, opts = {}) {
   const silent = !!opts.silent;
   currentRoot = root;
@@ -27,6 +129,7 @@ async function loadRoot(root, opts = {}) {
   expandedFolders.clear();
   fileListEl.innerHTML = "";
   renderTabBar();
+  if (typeof hideImageViewer === "function") hideImageViewer();
   clearContextUI();
   fileCountEl.textContent = "Загрузка...";
 
@@ -57,13 +160,17 @@ async function loadRoot(root, opts = {}) {
   renderFileList();
   updateContextUI();
   saveState();
+
+  try {
+    await window.ipcCall("watch-project", { root });
+  } catch (e) {
+    console.warn("watch-project:", e);
+  }
 }
 
-// ============ Сохранить проект (все открытые файлы) ============
 async function saveAllOpenFiles() {
   const dirtyTabs = openTabs.filter((t) => t.isDirty);
   if (!dirtyTabs.length) {
-    // Нечего сохранять — мягкое уведомление
     projectProgressEl.textContent = "Все файлы уже сохранены";
     setTimeout(() => {
       if (projectProgressEl.textContent === "Все файлы уже сохранены") {
@@ -76,16 +183,16 @@ async function saveAllOpenFiles() {
   let saved = 0;
   let failed = 0;
   const failedPaths = [];
-
-  // Запоминаем активную вкладку, чтобы восстановить после сохранения всех
   const prevActive = activeTabIndex;
 
   for (let i = 0; i < openTabs.length; i++) {
     const tab = openTabs[i];
     if (!tab.isDirty) continue;
+    if (tab.kind === "image") continue;
+    // ★ «Сохранить проект» сохраняет только файлы проекта. Внешние
+    //   вкладки (root === null) сохраняются по Ctrl+S / 💾 Сохранить.
+    if (!tab.root) continue;
     try {
-      // Для сохранения нужен контент именно этой вкладки.
-      // Если это активная вкладка — берём из редактора, иначе — из tab.content.
       const content = i === activeTabIndex ? getEditorValue() : tab.content;
       const res = await window.ipcCall("save-file", {
         root: currentRoot,
@@ -108,7 +215,6 @@ async function saveAllOpenFiles() {
     }
   }
 
-  // Восстанавливаем активную вкладку (индекс не менялся, но на всякий случай)
   if (prevActive >= 0 && prevActive < openTabs.length) {
     activeTabIndex = prevActive;
     restoreTabState(prevActive);
@@ -118,11 +224,9 @@ async function saveAllOpenFiles() {
   updateEditorTitle();
   saveState();
 
-  // Уведомление
   if (saved > 0 && failed === 0) {
     projectProgressEl.textContent = `Сохранено файлов: ${saved}`;
   } else if (failed > 0) {
-    // ★ Улучшение: показываем список упавших путей в title, а не только счётчик
     projectProgressEl.textContent = `Сохранено: ${saved}, ошибок: ${failed}`;
     projectProgressEl.title = "Не удалось сохранить: " + failedPaths.join(", ");
   }
@@ -134,21 +238,20 @@ async function saveAllOpenFiles() {
   }, 2500);
 }
 
-// ============ Закрыть проект ============
 async function closeProject() {
   if (!currentRoot) {
     alert("Проект не открыт.");
     return;
   }
-  // ★ ФИКС: единое подтверждение. Раньше было два confirm подряд:
-  //    сначала про несохранённые, затем «Закрыть проект?». Если пользователь
-  //    на первом жал OK, а на втором Cancel — проект не закрывался, но выглядело
-  //    как «ничего не произошло».
   const hasDirty = openTabs.some((t) => t.isDirty);
   const question = hasDirty
     ? "В проекте есть несохранённые изменения.\n\nЗакрыть проект без сохранения?"
     : "Закрыть проект?";
   if (!confirm(question)) return;
+
+  try {
+    await window.ipcCall("unwatch-project");
+  } catch {}
 
   currentRoot = "";
   rootPathEl.textContent = "";
@@ -161,6 +264,7 @@ async function closeProject() {
   fileListEl.innerHTML = "";
   fileCountEl.textContent = "";
 
+  if (typeof hideImageViewer === "function") hideImageViewer();
   setEditorValue("", "");
   currentStructure = null;
   if (structureBtn) structureBtn.style.display = "none";
@@ -174,13 +278,11 @@ async function closeProject() {
   if (selfEditIndicator) selfEditIndicator.style.display = "none";
   if (restartBtn) restartBtn.style.display = "none";
 
-  // Сбрасываем Git-панель
   if (typeof clearGitView === "function") clearGitView();
 
   saveState();
 }
 
-// ============ О программе ============
 function showAbout() {
   alert(
     "AICH — AI Code Helper\n" +

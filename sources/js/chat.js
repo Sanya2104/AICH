@@ -71,8 +71,13 @@ async function restartApp() {
 
 function updateSelectionButton() {
   if (!selectionAnalyzeBtn) return;
+  // ★ Для image-вкладки анализ выделенного фрагмента не имеет смысла.
+  if (isActiveTabImage()) {
+    selectionAnalyzeBtn.disabled = true;
+    return;
+  }
   let hasSelection = false;
-  if (viewMode === "edit" && getActiveFile()) {
+  if (getActiveFile()) {
     if (isCmActive())
       hasSelection = window.cm.instance.getSelection().text.length > 0;
     else hasSelection = codeInput.selectionStart !== codeInput.selectionEnd;
@@ -82,10 +87,7 @@ function updateSelectionButton() {
 
 async function analyzeSelection() {
   if (!getActiveFile() || busy) return;
-  if (viewMode !== "edit") {
-    alert("Переключитесь в режим редактирования.");
-    return;
-  }
+  if (isActiveTabImage()) return;
   const sel = getEditorSelection();
   if (!sel.text.trim()) {
     alert("Выделите фрагмент.");
@@ -109,8 +111,6 @@ function escapeHtml(s) {
     .replace(/'/g, "&#39;");
 }
 
-// ★ ФИКС №33: пропускаем только безопасные схемы в markdown-ссылках.
-//    Иначе javascript:alert(1) в assistant-ответе выполнится в WebView.
 function safeMarkdownUrl(url) {
   const u = String(url || "").trim();
   if (!u) return null;
@@ -223,7 +223,6 @@ function renderMarkdown(text) {
   src = src.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   src = src.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
   src = src.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
-  // ★ ФИКС №33: безопасные ссылки.
   src = src.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, linkText, rawUrl) => {
     const safe = safeMarkdownUrl(rawUrl);
     if (!safe) return `[${linkText}](${rawUrl})`;
@@ -247,7 +246,6 @@ function addMessage(role, content, opts = {}) {
   return msg;
 }
 
-// Полная перерисовка — только при смене сессии, очистке и splice-операциях
 function renderChat() {
   if (editingMessageIdx >= 0) {
     if (
@@ -287,7 +285,6 @@ function renderChat() {
   }
 }
 
-// Быстрое добавление одного сообщения в конец
 function appendMessage(msg) {
   const placeholder = chatMessagesEl.querySelector(".chat-empty");
   if (placeholder) placeholder.remove();
@@ -304,7 +301,6 @@ function appendMessage(msg) {
   }
 }
 
-// Быстрая замена одного сообщения по индексу
 function replaceMessageAt(idx, msg) {
   if (idx < 0 || idx >= chatHistory.length) {
     renderChat();
@@ -516,8 +512,6 @@ function renderMessage(msg, idx) {
   return el;
 }
 
-// ============ Повторить / редактировать запрос пользователя ============
-
 function cancelEditMessage() {
   editingMessageIdx = -1;
   renderChat();
@@ -591,8 +585,6 @@ async function saveEditedMessage(idx, newText) {
   chatInputEl.focus();
   await sendMessage();
 }
-
-// ============ Regenerate / Continue ============
 
 async function regenerateMessage(idx) {
   if (busy) return;
@@ -679,8 +671,6 @@ async function continueMessage(idx) {
   });
 }
 
-// ============ Summarize / Clear ============
-
 async function summarizeHistory() {
   if (busy) return;
   if (chatHistory.length < SUMMARY_KEEP_LAST + 2) {
@@ -747,8 +737,6 @@ function clearChat() {
   renderChat();
   saveState();
 }
-
-// ============ Копирование всей истории ============
 
 function formatMessageForExport(msg, idx) {
   const lines = [];

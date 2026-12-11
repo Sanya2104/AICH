@@ -1,14 +1,28 @@
 // sources/server/fs.js
-// Файловые операции: обход директорий, чтение, ignore-фильтр, syntax-check.
+// Файловые операции: обход директорий, чтение, ignore-фильтр, syntax-check,
+// мутирующие операции (mkdir/create/rename/delete/copy) для дерева,
+// чтение изображений, операции с абсолютными путями (Открыть файл…).
 
 import path from "path";
-import { readFile, readdir, stat, realpath } from "node:fs/promises";
+import {
+  readFile,
+  readdir,
+  stat,
+  realpath,
+  mkdir,
+  rm,
+  rename as renameFs,
+  cp,
+  writeFile,
+} from "node:fs/promises";
 import { spawn } from "node:child_process";
 import {
   AI_IGNORE_FILE,
   MAX_DEPTH,
   MAX_FILES,
   MAX_READ_BYTES,
+  MAX_IMAGE_BYTES,
+  MAX_SAVE_BYTES,
   IGNORE_DIRS,
   CODE_EXTENSIONS,
   BINARY_EXTENSIONS,
@@ -75,7 +89,6 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
   } catch {
     return [];
   }
-  // Симлинк за пределы root не должен разыменовываться в список файлов.
   const rootResolved = path.resolve(root);
   if (
     !realDir.startsWith(rootResolved + path.sep) &&
@@ -164,6 +177,226 @@ export async function readFileInRoot(root, relPath) {
   if (s.size > MAX_READ_BYTES)
     throw new Error(`Файл слишком большой: ${(s.size / 1024).toFixed(1)} KB`);
   return await readFile(fullPath, "utf-8");
+}
+
+// ─── Изображения (просмотрщик) ───
+
+const IMAGE_MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".bmp": "image/bmp",
+  ".ico": "image/x-icon",
+  ".tif": "image/tiff",
+  ".tiff": "image/tiff",
+};
+
+export function isImagePath(relPath) {
+  const ext = path.extname(String(relPath || "")).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(IMAGE_MIME, ext);
+}
+
+export async function readImageInRoot(root, relPath) {
+  const fullPath = resolveInsideRoot(root, relPath);
+  const ext = path.extname(fullPath).toLowerCase();
+  const mime = IMAGE_MIME[ext];
+  if (!mime) {
+    throw new Error(`Формат "${ext}" не поддерживается просмотрщиком`);
+  }
+  const s = await stat(fullPath);
+  if (!s.isFile()) throw new Error("Не файл");
+  if (s.size > MAX_IMAGE_BYTES) {
+    throw new Error(
+      `Изображение слишком большое: ${(s.size / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_IMAGE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+    );
+  }
+  const buf = await readFile(fullPath);
+  return {
+    dataUrl: `data:${mime};base64,${buf.toString("base64")}`,
+    mime,
+    size: s.size,
+  };
+}
+
+// ─── Абсолютные пути (Открыть файл…, внешние вкладки) ───
+// ★ Используется ТОЛЬКО через диалог выбора файла. Не даёт читать
+//   файлы вне корня — пользователь сам выбирает конкретный файл.
+
+export async function readFileAbsolute(absPath) {
+  const p = String(absPath || "").trim();
+  if (!p) throw new Error("Пустой путь");
+  const full = path.resolve(p);
+  const ext = path.extname(full).toLowerCase();
+  if (BINARY_EXTENSIONS.has(ext)) {
+    throw new Error(`Файл — бинарный (${ext}), не читается как текст.`);
+  }
+  const s = await stat(full);
+  if (!s.isFile()) throw new Error("Не файл");
+  if (s.size > MAX_READ_BYTES)
+    throw new Error(`Файл слишком большой: ${(s.size / 1024).toFixed(1)} KB`);
+  return await readFile(full, "utf-8");
+}
+
+export async function readImageAbsolute(absPath) {
+  const p = String(absPath || "").trim();
+  if (!p) throw new Error("Пустой путь");
+  const full = path.resolve(p);
+  const ext = path.extname(full).toLowerCase();
+  const mime = IMAGE_MIME[ext];
+  if (!mime) {
+    throw new Error(`Формат "${ext}" не поддерживается просмотрщиком`);
+  }
+  const s = await stat(full);
+  if (!s.isFile()) throw new Error("Не файл");
+  if (s.size > MAX_IMAGE_BYTES) {
+    throw new Error(
+      `Изображение слишком большое: ${(s.size / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_IMAGE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+    );
+  }
+  const buf = await readFile(full);
+  return {
+    dataUrl: `data:${mime};base64,${buf.toString("base64")}`,
+    mime,
+    size: s.size,
+  };
+}
+
+export async function writeFileAbsolute(absPath, content) {
+  const p = String(absPath || "").trim();
+  if (!p) throw new Error("Пустой путь");
+  const full = path.resolve(p);
+  const data = String(content ?? "");
+  if (data.length > MAX_SAVE_BYTES) {
+    throw new Error(
+      `Содержимое слишком большое: ${(data.length / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+    );
+  }
+  await writeFile(full, data, "utf-8");
+  return { saved: true, path: full, size: data.length };
+}
+
+// ─── Мутирующие операции для дерева ───
+
+async function assertNotRoot(root, fullPath) {
+  const rootResolved = path.resolve(root);
+  if (fullPath === rootResolved) {
+    throw new Error("Нельзя выполнить операцию над корнем проекта");
+  }
+}
+
+async function assertNotExists(fullPath, what) {
+  try {
+    await stat(fullPath);
+    throw new Error(`${what} уже существует`);
+  } catch (e) {
+    if (e.code === "ENOENT") return;
+    throw e;
+  }
+}
+
+async function assertParentExists(fullPath) {
+  try {
+    const s = await stat(path.dirname(fullPath));
+    if (!s.isDirectory()) throw new Error("Родительская папка не существует");
+  } catch (e) {
+    if (e.code === "ENOENT")
+      throw new Error("Родительская папка не существует");
+    throw e;
+  }
+}
+
+function validateName(relPath) {
+  if (!relPath || !String(relPath).trim()) throw new Error("Пустое имя");
+  const s = String(relPath);
+  if (s.includes("\0")) throw new Error("Недопустимый символ в имени");
+}
+
+export async function fsMkdirInRoot(root, relPath) {
+  validateName(relPath);
+  const full = resolveInsideRoot(root, relPath);
+  await assertNotRoot(root, full);
+  await assertParentExists(full);
+  await assertNotExists(full, "Папка");
+  await mkdir(full, { recursive: false });
+  return { created: relPath, kind: "folder" };
+}
+
+export async function fsCreateFileInRoot(root, relPath, content = "") {
+  validateName(relPath);
+  const full = resolveInsideRoot(root, relPath);
+  await assertNotRoot(root, full);
+  await assertParentExists(full);
+  await assertNotExists(full, "Файл");
+  await writeFile(full, String(content ?? ""), "utf-8");
+  return { created: relPath, kind: "file" };
+}
+
+export async function fsRenameInRoot(root, fromRel, toRel) {
+  validateName(fromRel);
+  validateName(toRel);
+  const fromFull = resolveInsideRoot(root, fromRel);
+  const toFull = resolveInsideRoot(root, toRel);
+  await assertNotRoot(root, fromFull);
+  await assertNotRoot(root, toFull);
+  try {
+    await stat(fromFull);
+  } catch (e) {
+    if (e.code === "ENOENT")
+      throw new Error(`Источник "${fromRel}" не существует`);
+    throw e;
+  }
+  await assertParentExists(toFull);
+  await assertNotExists(toFull, "Цель");
+  const fromNorm = fromFull + path.sep;
+  if (toFull.startsWith(fromNorm)) {
+    throw new Error("Нельзя переместить папку внутрь самой себя");
+  }
+  await renameFs(fromFull, toFull);
+  return { from: fromRel, to: toRel };
+}
+
+export async function fsDeleteInRoot(root, relPath) {
+  validateName(relPath);
+  const full = resolveInsideRoot(root, relPath);
+  await assertNotRoot(root, full);
+  try {
+    await stat(full);
+  } catch (e) {
+    if (e.code === "ENOENT") throw new Error(`"${relPath}" не существует`);
+    throw e;
+  }
+  await rm(full, { recursive: true, force: false });
+  return { deleted: relPath };
+}
+
+export async function fsCopyInRoot(root, fromRel, toRel) {
+  validateName(fromRel);
+  validateName(toRel);
+  const fromFull = resolveInsideRoot(root, fromRel);
+  const toFull = resolveInsideRoot(root, toRel);
+  await assertNotRoot(root, toFull);
+  let s;
+  try {
+    s = await stat(fromFull);
+  } catch (e) {
+    if (e.code === "ENOENT")
+      throw new Error(`Источник "${fromRel}" не существует`);
+    throw e;
+  }
+  await assertParentExists(toFull);
+  await assertNotExists(toFull, "Цель");
+  const fromNorm = fromFull + path.sep;
+  if (toFull.startsWith(fromNorm)) {
+    throw new Error("Нельзя скопировать папку внутрь самой себя");
+  }
+  if (s.isDirectory()) {
+    await cp(fromFull, toFull, { recursive: true });
+  } else {
+    await cp(fromFull, toFull);
+  }
+  return { from: fromRel, to: toRel };
 }
 
 // ─── Синтаксические проверки ───
@@ -262,9 +495,6 @@ function checkCssBalance(content) {
   return { ok: true };
 }
 
-// ★ ФИКС №25: node --check по файлу + fallback на ESM через stdin.
-//    Без этого агент откатывает валидный ESM-код в проектах без "type":"module".
-
 function runNodeCheckFile(filePath) {
   return new Promise((resolve) => {
     const proc = spawn(process.execPath, ["--check", filePath], {
@@ -305,10 +535,6 @@ async function checkJsSyntax(filePath) {
   const first = await runNodeCheckFile(filePath);
   if (first.ok) return first;
 
-  // Fallback: файл может быть ESM без "type":"module" в package.json.
-  // Характерные ошибки node --check в этом случае:
-  //   "Cannot use import statement outside a module"
-  //   "Unexpected token 'export'"
   const isEsmComplaint =
     /Cannot use import statement|Unexpected token 'export'|Cannot use export statement|await is only valid in async functions.*top-level/i.test(
       first.error,
@@ -320,20 +546,16 @@ async function checkJsSyntax(filePath) {
     const esm = await runNodeCheckStdin(content, "module");
     if (esm.ok) return esm;
   } catch {}
-  // Если и ESM-проверка не прошла — возвращаем оригинальную ошибку CJS,
-  // чтобы не путать пользователя вторичной диагностикой.
   return first;
 }
 
 export async function syntaxCheck(filePath) {
   const ext = path.extname(filePath).toLowerCase();
 
-  // JS — через node --check
   if (JS_EXTENSIONS.has(ext)) {
     return await checkJsSyntax(filePath);
   }
 
-  // JSON — через JSON.parse
   if (ext === ".json") {
     try {
       const content = await readFile(filePath, "utf-8");
@@ -344,7 +566,6 @@ export async function syntaxCheck(filePath) {
     }
   }
 
-  // HTML — баланс тегов
   if (ext === ".html" || ext === ".htm") {
     try {
       const content = await readFile(filePath, "utf-8");
@@ -354,7 +575,6 @@ export async function syntaxCheck(filePath) {
     }
   }
 
-  // CSS — баланс { }
   if ([".css", ".scss", ".sass", ".less"].includes(ext)) {
     try {
       const content = await readFile(filePath, "utf-8");
@@ -364,6 +584,5 @@ export async function syntaxCheck(filePath) {
     }
   }
 
-  // Остальное — не проверяем
   return { ok: true };
 }

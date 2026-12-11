@@ -1,0 +1,99 @@
+// sources/server/watcher.js
+// Отслеживание изменений в файловой системе проекта через fs.watch.
+// Debounce + фильтр служебных путей (.git, node_modules, .data и т.п.).
+// События уходят на фронт через webview.evaluateScript → window.onFileChanged.
+
+import { watch } from "node:fs";
+import path from "node:path";
+import { IGNORE_DIRS } from "./config.js";
+
+let activeWatcher = null;
+let activeRoot = null;
+let debounceTimer = null;
+let pendingFullRefresh = false;
+const pendingPaths = new Set();
+
+// Служебные/скрытые/игнорируемые пути.
+function shouldIgnorePath(rel) {
+  if (!rel) return true;
+  const parts = rel.split("/");
+  for (const p of parts) {
+    if (!p) continue;
+    if (p.startsWith(".")) return true;
+    if (IGNORE_DIRS.has(p)) return true;
+  }
+  return false;
+}
+
+function flushChanges(webview) {
+  if (!webview) return;
+  const hasFull = pendingFullRefresh;
+  const paths = [...pendingPaths];
+  pendingFullRefresh = false;
+  pendingPaths.clear();
+  debounceTimer = null;
+  if (!hasFull && !paths.length) return;
+  try {
+    // hasFull → null (фронт делает полный refresh всех вкладок)
+    // иначе    → массив относительных путей
+    const payload = hasFull ? null : paths;
+    webview.evaluateScript(
+      `window.onFileChanged && window.onFileChanged(${JSON.stringify(payload)})`,
+    );
+  } catch (e) {
+    console.warn("[watcher] evaluateScript failed:", e.message);
+  }
+}
+
+export function startProjectWatcher(webview, root) {
+  stopProjectWatcher();
+  if (!root) return;
+  try {
+    activeRoot = path.resolve(root);
+    activeWatcher = watch(
+      activeRoot,
+      { recursive: true },
+      (eventType, filename) => {
+        const rel = filename ? String(filename).replace(/\\/g, "/") : "";
+        if (!rel) {
+          // Платформа не дала filename — считаем, что изменилось «всё».
+          pendingFullRefresh = true;
+        } else {
+          if (shouldIgnorePath(rel)) return;
+          pendingPaths.add(rel);
+        }
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => flushChanges(webview), 400);
+      },
+    );
+    activeWatcher.on("error", (e) => {
+      console.warn("[watcher] error:", e.message);
+    });
+  } catch (e) {
+    // На некоторых платформах recursive fs.watch может быть недоступен —
+    // не падаем, просто не будет автообновления (кнопка «Обновить» остаётся).
+    console.warn("[watcher] start failed:", e.message);
+    activeWatcher = null;
+    activeRoot = null;
+  }
+}
+
+export function stopProjectWatcher() {
+  if (activeWatcher) {
+    try {
+      activeWatcher.close();
+    } catch {}
+    activeWatcher = null;
+  }
+  activeRoot = null;
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  pendingFullRefresh = false;
+  pendingPaths.clear();
+}
+
+export function getWatcherRoot() {
+  return activeRoot;
+}

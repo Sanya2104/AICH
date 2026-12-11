@@ -63,6 +63,18 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
+  // ★ Ctrl+O — открыть файл с диска
+  if (
+    (e.ctrlKey || e.metaKey) &&
+    !e.shiftKey &&
+    !e.altKey &&
+    e.key.toLowerCase() === "o"
+  ) {
+    e.preventDefault();
+    if (typeof pickFile === "function") pickFile();
+    return;
+  }
+
   // Ctrl+Shift+F — раздел «Поиск»
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();

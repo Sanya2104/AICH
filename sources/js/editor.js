@@ -1,5 +1,6 @@
 // sources/js/editor.js
-// Всё, что связано с редактором: вкладки, CodeMirror-мост, сохранение, контекст.
+// Всё, что связано с редактором: вкладки, CodeMirror-мост, сохранение, контекст,
+// просмотрщик изображений.
 
 // ============ CodeMirror bridge ============
 function isCmActive() {
@@ -34,6 +35,39 @@ function scrollEditorToLine(line) {
   else scrollToLineFallback(line);
 }
 
+// ============ Image viewer ============
+
+function showImageViewer(dataUrl, path) {
+  if (imageViewerImgEl) {
+    imageViewerImgEl.src = dataUrl || "";
+    imageViewerImgEl.alt = path || "";
+  }
+  if (imageViewerInfoEl) {
+    imageViewerInfoEl.textContent = path || "";
+    imageViewerInfoEl.title = path || "";
+  }
+  if (imageViewerEl) imageViewerEl.style.display = "";
+  if (isCmActive()) {
+    if (codeMirrorHost) codeMirrorHost.style.display = "none";
+  } else {
+    codeInput.classList.add("cm-hidden");
+  }
+}
+
+function hideImageViewer() {
+  if (imageViewerEl) imageViewerEl.style.display = "none";
+  if (isCmActive()) {
+    if (codeMirrorHost) codeMirrorHost.style.display = "";
+  } else {
+    codeInput.classList.remove("cm-hidden");
+  }
+}
+
+function isActiveTabImage() {
+  const t = getActiveTab();
+  return !!(t && t.kind === "image");
+}
+
 window.onCmLoaded = function () {
   try {
     cmReady = true;
@@ -43,13 +77,17 @@ window.onCmLoaded = function () {
       onChange: onEditorChange,
       onCursor: onEditorCursor,
     });
-    if (activeTabIndex >= 0) {
-      const tab = openTabs[activeTabIndex];
+    const tab = getActiveTab();
+    if (tab && tab.kind !== "image") {
       setEditorValue(tab.content, tab.path);
+    } else if (tab && tab.kind === "image") {
+      if (codeMirrorHost) codeMirrorHost.style.display = "none";
+      codeInput.classList.add("cm-hidden");
     }
-    codeInput.classList.add("cm-hidden");
-    codeMirrorHost.style.display = "";
-    setViewMode(viewMode);
+    if (!isActiveTabImage()) {
+      codeInput.classList.add("cm-hidden");
+      if (codeMirrorHost) codeMirrorHost.style.display = "";
+    }
   } catch (e) {
     console.error("CM init failed:", e);
     cmReady = false;
@@ -84,10 +122,24 @@ function renderTabBar() {
     const el = document.createElement("div");
     el.className = "editor-tab" + (i === activeTabIndex ? " active" : "");
     el.title = tab.path;
+    // ★ Внешняя вкладка (вне проекта) — маркер ↗.
+    if (!tab.root) {
+      const extMark = document.createElement("span");
+      extMark.className = "tab-external-mark";
+      extMark.textContent = "↗";
+      extMark.title = "Внешний файл (вне проекта)";
+      el.appendChild(extMark);
+    }
     const nameSpan = document.createElement("span");
     nameSpan.className = "tab-name";
     nameSpan.textContent = tab.path.split("/").pop() || tab.path;
     el.appendChild(nameSpan);
+    if (tab.kind === "image") {
+      const img = document.createElement("span");
+      img.className = "tab-image-mark";
+      img.textContent = "🖼";
+      el.appendChild(img);
+    }
     if (tab.isDirty) {
       const star = document.createElement("span");
       star.className = "tab-dirty";
@@ -114,7 +166,7 @@ function renderTabBar() {
 function saveCurrentTabState() {
   if (activeTabIndex < 0) return;
   const tab = openTabs[activeTabIndex];
-  if (!tab) return;
+  if (!tab || tab.kind === "image") return;
   tab.content = getEditorValue();
   tab.cursor = isCmActive()
     ? window.cm.instance.getCursor()
@@ -124,6 +176,15 @@ function saveCurrentTabState() {
 function restoreTabState(index) {
   const tab = openTabs[index];
   if (!tab) return;
+  if (tab.kind === "image") {
+    showImageViewer(tab.dataUrl, tab.path);
+    updateEditorTitle();
+    renderFileList();
+    updateTokenCounter();
+    updateSelectionButton();
+    return;
+  }
+  hideImageViewer();
   setEditorValue(tab.content, tab.path);
   if (isCmActive() && tab.cursor !== undefined)
     window.cm.instance.setCursor(tab.cursor);
@@ -160,6 +221,7 @@ async function closeTab(index) {
   openTabs.splice(index, 1);
   if (!openTabs.length) {
     activeTabIndex = -1;
+    hideImageViewer();
     setEditorValue("", "");
     currentStructure = null;
     structureBtn.style.display = "none";
@@ -175,10 +237,6 @@ async function closeTab(index) {
   saveState();
 }
 
-/**
- * Открыть файл в редакторе (в новой вкладке или переключиться на существующую).
- * opts оставлен для обратной совместимости — сигнатура стабильна.
- */
 async function openFile(relPath, opts = {}) {
   const existingIdx = openTabs.findIndex((t) => t.path === relPath);
   if (existingIdx >= 0) {
@@ -186,6 +244,47 @@ async function openFile(relPath, opts = {}) {
     if (typeof switchSection === "function") switchSection("project");
     return;
   }
+
+  const ext = getExt(relPath);
+  if (IMAGE_EXTENSIONS.has(ext)) {
+    const res = await window.ipcCall("read-image", {
+      root: currentRoot,
+      path: relPath,
+    });
+    if (!res.ok) {
+      alert("Ошибка: " + res.data);
+      return;
+    }
+    saveCurrentTabState();
+    openTabs.push({
+      path: relPath,
+      // ★ Явно привязываем вкладку к проекту.
+      root: currentRoot,
+      kind: "image",
+      content: "",
+      dataUrl: res.data.dataUrl,
+      mime: res.data.mime,
+      isDirty: false,
+      cursor: 0,
+    });
+    activeTabIndex = openTabs.length - 1;
+    structureBtn.style.display = "none";
+    currentStructure = null;
+    restoreTabState(activeTabIndex);
+    updateContextUI();
+    expandPathTo(relPath);
+    renderTabBar();
+    renderFileList();
+    saveState();
+    if (typeof switchSection === "function") switchSection("project");
+    requestAnimationFrame(() => {
+      const activeEl = fileListEl.querySelector("li.active");
+      if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+    });
+    return;
+  }
+
+  // Текстовый файл
   const res = await window.ipcCall("read-file", {
     root: currentRoot,
     path: relPath,
@@ -195,10 +294,13 @@ async function openFile(relPath, opts = {}) {
     return;
   }
   saveCurrentTabState();
-  const isSmali = getExt(relPath) === ".smali";
+  const isSmali = ext === ".smali";
   structureBtn.style.display = isSmali ? "" : "none";
   openTabs.push({
     path: relPath,
+    // ★ Явно привязываем вкладку к проекту.
+    root: currentRoot,
+    kind: "text",
     content: res.data,
     isDirty: false,
     cursor: 0,
@@ -207,7 +309,6 @@ async function openFile(relPath, opts = {}) {
   restoreTabState(activeTabIndex);
   if (isSmali) currentStructure = parseSmaliStructure(res.data);
   else currentStructure = null;
-  setViewMode(isSmali ? "view" : "edit");
   updateContextUI();
   expandPathTo(relPath);
   renderTabBar();
@@ -224,10 +325,15 @@ async function openFile(relPath, opts = {}) {
 function updateEditorTitle() {
   const tab = getActiveTab();
   if (tab) {
-    editorTitle.textContent = tab.path + (tab.isDirty ? " *" : "");
-    saveBtn.disabled = !tab.isDirty;
+    // ★ Для внешних вкладок — полный путь + маркер.
+    const isExternal = !tab.root;
+    editorTitle.textContent =
+      (isExternal ? "📄 " : "") + tab.path + (tab.isDirty ? " *" : "");
+    editorTitle.title = tab.path;
+    saveBtn.disabled = tab.kind === "image" || !tab.isDirty;
   } else {
     editorTitle.textContent = "Редактор";
+    editorTitle.title = "";
     saveBtn.disabled = true;
   }
 }
@@ -235,7 +341,7 @@ function updateEditorTitle() {
 function setDirty(dirty) {
   if (activeTabIndex < 0) return;
   const tab = openTabs[activeTabIndex];
-  if (!tab) return;
+  if (!tab || tab.kind === "image") return;
   if (tab.isDirty === dirty) return;
   tab.isDirty = dirty;
   updateEditorTitle();
@@ -250,14 +356,10 @@ function updateContextUI() {
 function clearContextUI() {
   openTabs.length = 0;
   activeTabIndex = -1;
+  hideImageViewer();
   setEditorValue("", "");
   currentStructure = null;
   structureBtn.style.display = "none";
-  // ★ ФИКС №13: сбрасываем viewMode, чтобы следующий открытый файл
-  //    не унаследовал "view" от предыдущего smali.
-  viewMode = "edit";
-  if (editModeBtn) editModeBtn.classList.add("active");
-  if (viewModeBtn) viewModeBtn.classList.remove("active");
   renderTabBar();
   updateContextUI();
   updateTokenCounter();
@@ -274,16 +376,23 @@ function clearContext() {
 
 async function saveCurrentFile() {
   const tab = getActiveTab();
-  if (!tab || !currentRoot || !tab.isDirty) return;
+  if (!tab || !tab.isDirty) return;
+  if (tab.kind === "image") return;
+  const isExternal = !tab.root;
   const originalText = "💾 Сохранить";
   saveBtn.disabled = true;
   saveBtn.textContent = "⏳ Сохранение…";
   try {
-    const res = await window.ipcCall("save-file", {
-      root: currentRoot,
-      path: tab.path,
-      content: getEditorValue(),
-    });
+    const res = isExternal
+      ? await window.ipcCall("save-absolute-file", {
+          path: tab.path,
+          content: getEditorValue(),
+        })
+      : await window.ipcCall("save-file", {
+          root: currentRoot,
+          path: tab.path,
+          content: getEditorValue(),
+        });
     if (!res.ok) {
       alert("Ошибка: " + res.data);
       saveBtn.textContent = originalText;
@@ -315,6 +424,11 @@ function estimateTokens(text) {
 }
 function updateTokenCounter() {
   if (!tokenCounterEl) return;
+  if (isActiveTabImage()) {
+    tokenCounterEl.textContent = "";
+    tokenCounterEl.className = "token-counter";
+    return;
+  }
   const textPart = chatInputEl.value || "";
   const codePart = getActiveFile() ? getEditorValue() : "";
   const total = estimateTokens(textPart + codePart);
