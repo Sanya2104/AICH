@@ -16,14 +16,8 @@ import {
   summarizeChat,
 } from "./ai.js";
 import { listFiles, readFileInRoot, resolveInsideRoot } from "./fs.js";
-import {
-  listBackups,
-  listAllBackups,
-  readBackup,
-  restoreBackup,
-  cleanupBackups,
-} from "./backups.js";
 import { searchInProject } from "./search.js";
+import { getGitStatus, getGitDiff } from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 
@@ -141,29 +135,6 @@ async function processIpcMessage(req, webview, appRoot) {
           payload.preferredProvider || null,
         );
         break;
-      case "cleanup-backups":
-        result = await cleanupBackups(payload.root, payload.options || {});
-        break;
-      case "list-backups":
-        result = await listBackups(payload.root, payload.path);
-        break;
-      case "list-all-backups":
-        result = await listAllBackups(payload.root);
-        break;
-      case "read-backup":
-        result = await readBackup(
-          payload.root,
-          payload.path,
-          payload.timestamp,
-        );
-        break;
-      case "restore-backup":
-        result = await restoreBackup(
-          payload.root,
-          payload.path,
-          payload.timestamp,
-        );
-        break;
       case "is-self-edit": {
         const isSelf =
           payload.root && path.resolve(payload.root) === path.resolve(appRoot);
@@ -274,6 +245,12 @@ async function processIpcMessage(req, webview, appRoot) {
       case "agent-execute":
         result = await agentExecute(payload.root, payload.toolAction, appRoot);
         break;
+      case "git-status":
+        result = await getGitStatus(payload.root);
+        break;
+      case "git-diff":
+        result = await getGitDiff(payload.root, payload.path);
+        break;
       case "providers-status":
         result = AI_PROVIDERS.map((p) => ({
           id: p.id,
@@ -297,9 +274,6 @@ async function processIpcMessage(req, webview, appRoot) {
 // ─── Регистрация IPC ───
 
 export function registerIpcHandlers(webview, appRoot) {
-  // ★ НЕ async! Возвращаемся сразу, чтобы библиотека не блокировала
-  //   обработку следующих сообщений (иначе cancel-analysis не пройдёт,
-  //   пока висит agent-step).
   webview.onIpcMessage((message) => {
     let req;
     try {
@@ -309,7 +283,6 @@ export function registerIpcHandlers(webview, appRoot) {
     }
     if (!req.id) return;
 
-    // Fire-and-forget — не ждём завершения, даём шанс другим IPC-вызовам
     processIpcMessage(req, webview, appRoot).catch((e) => {
       console.error("[IPC] uncaught:", e);
     });

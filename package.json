@@ -1,14 +1,20 @@
 {
   "name": "aich",
   "version": "1.0.0",
-  "description": "",
+  "description": "AICH — десктопный AI-помощник для анализа и редактирования кода (WebView2)",
   "main": "index.js",
   "type": "module",
   "scripts": {
     "start": "node index.js"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "ai",
+    "code",
+    "editor",
+    "webview2",
+    "ide"
+  ],
+  "author": "Alex_Kuzmi444",
   "license": "MIT",
   "dependencies": {
     "@webviewjs/webview": "^0.6.0"

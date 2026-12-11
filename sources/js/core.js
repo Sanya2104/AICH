@@ -64,6 +64,7 @@ hljs.registerLanguage("smali", function () {
 });
 
 // ============ DOM ============
+// Чат
 const chatMessagesEl = document.getElementById("chatMessages");
 const chatInputEl = document.getElementById("chatInput");
 const modelSelectEl = document.getElementById("modelSelect");
@@ -72,30 +73,35 @@ const cancelBtn = document.getElementById("cancelBtn");
 const quickBtn = document.getElementById("quickBtn");
 const fullBtn = document.getElementById("fullBtn");
 const projectProgressEl = document.getElementById("projectProgress");
-const contextFileEl = document.getElementById("contextFile");
-const openEditorBtn = document.getElementById("openEditorBtn");
-const clearContextBtn = document.getElementById("clearContextBtn");
 const agentModeEl = document.getElementById("agentMode");
 const agentToggleLabel = document.getElementById("agentToggleLabel");
 const autoApproveEl = document.getElementById("autoApprove");
 const autoApproveLabel = document.getElementById("autoApproveLabel");
 const thinkModeEl = document.getElementById("thinkMode");
 const thinkToggleLabel = document.getElementById("thinkToggleLabel");
-const sidebarEl = document.getElementById("sidebar");
-const sidebarToggleEl = document.getElementById("sidebarToggle");
-const resizerEl = document.getElementById("resizer");
 const tokenCounterEl = document.getElementById("tokenCounter");
 const selfEditIndicator = document.getElementById("selfEditIndicator");
 const restartBtn = document.getElementById("restartBtn");
 const settingsPanelEl = document.getElementById("settingsPanel");
 const settingsToggleBtn = document.getElementById("settingsToggleBtn");
 const sessionNameEl = document.getElementById("sessionName");
-const sessionsMenuEl = document.getElementById("sessionsMenu");
 const sessionsListEl = document.getElementById("sessionsList");
 const newChatBtn = document.getElementById("newChatBtn");
-const sessionsToggleBtn = document.getElementById("sessionsToggleBtn");
+const agentSessionsEl = document.getElementById("agentSessions");
 
-const editorModal = document.getElementById("editorModal");
+// Раскладка / каркас
+const railEl = document.getElementById("rail");
+const layoutSwitcherEl = document.getElementById("layoutSwitcher");
+
+// Проект / проводник
+const projectSidebarEl = document.getElementById("projectSidebar");
+const projectResizerEl = document.getElementById("projectResizer");
+const fileListEl = document.getElementById("fileList");
+const filterInput = document.getElementById("filterInput");
+const rootPathEl = document.getElementById("rootPath");
+const fileCountEl = document.getElementById("fileCount");
+
+// Редактор
 const editorTitle = document.getElementById("editorTitle");
 const codeInput = document.getElementById("codeInput");
 const codeMirrorHost = document.getElementById("codeMirrorHost");
@@ -108,33 +114,29 @@ const structureBtn = document.getElementById("structureBtn");
 const saveBtn = document.getElementById("saveBtn");
 const selectionAnalyzeBtn = document.getElementById("selectionAnalyzeBtn");
 
-const projectHistoryBtn = document.getElementById("projectHistoryBtn");
-const projectHistoryModal = document.getElementById("projectHistoryModal");
-const phFilterInput = document.getElementById("phFilterInput");
-const phSnapshotsEl = document.getElementById("phSnapshots");
-const phDiffTitle = document.getElementById("phDiffTitle");
-const phDiffContent = document.getElementById("phDiffContent");
-const phRestoreBtn = document.getElementById("phRestoreBtn");
-
-const searchModal = document.getElementById("searchModal");
+// Поиск
 const searchQuery = document.getElementById("searchQuery");
 const searchCase = document.getElementById("searchCase");
 const searchRegex = document.getElementById("searchRegex");
 const searchStatus = document.getElementById("searchStatus");
 const searchResults = document.getElementById("searchResults");
 
+// Git
+const gitBranchEl = document.getElementById("gitBranch");
+const gitFilesEl = document.getElementById("gitFiles");
+const gitDiffTitleEl = document.getElementById("gitDiffTitle");
+const gitDiffContentEl = document.getElementById("gitDiffContent");
+const gitRefreshBtn = document.getElementById("gitRefreshBtn");
+
+// Палитра команд
 const commandPalette = document.getElementById("commandPalette");
 const cpInput = document.getElementById("cpInput");
 const cpList = document.getElementById("cpList");
 
+// Структура файла
 const structureModal = document.getElementById("structureModal");
 const structureBody = document.getElementById("structureBody");
 const structureTitle = document.getElementById("structureTitle");
-
-const fileListEl = document.getElementById("fileList");
-const filterInput = document.getElementById("filterInput");
-const rootPathEl = document.getElementById("rootPath");
-const fileCountEl = document.getElementById("fileCount");
 
 // ============ State ============
 const chatHistory = [];
@@ -147,12 +149,10 @@ let msgId = 0;
 let expandedFolders = new Set();
 let busy = false;
 let agentRunning = false;
-let projectSnapshots = [];
-let selectedSnapshotTimestamp = null;
-let selectedSnapshotPath = null;
 let selfEdit = false;
 let currentSessionId = "";
 let settingsPanelOpen = false;
+
 const SELF_CRITICAL_BASENAMES = new Set([
   "index.js",
   "main.js",
@@ -160,26 +160,22 @@ const SELF_CRITICAL_BASENAMES = new Set([
   "index.html",
   "main.css",
 ]);
-const expandedSnapshots = new Set();
+
 const pending = new Map();
-const MAX_RENDERED = 3000;
 const AGENT_BASE_STEPS = 15;
 const AGENT_HARD_LIMIT_DEFAULT = 40;
 const AGENT_HARD_LIMIT_MAX = 100;
-const AGENT_TIME_BUDGET_MS = 5 * 60 * 1000;
 const AGENT_LOOP_WINDOW = 3;
 const AGENT_IDLE_LIMIT = 25;
 const AGENT_PROGRESS_WINDOW = 5;
-const AGENT_CONTEXT_CHARS_LIMIT = 100_000; // ★ ДОБАВЛЕНО: лимит символов истории для модели
+const AGENT_CONTEXT_CHARS_LIMIT = 100_000;
 const CHAT_INPUT_MAX_HEIGHT = 240;
-const SIDEBAR_MIN_WIDTH = 220;
-const SIDEBAR_MAX_WIDTH = 600;
 const PATCH_PREVIEW_CHARS = 1200;
-const MAX_DIFF_LINES = 2000;
 const TOKENS_WARN = 4000;
 const TOKENS_DANGER = 8000;
 const COLLAPSE_CODE_LINES = 15;
 const SUMMARY_KEEP_LAST = 6;
+const IPC_TIMEOUT_MS = 600_000;
 
 const openTabs = [];
 let activeTabIndex = -1;
@@ -257,25 +253,21 @@ function langFor(p) {
   if (ext === ".ps1") return "powershell";
   return null;
 }
-function formatBackupTime(timestamp) {
-  return timestamp.replace("T", " ").replace(/-(\d{2})-(\d{2})$/, ":$1:$2");
-}
 
 // ============ Звук ============
 function playNotificationSound() {
   try {
-    if (!document.hidden) return; // не пиликаем, если юзер смотрит
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
     osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + 0.25);
+    osc.stop(ctx.currentTime + 0.2);
     setTimeout(() => ctx.close().catch(() => {}), 500);
   } catch {}
 }
@@ -285,16 +277,15 @@ window.ipcCall = (action, payload = {}) =>
   new Promise((resolve) => {
     const id = ++msgId;
 
-    // Страховка: если бэкенд молчит дольше 3 минут — прерываем
     const timeout = setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
         resolve({
           ok: false,
-          data: "Таймаут ответа сервера (180 сек). Возможно, провайдер завис.",
+          data: "Таймаут ответа сервера (600 сек). Возможно, провайдер завис.",
         });
       }
-    }, 180_000);
+    }, IPC_TIMEOUT_MS);
 
     pending.set(id, { resolve, timeout });
     window.ipc.postMessage(JSON.stringify({ id, action, payload }));
@@ -376,8 +367,6 @@ function loadSessionMessages(id) {
 
 // ============ Storage ============
 const STORAGE_KEY = "aich.state.v1";
-const MAX_SAVED_MESSAGES = 100;
-const MAX_SAVED_REASONING = 5000;
 
 function saveState() {
   try {
@@ -392,8 +381,6 @@ function saveState() {
       autoApprove: autoApproveEl ? autoApproveEl.checked : false,
       thinkMode: thinkModeEl.checked,
       agentMaxSteps: getAgentHardLimit(),
-      sidebarCollapsed: sidebarEl.classList.contains("collapsed"),
-      sidebarWidth: sidebarEl.style.width || null,
       currentSessionId,
       settingsPanelOpen,
     };
@@ -426,7 +413,6 @@ async function restoreSession() {
     }
   }
   if (!currentSessionId) {
-    // Миграция из старого формата, если есть
     if (saved && Array.isArray(saved.chatHistory) && saved.chatHistory.length) {
       const session = createSession();
       session.messages = saved.chatHistory;
@@ -457,17 +443,6 @@ async function restoreSession() {
 
   if (!saved) return;
 
-  if (saved.sidebarWidth) {
-    const w = parseInt(saved.sidebarWidth, 10);
-    if (Number.isFinite(w) && w >= SIDEBAR_MIN_WIDTH) {
-      const maxByWindow = Math.floor(window.innerWidth * 0.6);
-      const clamped = Math.min(
-        Math.max(w, SIDEBAR_MIN_WIDTH),
-        Math.min(SIDEBAR_MAX_WIDTH, maxByWindow),
-      );
-      sidebarEl.style.width = clamped + "px";
-    }
-  }
   if (
     saved.model &&
     [...modelSelectEl.options].some((o) => o.value === saved.model)
@@ -489,13 +464,10 @@ async function restoreSession() {
     thinkModeEl.checked = true;
     thinkToggleLabel.classList.add("active");
   }
-  if (saved.sidebarCollapsed) {
-    sidebarEl.classList.add("collapsed");
-    sidebarToggleEl.textContent = "▶";
-  }
   if (saved.settingsPanelOpen) {
     settingsPanelOpen = true;
     if (settingsPanelEl) settingsPanelEl.style.display = "";
+    if (settingsToggleBtn) settingsToggleBtn.classList.add("active");
   }
   if (saved.currentRoot) {
     try {

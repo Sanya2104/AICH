@@ -179,7 +179,7 @@ async function openFile(relPath, opts = {}) {
   const existingIdx = openTabs.findIndex((t) => t.path === relPath);
   if (existingIdx >= 0) {
     switchTab(existingIdx);
-    editorModal.classList.add("open");
+    if (typeof switchSection === "function") switchSection("project");
     return;
   }
   const res = await window.ipcCall("read-file", {
@@ -209,6 +209,7 @@ async function openFile(relPath, opts = {}) {
   renderTabBar();
   renderFileList();
   saveState();
+  if (typeof switchSection === "function") switchSection("project");
   requestAnimationFrame(() => {
     const activeEl = fileListEl.querySelector("li.active");
     if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
@@ -239,20 +240,9 @@ function setDirty(dirty) {
 }
 
 function updateContextUI() {
-  const file = getActiveFile();
-  if (file) {
-    contextFileEl.textContent = file;
-    contextFileEl.classList.remove("empty");
-    openEditorBtn.disabled = false;
-    clearContextBtn.disabled = false;
-  } else {
-    contextFileEl.textContent = "файл не выбран";
-    contextFileEl.classList.add("empty");
-    openEditorBtn.disabled = true;
-    clearContextBtn.disabled = true;
-  }
+  // Обновляет только заголовок редактора.
+  // Поля contextFileEl/openEditorBtn/clearContextBtn/projectHistoryBtn больше не существуют.
   updateEditorTitle();
-  if (projectHistoryBtn) projectHistoryBtn.disabled = !currentRoot;
 }
 
 function clearContextUI() {
@@ -273,38 +263,6 @@ function clearContext() {
   clearContextUI();
   renderFileList();
   saveState();
-}
-
-// ============ Editor modal ============
-function openEditorModal() {
-  if (openTabs.length) {
-    editorModal.classList.add("open");
-    if (isCmActive()) setTimeout(() => window.cm.instance.requestMeasure(), 50);
-  }
-}
-
-async function closeEditorModal() {
-  if (openTabs.some((t) => t.isDirty)) {
-    if (!confirm("Есть несохранённые изменения. Закрыть редактор?")) return;
-    for (const tab of openTabs) {
-      if (tab.isDirty) {
-        try {
-          const res = await window.ipcCall("read-file", {
-            root: currentRoot,
-            path: tab.path,
-          });
-          if (res.ok) {
-            tab.content = res.data;
-            tab.isDirty = false;
-          }
-        } catch {}
-      }
-    }
-    if (activeTabIndex >= 0) restoreTabState(activeTabIndex);
-    renderTabBar();
-    renderFileList();
-  }
-  editorModal.classList.remove("open");
 }
 
 async function saveCurrentFile() {
@@ -333,6 +291,10 @@ async function saveCurrentFile() {
       saveBtn.textContent = originalText;
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
+    // Обновляем git-панель, если она активна — файл мог измениться
+    if (typeof refreshGit === "function" && currentSection === "git") {
+      refreshGit();
+    }
   } catch (e) {
     alert("Ошибка: " + (e.message || e));
     saveBtn.textContent = originalText;

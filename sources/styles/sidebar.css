@@ -1,25 +1,17 @@
 /* ============================================================
-   sidebar.css — левая панель с деревом файлов
+   sidebar.css — проводник проекта (левая панель внутри секции Project)
    ============================================================ */
 
-.sidebar {
-  width: 320px;
+.project-sidebar {
+  width: 280px;
   min-width: 220px;
+  max-width: 600px;
   background: #252526;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   border-right: 1px solid #1a1a1a;
-  transition:
-    width 0.15s ease,
-    min-width 0.15s ease;
-}
-.sidebar.collapsed {
-  width: 0 !important;
-  min-width: 0 !important;
-}
-body.resizing .sidebar {
-  transition: none;
+  flex-shrink: 0;
 }
 
 /* ============ Resizer ============ */
@@ -35,8 +27,9 @@ body.resizing .sidebar {
 body.resizing .resizer {
   background: #0e639c;
 }
-.sidebar.collapsed + .resizer {
-  display: none;
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 /* ============ Header ============ */
@@ -46,6 +39,7 @@ body.resizing .resizer {
   display: flex;
   gap: 6px;
   background: #252526;
+  flex-shrink: 0;
 }
 .btn-open-folder {
   width: 100%;
@@ -81,6 +75,7 @@ body.resizing .resizer {
   background: #1e1e1e;
   border-bottom: 1px solid #1a1a1a;
   line-height: 1.6;
+  flex-shrink: 0;
 }
 .sidebar-root:empty::before {
   content: "Проект не выбран";
@@ -96,6 +91,7 @@ body.resizing .resizer {
 .sidebar-filter {
   position: relative;
   margin: 8px 8px 0;
+  flex-shrink: 0;
 }
 .sidebar-filter::before {
   content: "🔍";
@@ -136,6 +132,7 @@ body.resizing .resizer {
   color: #aaa;
   border-bottom: 1px solid #1a1a1a;
   background: #252526;
+  flex-shrink: 0;
 }
 .sidebar-tools #fileCount {
   color: #888;
@@ -200,7 +197,6 @@ body.resizing .resizer {
   background: #2a2d2e;
 }
 
-/* Папки */
 .tree-folder {
   color: #ddd;
 }
@@ -209,7 +205,6 @@ body.resizing .resizer {
   letter-spacing: 0.1px;
 }
 
-/* Активный файл — левая акцентная полоска */
 .tree-item.active {
   background: #094771 !important;
   color: #fff;
@@ -224,7 +219,6 @@ body.resizing .resizer {
   background: #0e639c;
 }
 
-/* Файлы, использованные AI */
 .tree-item.used .name {
   color: #6a9955;
 }
@@ -232,7 +226,6 @@ body.resizing .resizer {
   color: #fff;
 }
 
-/* Маркер несохранённых изменений */
 .dirty-marker {
   color: #e8b543;
   font-weight: bold;
@@ -306,20 +299,4 @@ body.resizing .resizer {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-
-/* ============ Footer ============ */
-.sidebar-footer {
-  padding: 6px 12px;
-  border-top: 1px solid #1a1a1a;
-  font-size: 10px;
-  color: #555;
-  text-align: center;
-  font-family: "Segoe UI", sans-serif;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  flex-shrink: 0;
-  background: #1e1e1e;
-  letter-spacing: 0.2px;
 }

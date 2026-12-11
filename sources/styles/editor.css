@@ -1,48 +1,179 @@
 /* ============================================================
-   editor.css — модалка редактора, вкладки, CodeMirror, структура
+   editor.css — редактор внутри секции Project
    ============================================================ */
 
-/* ============ Editor modal ============ */
-.editor-modal-content {
-  width: min(1200px, 95vw);
-  height: min(800px, 92vh);
+/* ============ Контейнер редактора ============ */
+.project-editor {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  background: #1e1e1e;
 }
 
-.modal-header .btn-save {
+/* ============ Header: вкладки + тулбар ============ */
+.editor-header {
+  flex-shrink: 0;
+  background: #252526;
+  border-bottom: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-tab-bar {
+  display: flex;
+  overflow-x: auto;
+  background: #1e1e1e;
+  border-bottom: 1px solid #333;
+  flex-shrink: 0;
+  min-height: 32px;
+  scrollbar-width: thin;
+  scrollbar-color: #444 #1e1e1e;
+}
+.editor-tab-bar:empty {
+  display: none;
+}
+.editor-tab-bar::-webkit-scrollbar {
+  height: 6px;
+}
+.editor-tab-bar::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 3px;
+}
+.editor-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  background: #252526;
+  color: #ccc;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  border-right: 1px solid #333;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  flex-shrink: 0;
+  max-width: 220px;
+}
+.editor-tab:hover {
+  background: #2a2d2e;
+}
+.editor-tab.active {
+  background: #2d2d2d;
+  color: #fff;
+  border-bottom: 2px solid #0e639c;
+  padding-bottom: 4px;
+}
+.editor-tab .tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.editor-tab .tab-dirty {
+  color: #e8b543;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+.editor-tab .tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  color: #888;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.editor-tab .tab-close:hover {
+  background: #444;
+  color: #fff;
+}
+
+/* ============ Toolbar (режим/структура/сохранить) ============ */
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: #252526;
+  border-bottom: 1px solid #333;
+  flex-wrap: wrap;
+  min-height: 34px;
+}
+.editor-toolbar button {
+  padding: 3px 10px;
+  font-size: 11px;
+  background: #333;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.editor-toolbar button:hover:not(:disabled) {
+  background: #444;
+  color: #fff;
+}
+.editor-toolbar button.active {
   background: #0e639c;
   color: #fff;
   border-color: #0e639c;
 }
-.modal-header .btn-save:hover:not(:disabled) {
+.editor-toolbar button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.editor-toolbar .btn-save {
+  background: #0e639c;
+  color: #fff;
+  border-color: #0e639c;
+}
+.editor-toolbar .btn-save:hover:not(:disabled) {
   background: #1177bb;
   border-color: #1177bb;
 }
-.modal-header .btn-save:disabled {
+.editor-toolbar .btn-save:disabled {
   background: #333;
   color: #666;
   border-color: #444;
 }
-.modal-header .btn-selection {
+.editor-toolbar .btn-selection {
   background: #5a3a9c;
   color: #fff;
   border-color: #5a3a9c;
 }
-.modal-header .btn-selection:hover:not(:disabled) {
+.editor-toolbar .btn-selection:hover:not(:disabled) {
   background: #7148c2;
   border-color: #7148c2;
 }
-.modal-header .btn-selection:disabled {
+.editor-toolbar .btn-selection:disabled {
   background: #333;
   color: #666;
   border-color: #444;
 }
-
-/* ============ Editor body ============ */
-.editor-body {
-  padding: 0;
+.editor-path {
+  flex: 1;
+  min-width: 0;
+  color: #888;
+  font-family: "Consolas", monospace;
+  font-size: 11px;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-left: 6px;
+}
+
+/* ============ Body ============ */
+.editor-body {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
+  overflow: hidden;
 }
 .editor-body textarea#codeInput {
   width: 100%;
@@ -116,76 +247,6 @@
 
 #structureModal {
   z-index: 110;
-}
-
-/* ============ Tabs ============ */
-.editor-tab-bar {
-  display: flex;
-  overflow-x: auto;
-  background: #1e1e1e;
-  border-bottom: 1px solid #333;
-  flex-shrink: 0;
-  min-height: 32px;
-  scrollbar-width: thin;
-  scrollbar-color: #444 #1e1e1e;
-}
-.editor-tab-bar::-webkit-scrollbar {
-  height: 6px;
-}
-.editor-tab-bar::-webkit-scrollbar-thumb {
-  background: #444;
-  border-radius: 3px;
-}
-.editor-tab {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px 6px 12px;
-  background: #252526;
-  color: #ccc;
-  font-family: "Consolas", monospace;
-  font-size: 12px;
-  border-right: 1px solid #333;
-  cursor: pointer;
-  white-space: nowrap;
-  user-select: none;
-  flex-shrink: 0;
-  max-width: 220px;
-}
-.editor-tab:hover {
-  background: #2a2d2e;
-}
-.editor-tab.active {
-  background: #2d2d2d;
-  color: #fff;
-  border-bottom: 2px solid #0e639c;
-  padding-bottom: 4px;
-}
-.editor-tab .tab-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-.editor-tab .tab-dirty {
-  color: #e8b543;
-  font-weight: bold;
-  flex-shrink: 0;
-}
-.editor-tab .tab-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 3px;
-  color: #888;
-  font-size: 14px;
-  line-height: 1;
-  flex-shrink: 0;
-}
-.editor-tab .tab-close:hover {
-  background: #444;
-  color: #fff;
 }
 
 /* ============ CodeMirror host ============ */

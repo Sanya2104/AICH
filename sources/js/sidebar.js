@@ -1,45 +1,48 @@
 // sources/js/sidebar.js
-// Сайдбар: дерево файлов, ресайзер, expand/collapse.
+// Проводник проекта: дерево файлов, ресайзер, expand/collapse.
 
 function setupSidebarResizer() {
-  if (!resizerEl) return;
+  if (!projectResizerEl || !projectSidebarEl) return;
   let dragging = false,
     startX = 0,
     startWidth = 0;
-  resizerEl.addEventListener("mousedown", (e) => {
-    if (sidebarEl.classList.contains("collapsed")) return;
+
+  projectResizerEl.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     dragging = true;
     startX = e.clientX;
-    startWidth = sidebarEl.offsetWidth;
+    startWidth = projectSidebarEl.offsetWidth;
     document.body.classList.add("resizing");
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     e.preventDefault();
   });
+
   document.addEventListener("mousemove", (e) => {
     if (!dragging) return;
     const delta = e.clientX - startX;
     const maxByWindow = Math.floor(window.innerWidth * 0.6);
-    const maxAllowed = Math.min(SIDEBAR_MAX_WIDTH, maxByWindow);
+    const maxAllowed = Math.min(600, maxByWindow);
     let newWidth = startWidth + delta;
-    newWidth = Math.max(SIDEBAR_MIN_WIDTH, Math.min(maxAllowed, newWidth));
-    sidebarEl.style.width = newWidth + "px";
+    newWidth = Math.max(220, Math.min(maxAllowed, newWidth));
+    projectSidebarEl.style.width = newWidth + "px";
   });
+
   document.addEventListener("mouseup", () => {
     if (!dragging) return;
     dragging = false;
     document.body.classList.remove("resizing");
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
+    if (typeof window.cm !== "undefined" && window.cm?.instance) {
+      setTimeout(() => {
+        try {
+          window.cm.instance.requestMeasure();
+        } catch {}
+      }, 60);
+    }
     saveState();
   });
-}
-
-function toggleSidebar() {
-  const collapsed = sidebarEl.classList.toggle("collapsed");
-  sidebarToggleEl.textContent = collapsed ? "▶" : "◀";
-  saveState();
 }
 
 function buildTree(files) {
@@ -83,13 +86,11 @@ function renderFileList() {
 }
 
 function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
-  if (ctx.rendered >= MAX_RENDERED) return;
   const children = [...node.children.values()].sort((a, b) => {
     if (a.type !== b.type) return a.type === "folder" ? -1 : 1;
     return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
   });
   for (const child of children) {
-    if (ctx.rendered >= MAX_RENDERED) return;
     ctx.rendered++;
     if (child.type === "folder") {
       const isExpanded = autoExpand || expandedFolders.has(child.path);

@@ -1,5 +1,6 @@
 // sources/js/agent-ui.js
-// UI агента: карточки действий, превью патчей, escapeHtml, хелперы.
+// UI агента: карточки действий, превью патчей, хелперы.
+// escapeHtml определяется в chat.js.
 
 function truncatePatchText(text, max = PATCH_PREVIEW_CHARS) {
   const s = String(text ?? "");
@@ -163,13 +164,6 @@ function renderAgentCard(msg) {
     el.appendChild(st);
   }
   return el;
-}
-
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
 }
 
 function isWriteAction(toolAction) {

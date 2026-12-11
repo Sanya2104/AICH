@@ -1,5 +1,5 @@
 // sources/js/sessions.js
-// Сессии чата: список в сайдбаре, создание, переключение, rename, удаление.
+// Сессии чата: список в панели агента, создание, переключение, rename, удаление.
 
 function renderSessionsList() {
   if (!sessionsListEl) return;

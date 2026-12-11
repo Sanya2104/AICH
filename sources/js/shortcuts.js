@@ -55,29 +55,35 @@ searchQuery.addEventListener("keydown", (e) => {
 
 // ============ Global hotkeys ============
 document.addEventListener("keydown", (e) => {
+  // Ctrl+K — палитра команд
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if (commandPalette.classList.contains("open")) closeCommandPalette();
     else openCommandPalette();
     return;
   }
+
+  // Ctrl+Shift+F — раздел «Поиск»
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
-    if (searchModal.classList.contains("open")) closeSearchModal();
-    else openSearchModal();
+    switchSection("search");
+    setTimeout(() => searchQuery.focus(), 60);
     return;
   }
+
+  // Ctrl+W — закрыть вкладку
   if (
     (e.ctrlKey || e.metaKey) &&
     !e.shiftKey &&
     e.key.toLowerCase() === "w" &&
-    editorModal.classList.contains("open") &&
     activeTabIndex >= 0
   ) {
     e.preventDefault();
     closeTab(activeTabIndex);
     return;
   }
+
+  // Escape — закрыть верхнюю модалку/оверлей
   if (e.key === "Escape") {
     if (settingsPanelOpen) {
       closeSettingsPanel();
@@ -87,34 +93,33 @@ document.addEventListener("keydown", (e) => {
       closeCommandPalette();
       return;
     }
-    if (searchModal.classList.contains("open")) {
-      closeSearchModal();
-      return;
-    }
-    if (projectHistoryModal.classList.contains("open")) {
-      closeProjectHistory();
-      return;
-    }
     if (structureModal.classList.contains("open")) {
       closeStructure();
       return;
     }
-    if (editorModal.classList.contains("open")) {
-      closeEditorModal();
-      return;
+    return;
+  }
+
+  // Ctrl+S — сохранить активный файл; если файла нет — «Сохранить проект»
+  const isCtrlS =
+    (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s";
+  if (isCtrlS && !e.altKey) {
+    e.preventDefault();
+    if (getActiveFile() && isDirty()) {
+      saveCurrentFile();
+    } else {
+      saveAllOpenFiles();
     }
     return;
   }
-  const isCtrlS = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s";
-  if (
-    isCtrlS &&
-    editorModal.classList.contains("open") &&
-    getActiveFile() &&
-    !e.shiftKey &&
-    !e.altKey
-  ) {
+
+  // Ctrl+Shift+S — «Сохранить проект» (все открытые файлы)
+  const isCtrlShiftS =
+    (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "s";
+  if (isCtrlShiftS && !e.altKey) {
     e.preventDefault();
-    if (isDirty()) saveCurrentFile();
+    saveAllOpenFiles();
+    return;
   }
 });
 

@@ -5,14 +5,14 @@
     <title>AI-помощник по коду</title>
     <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
-    <link rel="stylesheet" href="sources/styles/main.css?v=3" />
-    <link rel="stylesheet" href="sources/styles/sidebar.css?v=3" />
-    <link rel="stylesheet" href="sources/styles/chat.css?v=3" />
-    <link rel="stylesheet" href="sources/styles/editor.css?v=3" />
-    <link rel="stylesheet" href="sources/styles/modals.css?v=3" />
-    <link rel="stylesheet" href="sources/styles/diff.css?v=3" />
+    <link rel="stylesheet" href="sources/styles/main.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/layout.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/sidebar.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/editor.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/chat.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/modals.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/git.css?v=4" />
 
-    <!-- Import map для CodeMirror 6 (esm.sh CDN) -->
     <script type="importmap">
       {
         "imports": {
@@ -41,357 +41,450 @@
     </script>
   </head>
   <body>
-    <div class="body">
-      <aside class="sidebar" id="sidebar">
-        <div class="sidebar-header">
-          <button class="btn-open-folder" onclick="pickFolder()">
-            📁 Открыть проект
-          </button>
-        </div>
-        <div class="sidebar-root" id="rootPath" title=""></div>
-        <div class="sidebar-filter">
-          <input
-            type="text"
-            id="filterInput"
-            placeholder="Фильтр файлов..."
-            oninput="renderFileList()"
-          />
-        </div>
-        <div class="sidebar-tools">
-          <span id="fileCount"></span>
-          <span class="spacer"></span>
-          <button
-            onclick="openSearchModal()"
-            title="Поиск по содержимому (Ctrl+Shift+F)"
-          >
-            🔍
-          </button>
-          <button onclick="expandAll()" title="Развернуть все папки">⊞</button>
-          <button onclick="collapseAll()" title="Свернуть все папки">⊟</button>
-        </div>
-        <ul id="fileList"></ul>
-
-        <div class="sidebar-sessions">
-          <div class="sidebar-sessions-header">
-            <span class="sidebar-sessions-title" title="Текущий чат">
-              💬 <span id="sessionName">Чат</span>
-            </span>
-            <button
-              class="sessions-btn-icon btn-new"
-              id="newChatBtn"
-              title="Новый чат"
-            >
-              +
-            </button>
-          </div>
-          <div class="sidebar-sessions-list">
-            <div id="sessionsList"></div>
-          </div>
-        </div>
-
-        <div class="sidebar-footer">Powered by Alex_Kuzmi444 (c) 2026</div>
-      </aside>
-
-      <div
-        class="resizer"
-        id="resizer"
-        title="Перетащите, чтобы изменить ширину"
-      ></div>
-
-      <main class="main">
-        <div class="context-bar">
-          <button
-            id="sidebarToggle"
-            class="sidebar-toggle"
-            onclick="toggleSidebar()"
-            title="Скрыть панель файлов"
-          >
-            ◀
-          </button>
-
-          <div class="toolbar-group">
-            <span class="label">Контекст:</span>
-            <span id="contextFile" class="path empty">файл не выбран</span>
-            <span
-              id="selfEditIndicator"
-              class="self-edit-indicator"
-              style="display: none"
-              title="Открыт сам AICH — включён режим self-edit"
-              >⚙ Self</span
-            >
-          </div>
-
-          <div class="toolbar-sep"></div>
-
-          <div class="toolbar-group">
-            <button
-              id="openEditorBtn"
-              onclick="openEditorModal()"
-              disabled
-              title="Открыть редактор"
-            >
-              📝 Редактор
-            </button>
-            <button
-              id="clearContextBtn"
-              onclick="clearContext()"
-              title="Убрать файл из контекста"
-              disabled
-            >
-              ✕
-            </button>
-          </div>
-
-          <div class="toolbar-sep"></div>
-
-          <div class="toolbar-group">
-            <button
-              id="projectHistoryBtn"
-              onclick="openProjectHistory()"
-              title="История изменений проекта"
-              disabled
-            >
-              📜 История
-            </button>
-            <button
-              id="restartBtn"
-              class="btn-restart"
-              onclick="restartApp()"
-              style="display: none"
-              title="Перезапустить AICH (применить изменения)"
-            >
-              🔄 Перезапустить
-            </button>
-          </div>
-
-          <span class="spacer"></span>
-
-          <button
-            id="settingsToggleBtn"
-            onclick="toggleSettingsPanel()"
-            title="Настройки AI"
-          >
-            ⚙ Настройки
-          </button>
-          <button
-            onclick="openCommandPalette()"
-            title="Палитра команд (Ctrl+K)"
-          >
-            ⌘ Команды
-          </button>
-        </div>
-
-        <div class="chat-messages" id="chatMessages"></div>
-
-        <div class="chat-input-area">
-          <div class="chat-controls">
-            <div class="toolbar-group">
-              <button
-                id="quickBtn"
-                class="btn-quick"
-                onclick="runProjectAnalysis('quick')"
-                title="Быстрый анализ проекта"
-              >
-                🚀 Быстрый
+    <div class="app">
+      <header class="topbar">
+        <div class="topbar-menus">
+          <div class="menu" id="menuFile">
+            <button class="menu-trigger">Файл ▾</button>
+            <div class="menu-dropdown">
+              <button class="menu-item" onclick="pickFolder()">
+                📁 Открыть проект…
               </button>
               <button
-                id="fullBtn"
-                class="btn-full"
-                onclick="runProjectAnalysis('full')"
-                title="Полный анализ всех файлов"
+                class="menu-item"
+                id="menuSaveProject"
+                onclick="saveAllOpenFiles()"
               >
-                🔬 Полный
+                💾 Сохранить проект
+              </button>
+              <div class="menu-separator"></div>
+              <button class="menu-item" onclick="closeProject()">
+                ✕ Закрыть проект
+              </button>
+              <div class="menu-separator"></div>
+              <button class="menu-item" onclick="window.close()">
+                🚪 Выход
               </button>
             </div>
+          </div>
 
-            <div class="toolbar-sep"></div>
-
-            <div class="toolbar-group">
-              <button
-                class="btn-icon"
-                onclick="summarizeHistory()"
-                title="Сжать историю в summary"
-              >
-                📦
+          <div class="menu" id="menuHelp">
+            <button class="menu-trigger">Справка ▾</button>
+            <div class="menu-dropdown">
+              <button class="menu-item" onclick="showAbout()">
+                ℹ О программе
               </button>
-              <button
-                class="btn-icon"
-                id="copyHistoryBtn"
-                onclick="copyFullChatHistory()"
-                title="Скопировать всю историю чата (для отладки)"
-              >
-                📋
-              </button>
-              <button
-                class="btn-icon"
-                onclick="clearChat()"
-                title="Очистить чат"
-              >
-                🗑
+              <button class="menu-item" onclick="openCommandPalette()">
+                ⌘ Палитра команд (Ctrl+K)
               </button>
             </div>
+          </div>
+        </div>
 
-            <span class="spacer"></span>
+        <div class="topbar-title" id="topbarTitle">AICH</div>
 
-            <span id="projectProgress"></span>
+        <div class="topbar-right">
+          <span
+            id="selfEditIndicator"
+            class="self-edit-indicator"
+            style="display: none"
+            title="Открыт сам AICH — включён режим self-edit"
+            >⚙ Self</span
+          >
+          <button
+            id="restartBtn"
+            class="btn-restart"
+            onclick="restartApp()"
+            style="display: none"
+            title="Перезапустить AICH (применить изменения)"
+          >
+            🔄 Перезапустить
+          </button>
+          <div class="layout-switcher" id="layoutSwitcher">
+            <button class="layout-btn" data-layout="single" title="Одна панель">
+              ⬛
+            </button>
             <button
-              id="cancelBtn"
-              class="btn-cancel"
-              onclick="cancelAnalysis()"
-              style="display: none"
+              class="layout-btn active"
+              data-layout="hsplit"
+              title="Две панели бок о бок"
             >
-              ⏹ Отмена
+              ⬛⬛↔
+            </button>
+            <button
+              class="layout-btn"
+              data-layout="vsplit"
+              title="Две панели друг над другом"
+            >
+              ⬛⬛↕
             </button>
           </div>
+        </div>
+      </header>
 
-          <div class="chat-input-row">
-            <div class="chat-input-wrapper">
-              <textarea
-                id="chatInput"
-                placeholder="Задайте вопрос, опишите задачу или попросите проанализировать… (Enter — отправить, Shift+Enter — новая строка)"
-                rows="1"
-              ></textarea>
-              <div id="tokenCounter" class="token-counter"></div>
+      <div class="app-body">
+        <nav class="rail" id="rail">
+          <button class="rail-btn active" data-section="project" title="Проект">
+            <span class="rail-icon">📁</span>
+            <span class="rail-label">Проект</span>
+          </button>
+          <button class="rail-btn" data-section="search" title="Поиск">
+            <span class="rail-icon">🔍</span>
+            <span class="rail-label">Поиск</span>
+          </button>
+          <button class="rail-btn" data-section="git" title="Git">
+            <span class="rail-icon">🌿</span>
+            <span class="rail-label">Git</span>
+          </button>
+          <button class="rail-btn" data-section="agent" title="ИИ агент">
+            <span class="rail-icon">🤖</span>
+            <span class="rail-label">ИИ</span>
+          </button>
+          <div class="rail-spacer"></div>
+          <button
+            class="rail-btn"
+            data-section="settings"
+            title="Настройки IDE"
+          >
+            <span class="rail-icon">⚙</span>
+            <span class="rail-label">IDE</span>
+          </button>
+        </nav>
+
+        <main class="workspace" id="workspace">
+          <section
+            class="section section-active"
+            id="section-project"
+            data-section="project"
+          >
+            <aside class="project-sidebar" id="projectSidebar">
+              <div class="sidebar-header">
+                <button class="btn-open-folder" onclick="pickFolder()">
+                  📁 Открыть проект
+                </button>
+              </div>
+              <div class="sidebar-root" id="rootPath" title=""></div>
+              <div class="sidebar-filter">
+                <input
+                  type="text"
+                  id="filterInput"
+                  placeholder="Фильтр файлов..."
+                  oninput="renderFileList()"
+                />
+              </div>
+              <div class="sidebar-tools">
+                <span id="fileCount"></span>
+                <span class="spacer"></span>
+                <button onclick="expandAll()" title="Развернуть все папки">
+                  ⊞
+                </button>
+                <button onclick="collapseAll()" title="Свернуть все папки">
+                  ⊟
+                </button>
+              </div>
+              <ul id="fileList"></ul>
+            </aside>
+
+            <div
+              class="resizer"
+              id="projectResizer"
+              title="Перетащите, чтобы изменить ширину"
+            ></div>
+
+            <div class="project-editor" id="projectEditor">
+              <div class="editor-header" id="editorHeader">
+                <div class="editor-tab-bar" id="editorTabBar"></div>
+                <div class="editor-toolbar" id="editorToolbar">
+                  <button
+                    id="editModeBtn"
+                    onclick="setViewMode('edit')"
+                    class="active"
+                  >
+                    ✏ Редактировать
+                  </button>
+                  <button id="viewModeBtn" onclick="setViewMode('view')">
+                    👁 Просмотр
+                  </button>
+                  <button
+                    id="structureBtn"
+                    onclick="openStructure()"
+                    style="display: none"
+                  >
+                    📋 Структура
+                  </button>
+                  <button
+                    id="selectionAnalyzeBtn"
+                    class="btn-selection"
+                    onclick="analyzeSelection()"
+                    title="Анализ выделенного фрагмента"
+                    disabled
+                  >
+                    🎯 Анализ
+                  </button>
+                  <span class="editor-path" id="editorTitle">Редактор</span>
+                  <button
+                    id="saveBtn"
+                    class="btn-save"
+                    onclick="saveCurrentFile()"
+                    title="Сохранить (Ctrl+S)"
+                    disabled
+                  >
+                    💾 Сохранить
+                  </button>
+                </div>
+              </div>
+              <div class="editor-body">
+                <textarea
+                  id="codeInput"
+                  placeholder="Откройте файл из дерева слева..."
+                  spellcheck="false"
+                ></textarea>
+                <div
+                  id="codeMirrorHost"
+                  class="code-mirror-host"
+                  style="display: none"
+                ></div>
+                <pre
+                  id="codeView"
+                  style="display: none"
+                ><code class="hljs"></code></pre>
+              </div>
             </div>
-            <button id="sendBtn" onclick="sendMessage()">Отправить</button>
-          </div>
-        </div>
-      </main>
+          </section>
 
-      <aside class="settings-panel" id="settingsPanel" style="display: none">
-        <div class="settings-header">
-          <h3>⚙ Настройки AI</h3>
-          <button
-            class="close-btn"
-            onclick="toggleSettingsPanel()"
-            title="Закрыть"
-          >
-            ×
-          </button>
-        </div>
-        <div class="settings-body">
-          <div class="settings-group">
-            <label class="settings-label">Провайдер</label>
-            <select id="modelSelect" title="Выберите провайдера">
-              <option value="auto">🤖 Авто (fallback)</option>
-              <option value="kilo-auto">Kilo Auto</option>
-              <option value="pollinations-openai">Pollinations</option>
-              <option value="airforce-gpt4o-mini">Airforce GPT-4o-mini</option>
-              <option value="ovh-gpt-oss">OVHcloud gpt-oss</option>
-              <option value="llm7-default">LLM7 default</option>
-              <option value="blockrun">BlockRun</option>
-              <option value="vireonix">Vireonix</option>
-              <option value="ch-at">ch.at</option>
-              <option value="keylessai">KeylessAI (Proxy)</option>
-            </select>
-          </div>
-          <div class="settings-group">
-            <label class="settings-label">Режимы</label>
-            <label
-              class="settings-toggle"
-              id="agentToggleLabel"
-              title="Режим агента"
-            >
-              <input type="checkbox" id="agentMode" /> 🤖 Агент
-            </label>
-            <label
-              class="settings-toggle"
-              id="thinkToggleLabel"
-              title="Размышление"
-            >
-              <input type="checkbox" id="thinkMode" /> 🧠 Размышление
-            </label>
-            <label
-              class="settings-toggle"
-              id="autoApproveLabel"
-              title="Авто-режим (без подтверждений)"
-            >
-              <input type="checkbox" id="autoApprove" /> ⚡ Авто
-            </label>
-          </div>
-          <div class="settings-group">
-            <label class="settings-label">Лимит шагов агента</label>
-            <input
-              type="number"
-              id="agentMaxSteps"
-              min="5"
-              max="100"
-              step="5"
-              value="40"
-            />
-          </div>
-        </div>
-      </aside>
-    </div>
+          <section class="section" id="section-search" data-section="search">
+            <div class="search-panel">
+              <div class="search-controls">
+                <input
+                  type="text"
+                  id="searchQuery"
+                  placeholder="Строка или регулярное выражение..."
+                />
+                <label><input type="checkbox" id="searchCase" /> Aa</label>
+                <label><input type="checkbox" id="searchRegex" /> .*</label>
+                <button class="btn-search" onclick="runSearch()">Искать</button>
+              </div>
+              <div id="searchStatus" class="search-status"></div>
+              <div id="searchResults" class="search-results"></div>
+            </div>
+          </section>
 
-    <div
-      id="editorModal"
-      class="modal"
-      onclick="if (event.target === this) closeEditorModal();"
-    >
-      <div class="modal-content editor-modal-content">
-        <div class="modal-header">
-          <h3 id="editorTitle">Редактор</h3>
-          <button id="editModeBtn" onclick="setViewMode('edit')" class="active">
-            ✏ Редактировать
-          </button>
-          <button id="viewModeBtn" onclick="setViewMode('view')">
-            👁 Просмотр
-          </button>
-          <button
-            id="structureBtn"
-            onclick="openStructure()"
-            style="display: none"
+          <section class="section" id="section-git" data-section="git">
+            <div class="git-sidebar" id="gitSidebar">
+              <div class="git-sidebar-header">
+                <span class="git-branch" id="gitBranch">🌿 —</span>
+                <button class="git-refresh" id="gitRefreshBtn" title="Обновить">
+                  ↻
+                </button>
+              </div>
+              <div class="git-files" id="gitFiles"></div>
+            </div>
+            <div class="git-diff-pane">
+              <div class="git-diff-header">
+                <span id="gitDiffTitle">Выберите файл слева</span>
+              </div>
+              <div class="git-diff-content" id="gitDiffContent">
+                <div class="git-empty">
+                  Выберите файл в списке изменённых слева
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            class="section section-agent"
+            id="section-agent"
+            data-section="agent"
           >
-            📋 Структура
-          </button>
-          <button
-            id="selectionAnalyzeBtn"
-            class="btn-selection"
-            onclick="analyzeSelection()"
-            title="Анализ выделенного фрагмента"
-            disabled
+            <aside class="agent-sessions" id="agentSessions">
+              <div class="agent-sessions-header">
+                <span class="agent-sessions-title">Сессии</span>
+                <button
+                  class="sessions-btn-icon btn-new"
+                  id="newChatBtn"
+                  title="Новый чат"
+                >
+                  +
+                </button>
+              </div>
+              <div class="agent-sessions-list" id="sessionsList"></div>
+            </aside>
+
+            <div class="agent-chat">
+              <div class="agent-chat-header">
+                <span class="agent-chat-title">
+                  💬 <span id="sessionName">Чат</span>
+                </span>
+                <div class="agent-chat-actions">
+                  <button
+                    id="quickBtn"
+                    class="btn-quick"
+                    onclick="runProjectAnalysis('quick')"
+                    title="Быстрый анализ проекта"
+                  >
+                    🚀 Быстрый
+                  </button>
+                  <button
+                    id="fullBtn"
+                    class="btn-full"
+                    onclick="runProjectAnalysis('full')"
+                    title="Полный анализ всех файлов"
+                  >
+                    🔬 Полный
+                  </button>
+                  <div class="toolbar-sep"></div>
+                  <button
+                    class="btn-icon"
+                    onclick="summarizeHistory()"
+                    title="Сжать историю в summary"
+                  >
+                    📦
+                  </button>
+                  <button
+                    class="btn-icon"
+                    id="copyHistoryBtn"
+                    onclick="copyFullChatHistory()"
+                    title="Скопировать всю историю чата (для отладки)"
+                  >
+                    📋
+                  </button>
+                  <button
+                    class="btn-icon"
+                    onclick="clearChat()"
+                    title="Очистить чат"
+                  >
+                    🗑
+                  </button>
+                  <button
+                    class="btn-icon btn-settings-ai"
+                    id="settingsToggleBtn"
+                    onclick="toggleSettingsPanel()"
+                    title="Настройки ИИ"
+                  >
+                    ⚙
+                  </button>
+                </div>
+              </div>
+
+              <div class="chat-messages" id="chatMessages"></div>
+
+              <div class="chat-input-area">
+                <div class="chat-controls">
+                  <span id="projectProgress"></span>
+                  <span class="spacer"></span>
+                  <button
+                    id="cancelBtn"
+                    class="btn-cancel"
+                    onclick="cancelAnalysis()"
+                    style="display: none"
+                  >
+                    ⏹ Отмена
+                  </button>
+                </div>
+                <div class="chat-input-row">
+                  <div class="chat-input-wrapper">
+                    <textarea
+                      id="chatInput"
+                      placeholder="Задайте вопрос, опишите задачу или попросите проанализировать… (Enter — отправить, Shift+Enter — новая строка)"
+                      rows="1"
+                    ></textarea>
+                    <div id="tokenCounter" class="token-counter"></div>
+                  </div>
+                  <button id="sendBtn" onclick="sendMessage()">
+                    Отправить
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div
+              class="settings-overlay"
+              id="settingsPanel"
+              style="display: none"
+            >
+              <div class="settings-overlay-content">
+                <div class="settings-header">
+                  <h3>⚙ Настройки ИИ</h3>
+                  <button
+                    class="close-btn"
+                    onclick="toggleSettingsPanel()"
+                    title="Закрыть"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div class="settings-body">
+                  <div class="settings-group">
+                    <label class="settings-label">Провайдер</label>
+                    <select id="modelSelect" title="Выберите провайдера">
+                      <option value="auto">🤖 Авто (fallback)</option>
+                      <option value="kilo-auto">Kilo Auto</option>
+                      <option value="pollinations-openai">Pollinations</option>
+                      <option value="airforce-gpt4o-mini">
+                        Airforce GPT-4o-mini
+                      </option>
+                      <option value="ovh-gpt-oss">OVHcloud gpt-oss</option>
+                      <option value="llm7-default">LLM7 default</option>
+                      <option value="blockrun">BlockRun</option>
+                      <option value="vireonix">Vireonix</option>
+                      <option value="ch-at">ch.at</option>
+                      <option value="keylessai">KeylessAI (Proxy)</option>
+                    </select>
+                  </div>
+                  <div class="settings-group">
+                    <label class="settings-label">Режимы</label>
+                    <label
+                      class="settings-toggle"
+                      id="agentToggleLabel"
+                      title="Режим агента"
+                    >
+                      <input type="checkbox" id="agentMode" /> 🤖 Агент
+                    </label>
+                    <label
+                      class="settings-toggle"
+                      id="thinkToggleLabel"
+                      title="Размышление"
+                    >
+                      <input type="checkbox" id="thinkMode" /> 🧠 Размышление
+                    </label>
+                    <label
+                      class="settings-toggle"
+                      id="autoApproveLabel"
+                      title="Авто-режим (без подтверждений)"
+                    >
+                      <input type="checkbox" id="autoApprove" /> ⚡ Авто
+                    </label>
+                  </div>
+                  <div class="settings-group">
+                    <label class="settings-label">Лимит шагов агента</label>
+                    <input
+                      type="number"
+                      id="agentMaxSteps"
+                      min="5"
+                      max="100"
+                      step="5"
+                      value="40"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            class="section"
+            id="section-settings"
+            data-section="settings"
           >
-            🎯 Анализ выделенного
-          </button>
-          <button
-            id="saveBtn"
-            class="btn-save"
-            onclick="saveCurrentFile()"
-            title="Сохранить (Ctrl+S)"
-            disabled
-          >
-            💾 Сохранить
-          </button>
-          <button
-            class="close-btn"
-            onclick="closeEditorModal()"
-            title="Закрыть"
-          >
-            ×
-          </button>
-        </div>
-        <div class="modal-body editor-body">
-          <div
-            id="editorTabBar"
-            class="editor-tab-bar"
-            style="display: none"
-          ></div>
-          <textarea
-            id="codeInput"
-            placeholder="Откройте файл из дерева слева..."
-            spellcheck="false"
-          ></textarea>
-          <div
-            id="codeMirrorHost"
-            class="code-mirror-host"
-            style="display: none"
-          ></div>
-          <pre
-            id="codeView"
-            style="display: none"
-          ><code class="hljs"></code></pre>
-        </div>
+            <div class="ide-settings-panel">
+              <h2>⚙ Настройки IDE</h2>
+              <p class="ide-settings-placeholder">
+                Раздел в разработке. Здесь появятся настройки темы, шрифта,
+                поведения редактора и проводника.
+              </p>
+            </div>
+          </section>
+        </main>
       </div>
     </div>
 
@@ -412,94 +505,6 @@
     </div>
 
     <div
-      id="projectHistoryModal"
-      class="modal"
-      onclick="if (event.target === this) closeProjectHistory();"
-    >
-      <div class="modal-content project-history-modal-content">
-        <div class="modal-header">
-          <h3 id="projectHistoryTitle">История проекта</h3>
-          <button
-            class="btn-cleanup"
-            onclick="runCleanupBackups()"
-            title="Удалить снимки старше 30 дней"
-          >
-            🧹 Очистить старые
-          </button>
-          <button
-            class="close-btn"
-            onclick="closeProjectHistory()"
-            title="Закрыть"
-          >
-            ×
-          </button>
-        </div>
-        <div class="modal-body project-history-body">
-          <div class="ph-sidebar">
-            <input
-              type="text"
-              id="phFilterInput"
-              placeholder="Фильтр по пути файла..."
-              oninput="filterProjectHistory()"
-            />
-            <div class="ph-snapshots" id="phSnapshots"></div>
-          </div>
-          <div class="ph-diff-pane">
-            <div class="ph-diff-header">
-              <span id="phDiffTitle">Выберите файл слева</span>
-              <button
-                id="phRestoreBtn"
-                class="btn-restore"
-                onclick="restoreSelectedFileFromSnapshot()"
-                disabled
-              >
-                ↺ Восстановить файл
-              </button>
-            </div>
-            <div class="ph-diff-content" id="phDiffContent">
-              <div class="history-empty">
-                Выберите снимок и файл в левой панели
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div
-      id="searchModal"
-      class="modal"
-      onclick="if (event.target === this) closeSearchModal();"
-    >
-      <div class="modal-content search-modal-content">
-        <div class="modal-header">
-          <h3>🔍 Поиск по проекту</h3>
-          <button
-            class="close-btn"
-            onclick="closeSearchModal()"
-            title="Закрыть"
-          >
-            ×
-          </button>
-        </div>
-        <div class="modal-body search-body">
-          <div class="search-controls">
-            <input
-              type="text"
-              id="searchQuery"
-              placeholder="Строка или регулярное выражение..."
-            />
-            <label><input type="checkbox" id="searchCase" /> Aa</label>
-            <label><input type="checkbox" id="searchRegex" /> .*</label>
-            <button class="btn-search" onclick="runSearch()">Искать</button>
-          </div>
-          <div id="searchStatus" class="search-status"></div>
-          <div id="searchResults" class="search-results"></div>
-        </div>
-      </div>
-    </div>
-
-    <div
       id="commandPalette"
       class="modal palette-modal"
       onclick="if (event.target === this) closeCommandPalette();"
@@ -515,22 +520,23 @@
       </div>
     </div>
 
-    <script src="sources/js/highlight.min.js?v=3"></script>
-    <script src="sources/js/core.js?v=3"></script>
-    <script src="sources/js/editor.js?v=3"></script>
-    <script src="sources/js/sidebar.js?v=3"></script>
-    <script src="sources/js/chat.js?v=3"></script>
-    <script src="sources/js/agent-ui.js?v=3"></script>
-    <script src="sources/js/ui-panels.js?v=3"></script>
-    <script src="sources/js/history.js?v=3"></script>
-    <script src="sources/js/actions.js?v=3"></script>
-    <script src="sources/js/agent-run.js?v=3"></script>
-    <script src="sources/js/send.js?v=3"></script>
-    <script src="sources/js/palette.js?v=3"></script>
-    <script src="sources/js/sessions.js?v=3"></script>
-    <script src="sources/js/settings-panel.js?v=3"></script>
-    <script src="sources/js/shortcuts.js?v=3"></script>
-    <script src="sources/js/boot.js?v=3"></script>
-    <script type="module" src="sources/js/editor-codemirror.js?v=3"></script>
+    <script src="sources/js/highlight.min.js?v=4"></script>
+    <script src="sources/js/core.js?v=4"></script>
+    <script src="sources/js/editor.js?v=4"></script>
+    <script src="sources/js/sidebar.js?v=4"></script>
+    <script src="sources/js/chat.js?v=4"></script>
+    <script src="sources/js/agent-ui.js?v=4"></script>
+    <script src="sources/js/ui-panels.js?v=4"></script>
+    <script src="sources/js/git.js?v=4"></script>
+    <script src="sources/js/actions.js?v=4"></script>
+    <script src="sources/js/agent-run.js?v=4"></script>
+    <script src="sources/js/send.js?v=4"></script>
+    <script src="sources/js/palette.js?v=4"></script>
+    <script src="sources/js/sessions.js?v=4"></script>
+    <script src="sources/js/settings-panel.js?v=4"></script>
+    <script src="sources/js/shortcuts.js?v=4"></script>
+    <script src="sources/js/layout.js?v=4"></script>
+    <script src="sources/js/boot.js?v=4"></script>
+    <script type="module" src="sources/js/editor-codemirror.js?v=4"></script>
   </body>
 </html>

@@ -1,5 +1,6 @@
 // sources/js/actions.js
-// Действия с проектом: выбор папки и загрузка корня.
+// Действия с проектом: выбор папки, загрузка корня, «Сохранить проект»,
+// «Закрыть проект», «О программе».
 
 async function pickFolder() {
   if (openTabs.some((t) => t.isDirty)) {
@@ -56,4 +57,125 @@ async function loadRoot(root, opts = {}) {
   renderFileList();
   updateContextUI();
   saveState();
+}
+
+// ============ Сохранить проект (все открытые файлы) ============
+async function saveAllOpenFiles() {
+  const dirtyTabs = openTabs.filter((t) => t.isDirty);
+  if (!dirtyTabs.length) {
+    // Нечего сохранять — мягкое уведомление
+    projectProgressEl.textContent = "Все файлы уже сохранены";
+    setTimeout(() => {
+      if (projectProgressEl.textContent === "Все файлы уже сохранены") {
+        projectProgressEl.textContent = "";
+      }
+    }, 2000);
+    return;
+  }
+
+  let saved = 0;
+  let failed = 0;
+
+  // Запоминаем активную вкладку, чтобы восстановить после сохранения всех
+  const prevActive = activeTabIndex;
+
+  for (let i = 0; i < openTabs.length; i++) {
+    const tab = openTabs[i];
+    if (!tab.isDirty) continue;
+    try {
+      // Для сохранения нужен контент именно этой вкладки.
+      // Если это активная вкладка — берём из редактора, иначе — из tab.content.
+      const content = i === activeTabIndex ? getEditorValue() : tab.content;
+      const res = await window.ipcCall("save-file", {
+        root: currentRoot,
+        path: tab.path,
+        content,
+      });
+      if (res.ok) {
+        tab.content = content;
+        tab.isDirty = false;
+        saved++;
+      } else {
+        failed++;
+        console.warn("Не сохранён:", tab.path, res.data);
+      }
+    } catch (e) {
+      failed++;
+      console.warn("Ошибка сохранения:", tab.path, e);
+    }
+  }
+
+  // Восстанавливаем активную вкладку (индекс не менялся, но на всякий случай)
+  if (prevActive >= 0 && prevActive < openTabs.length) {
+    activeTabIndex = prevActive;
+    restoreTabState(prevActive);
+  }
+  renderTabBar();
+  renderFileList();
+  updateEditorTitle();
+  saveState();
+
+  // Уведомление
+  if (saved > 0 && failed === 0) {
+    projectProgressEl.textContent = `Сохранено файлов: ${saved}`;
+  } else if (failed > 0) {
+    projectProgressEl.textContent = `Сохранено: ${saved}, ошибок: ${failed}`;
+  }
+  setTimeout(() => {
+    if (/^Сохранено/.test(projectProgressEl.textContent)) {
+      projectProgressEl.textContent = "";
+    }
+  }, 2500);
+}
+
+// ============ Закрыть проект ============
+async function closeProject() {
+  if (!currentRoot) {
+    alert("Проект не открыт.");
+    return;
+  }
+  if (openTabs.some((t) => t.isDirty)) {
+    if (!confirm("Есть несохранённые изменения. Закрыть проект?")) return;
+  }
+  if (!confirm("Закрыть проект?")) return;
+
+  currentRoot = "";
+  rootPathEl.textContent = "";
+  rootPathEl.title = "";
+  currentFiles = [];
+  openTabs.length = 0;
+  activeTabIndex = -1;
+  usedFiles.clear();
+  expandedFolders.clear();
+  fileListEl.innerHTML = "";
+  fileCountEl.textContent = "";
+
+  setEditorValue("", "");
+  currentStructure = null;
+  if (structureBtn) structureBtn.style.display = "none";
+
+  renderTabBar();
+  updateContextUI();
+  updateEditorTitle();
+  clearContextUI();
+
+  selfEdit = false;
+  if (selfEditIndicator) selfEditIndicator.style.display = "none";
+  if (restartBtn) restartBtn.style.display = "none";
+
+  // Сбрасываем Git-панель
+  if (typeof clearGitView === "function") clearGitView();
+
+  saveState();
+}
+
+// ============ О программе ============
+function showAbout() {
+  alert(
+    "AICH — AI Code Helper\n" +
+      "Версия 1.0\n\n" +
+      "Десктопный AI-помощник для анализа и редактирования кода.\n" +
+      "Работает на Windows через WebView2.\n\n" +
+      "© Alex_Kuzmi444, 2026",
+  );
 }

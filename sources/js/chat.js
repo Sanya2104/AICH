@@ -1,6 +1,6 @@
 // sources/js/chat.js
-// Чат: рендер, регенерация, продолжение, повтор/редактирование запроса
-// пользователя, кастомные запросы, summary, звук, экспорт истории.
+// Чат: рендер (инкрементальный), регенерация, продолжение, повтор/редактирование
+// запроса пользователя, кастомные запросы, summary, звук, экспорт истории.
 
 let editingMessageIdx = -1;
 
@@ -41,8 +41,6 @@ function resizeChatInput() {
   updateTokenCounter();
 }
 
-// ★ Отмена — отправляем сигнал и НЕ ждём ответа.
-//   Главное — чтобы на бэкенде сработал abort. Кнопка разблокируется через 4 сек.
 async function cancelAnalysis() {
   if (!busy) return;
   projectProgressEl.textContent = "Отмена…";
@@ -96,7 +94,7 @@ async function analyzeSelection() {
   const { startLine, endLine } = getEditorSelectionLineRange();
   const file = getActiveFile();
   const prompt = `Проанализируй фрагмент ${file} (строки ${startLine}–${endLine}). Найди ошибки, объясни и предложи улучшения.`;
-  editorModal.classList.remove("open");
+  if (typeof switchSection === "function") switchSection("agent");
   await sendCustomMessage(prompt, sel.text, `${file}:${startLine}-${endLine}`);
 }
 
@@ -225,21 +223,23 @@ function renderMarkdown(text) {
   return src;
 }
 
-// ============ Render ============
+// ============ Инкрементальный рендер ============
 
 function addMessage(role, content, opts = {}) {
   const msg = { role, content, timestamp: Date.now(), ...opts };
   chatHistory.push(msg);
-  renderChat();
+  appendMessage(msg);
   saveState();
   return msg;
 }
 
+// Полная перерисовка — только при смене сессии, очистке и splice-операциях
 function renderChat() {
   if (editingMessageIdx >= 0) {
     if (
-      editingMessageIdx >= chatHistory.length ||
-      chatHistory[editingMessageIdx].role !== "user"
+      editingMessageIdx >= 0 &&
+      (editingMessageIdx >= chatHistory.length ||
+        chatHistory[editingMessageIdx].role !== "user")
     ) {
       editingMessageIdx = -1;
     }
@@ -252,9 +252,11 @@ function renderChat() {
   }
   for (let i = 0; i < chatHistory.length; i++) {
     const msg = chatHistory[i];
-    if (msg.kind === "agent-action")
-      chatMessagesEl.appendChild(renderAgentCard(msg));
-    else chatMessagesEl.appendChild(renderMessage(msg, i));
+    let node;
+    if (msg.kind === "agent-action") node = renderAgentCard(msg);
+    else node = renderMessage(msg, i);
+    node.dataset.index = String(i);
+    chatMessagesEl.appendChild(node);
   }
 
   if (editingMessageIdx >= 0) {
@@ -269,6 +271,52 @@ function renderChat() {
   } else {
     chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
   }
+}
+
+// Быстрое добавление одного сообщения в конец
+function appendMessage(msg) {
+  const placeholder = chatMessagesEl.querySelector(".chat-empty");
+  if (placeholder) placeholder.remove();
+
+  const idx = chatHistory.indexOf(msg);
+  let node;
+  if (msg.kind === "agent-action") node = renderAgentCard(msg);
+  else node = renderMessage(msg, idx);
+  node.dataset.index = String(idx);
+  chatMessagesEl.appendChild(node);
+
+  if (editingMessageIdx < 0) {
+    chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+  }
+}
+
+// Быстрая замена одного сообщения по индексу
+function replaceMessageAt(idx, msg) {
+  if (idx < 0 || idx >= chatHistory.length) {
+    renderChat();
+    return;
+  }
+  const oldNode = chatMessagesEl.querySelector(
+    `.chat-message[data-index="${idx}"], .agent-card[data-index="${idx}"]`,
+  );
+  if (!oldNode) {
+    renderChat();
+    return;
+  }
+  let node;
+  if (msg.kind === "agent-action") node = renderAgentCard(msg);
+  else node = renderMessage(msg, idx);
+  node.dataset.index = String(idx);
+  oldNode.replaceWith(node);
+}
+
+function replaceMessage(msg) {
+  const idx = chatHistory.indexOf(msg);
+  if (idx < 0) {
+    renderChat();
+    return;
+  }
+  replaceMessageAt(idx, msg);
 }
 
 function renderMessage(msg, idx) {
@@ -530,7 +578,7 @@ async function saveEditedMessage(idx, newText) {
   await sendMessage();
 }
 
-// ============ Regenerate / Continue / Custom ============
+// ============ Regenerate / Continue ============
 
 async function regenerateMessage(idx) {
   if (busy) return;
@@ -545,12 +593,13 @@ async function regenerateMessage(idx) {
   msg.content = "";
   msg.reasoning = "";
   msg.isError = false;
-  renderChat();
+  replaceMessageAt(idx, msg);
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
   try {
     let res;
-    if (ctx.mode === "ask" || !ctx.mode) {
+    const mode = ctx.mode || "ask";
+    if (mode === "ask") {
       res = await window.ipcCall("ask-ai", {
         prompt: ctx.prompt,
         code: ctx.code || "",
@@ -558,7 +607,7 @@ async function regenerateMessage(idx) {
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
       });
-    } else if (ctx.mode === "analyze-project") {
+    } else if (mode === "analyze-project") {
       res = await window.ipcCall("analyze-project", {
         root: ctx.root,
         prompt: ctx.prompt,
@@ -589,7 +638,7 @@ async function regenerateMessage(idx) {
     msg.isPending = false;
     setBusy(false);
     projectProgressEl.textContent = "";
-    renderChat();
+    replaceMessageAt(idx, msg);
     saveState();
     playNotificationSound();
   }
@@ -605,58 +654,6 @@ async function continueMessage(idx) {
   await sendCustomMessage(continuePrompt, ctx.code || "", ctx.filePath || "", {
     silentUser: true,
   });
-}
-
-async function sendCustomMessage(prompt, code, filePath, opts = {}) {
-  if (busy) return;
-  const preferredProvider = getPreferredProvider();
-  const thinking = getThinking();
-  if (!opts.silentUser) addMessage("user", prompt);
-  const assistantMsg = addMessage("assistant", "", { isPending: true });
-  setBusy(true);
-  projectProgressEl.textContent = thinking ? "Размышляю…" : "";
-  try {
-    const res = await window.ipcCall("ask-ai", {
-      prompt,
-      code: code || "",
-      filePath: filePath || "",
-      preferredProvider,
-      thinking,
-    });
-    const idx = chatHistory.indexOf(assistantMsg);
-    if (idx < 0) return;
-    if (!res.ok) {
-      chatHistory[idx] = {
-        role: "assistant",
-        content: "Не удалось: " + res.data,
-        isError: true,
-        timestamp: Date.now(),
-      };
-    } else {
-      const { content, reasoning, provider } = res.data;
-      chatHistory[idx] = {
-        role: "assistant",
-        content,
-        reasoning,
-        provider,
-        timestamp: Date.now(),
-        savedContext: {
-          mode: "ask",
-          prompt,
-          code,
-          filePath,
-          preferredProvider,
-          thinking,
-        },
-      };
-    }
-    renderChat();
-    saveState();
-  } finally {
-    setBusy(false);
-    projectProgressEl.textContent = "";
-    playNotificationSound();
-  }
 }
 
 // ============ Summarize / Clear ============
@@ -728,7 +725,7 @@ function clearChat() {
   saveState();
 }
 
-// ============ Копирование всей истории для отладки ============
+// ============ Копирование всей истории ============
 
 function formatMessageForExport(msg, idx) {
   const lines = [];

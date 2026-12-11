@@ -1,6 +1,5 @@
 // sources/js/ui-panels.js
-// Панели: структура файла (Smali), переключение режимов редактора,
-// поиск по содержимому проекта.
+// Панели: структура файла (Smali), режимы редактора, поиск по проекту.
 
 // ============ View mode / code view ============
 
@@ -197,7 +196,7 @@ function scrollToLineFallback(lineNum) {
   );
 }
 
-// ============ Search ============
+// ============ Search (секция) ============
 
 let searchDebounceTimer = null;
 
@@ -206,12 +205,13 @@ function openSearchModal() {
     alert("Сначала откройте проект.");
     return;
   }
-  searchModal.classList.add("open");
-  setTimeout(() => searchQuery.focus(), 50);
+  switchSection("search");
+  setTimeout(() => searchQuery.focus(), 60);
 }
 function closeSearchModal() {
-  searchModal.classList.remove("open");
+  switchSection("project");
 }
+
 function debounceSearch() {
   clearTimeout(searchDebounceTimer);
   searchDebounceTimer = setTimeout(() => {
@@ -281,7 +281,6 @@ function renderSearchResults(results, query) {
     preview.textContent = r.preview;
     item.appendChild(preview);
     item.onclick = () => {
-      closeSearchModal();
       openFileAtLine(r.path, r.line);
     };
     frag.appendChild(item);
@@ -291,8 +290,8 @@ function renderSearchResults(results, query) {
 
 async function openFileAtLine(path, line) {
   if (!currentRoot) return;
+  switchSection("project");
   await openFile(path);
-  editorModal.classList.add("open");
   setTimeout(() => {
     scrollEditorToLine(line);
     if (isCmActive()) window.cm.instance.requestMeasure();

@@ -1,7 +1,6 @@
 // sources/js/settings-panel.js
-// Правая панель настроек AI.
+// Оверлей настроек ИИ внутри раздела «ИИ агент».
 // ВАЖНО: клик на #settingsToggleBtn обрабатывается через onclick в HTML.
-//        НЕ добавляем здесь addEventListener — иначе двойной toggle.
 
 function toggleSettingsPanel() {
   settingsPanelOpen = !settingsPanelOpen;

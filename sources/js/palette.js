@@ -5,10 +5,12 @@ const paletteState = { items: [], filtered: [], selectedIndex: 0 };
 
 function buildPaletteItems() {
   const items = [];
+
+  // Навигация по разделам
   items.push({
     type: "command",
-    label: "📁 Открыть проект",
-    action: () => pickFolder(),
+    label: "📁 Проект",
+    action: () => switchSection("project"),
   });
   items.push({
     type: "command",
@@ -18,10 +20,35 @@ function buildPaletteItems() {
   });
   items.push({
     type: "command",
-    label: "📜 История",
-    action: () => openProjectHistory(),
+    label: "🌿 Git — изменения",
+    action: () => switchSection("git"),
     disabled: !currentRoot,
   });
+  items.push({
+    type: "command",
+    label: "🤖 ИИ агент",
+    action: () => switchSection("agent"),
+  });
+  items.push({
+    type: "command",
+    label: "⚙ Настройки IDE",
+    action: () => switchSection("settings"),
+  });
+
+  // Файл
+  items.push({
+    type: "command",
+    label: "📁 Открыть проект",
+    action: () => pickFolder(),
+  });
+  items.push({
+    type: "command",
+    label: "💾 Сохранить проект",
+    hint: "Ctrl+Shift+S",
+    action: () => saveAllOpenFiles(),
+  });
+
+  // AI
   items.push({
     type: "command",
     label: "🚀 Быстрый анализ",
@@ -44,6 +71,8 @@ function buildPaletteItems() {
     label: "🗑 Очистить чат",
     action: () => clearChat(),
   });
+
+  // Режимы
   items.push({
     type: "command",
     label: thinkModeEl.checked
@@ -74,31 +103,22 @@ function buildPaletteItems() {
       autoApproveEl.dispatchEvent(new Event("change"));
     },
   });
-  items.push({
-    type: "command",
-    label: sidebarEl.classList.contains("collapsed")
-      ? "◀ Показать сайдбар"
-      : "▶ Скрыть сайдбар",
-    action: () => toggleSidebar(),
-  });
+
   if (selfEdit)
     items.push({
       type: "command",
       label: "🔄 Перезапустить AICH",
       action: () => restartApp(),
     });
+
+  // Активный файл
   if (getActiveFile()) {
     items.push({
       type: "command",
-      label: "💾 Сохранить",
+      label: "💾 Сохранить файл",
       hint: "Ctrl+S",
       action: () => saveCurrentFile(),
       disabled: !isDirty(),
-    });
-    items.push({
-      type: "command",
-      label: "📝 Открыть редактор",
-      action: () => openEditorModal(),
     });
     items.push({
       type: "command",
@@ -107,13 +127,19 @@ function buildPaletteItems() {
       action: () => closeTab(activeTabIndex),
     });
   }
+
+  // Файлы
   for (const f of currentFiles)
     items.push({
       type: "file",
       label: "📄 " + f.path,
       hint: `${(f.size / 1024).toFixed(0)} KB`,
-      action: () => openFile(f.path),
+      action: () => {
+        switchSection("project");
+        openFile(f.path);
+      },
     });
+
   return items;
 }
 
@@ -129,6 +155,7 @@ function openCommandPalette() {
 }
 function closeCommandPalette() {
   commandPalette.classList.remove("open");
+  cpInput.value = "";
 }
 function filterPalette() {
   const q = cpInput.value.trim().toLowerCase();
