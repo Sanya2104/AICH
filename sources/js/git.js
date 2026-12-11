@@ -2,7 +2,7 @@
 // Раздел Git: список изменённых файлов + diff.
 // Требует IPC: git-status, git-diff.
 
-let gitStatusCache = null; // { isRepo, branch, files: [...] }
+let gitStatusCache = null; // { isRepo, branch, files, gitAvailable }
 let gitSelectedPath = null;
 let gitLoading = false;
 
@@ -47,6 +47,22 @@ async function refreshGit() {
       return;
     }
     gitStatusCache = res.data;
+
+    // ★ ФИКС №24: различаем «git не установлен» и «не репозиторий».
+    if (gitStatusCache.gitAvailable === false) {
+      if (branchEl) branchEl.textContent = "🌿 —";
+      filesEl.innerHTML =
+        '<div class="git-empty">' +
+        "Git не установлен в системе." +
+        '<span class="git-empty-hint">' +
+        "Установите git и добавьте его в PATH, " +
+        "чтобы видеть изменения." +
+        "</span>" +
+        "</div>";
+      if (diffContentEl) diffContentEl.innerHTML = "";
+      if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      return;
+    }
 
     if (!gitStatusCache.isRepo) {
       if (branchEl) branchEl.textContent = "🌿 —";

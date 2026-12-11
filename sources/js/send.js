@@ -55,8 +55,13 @@ async function runChatRequest(opts) {
       thinking,
     };
   } else {
+    // ★ ФИКС: сохраняем реальный mode, чтобы «Регенерировать» не путал
+    //    full-анализ с быстрым (analyze-project) и не падал с «Неизвестный режим».
     savedContext = {
-      mode: "analyze-project",
+      mode:
+        mode === "analyze-project-full"
+          ? "analyze-project-full"
+          : "analyze-project",
       prompt,
       root,
       preferredProvider,

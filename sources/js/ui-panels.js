@@ -201,6 +201,7 @@ function scrollToLineFallback(lineNum) {
 let searchDebounceTimer = null;
 
 function openSearchModal() {
+  // Оставлено для совместимости со старыми вызовами.
   if (!currentRoot) {
     alert("Сначала откройте проект.");
     return;
@@ -260,9 +261,42 @@ async function runSearch() {
   }
 }
 
+// ★ ФИКС №14: подсветка совпадений в preview через <mark>.
+//    CSS для mark уже был (.search-result-preview mark), но HTML его не создавал.
+function highlightPreview(text, query, useRegex, caseSensitive) {
+  const src = String(text ?? "");
+  if (!query) return escapeHtml(src);
+  let re;
+  try {
+    if (useRegex) {
+      re = new RegExp(query, caseSensitive ? "g" : "gi");
+    } else {
+      const esc = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      re = new RegExp(esc, caseSensitive ? "g" : "gi");
+    }
+  } catch {
+    return escapeHtml(src);
+  }
+  let result = "";
+  let lastIndex = 0;
+  let m;
+  let guard = 0;
+  while ((m = re.exec(src)) !== null) {
+    if (guard++ > 500) break;
+    result += escapeHtml(src.slice(lastIndex, m.index));
+    result += `<mark>${escapeHtml(m[0])}</mark>`;
+    lastIndex = m.index + m[0].length;
+    if (m[0].length === 0) re.lastIndex++;
+  }
+  result += escapeHtml(src.slice(lastIndex));
+  return result;
+}
+
 function renderSearchResults(results, query) {
   searchResults.innerHTML = "";
   const frag = document.createDocumentFragment();
+  const useRegex = !!searchRegex.checked;
+  const caseSensitive = !!searchCase.checked;
   for (const r of results) {
     const item = document.createElement("div");
     item.className = "search-result-item";
@@ -278,7 +312,13 @@ function renderSearchResults(results, query) {
     item.appendChild(header);
     const preview = document.createElement("div");
     preview.className = "search-result-preview";
-    preview.textContent = r.preview;
+    // innerHTML, но каждый фрагмент экранируется внутри highlightPreview
+    preview.innerHTML = highlightPreview(
+      r.preview,
+      query,
+      useRegex,
+      caseSensitive,
+    );
     item.appendChild(preview);
     item.onclick = () => {
       openFileAtLine(r.path, r.line);

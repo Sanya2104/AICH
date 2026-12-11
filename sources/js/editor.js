@@ -175,6 +175,10 @@ async function closeTab(index) {
   saveState();
 }
 
+/**
+ * Открыть файл в редакторе (в новой вкладке или переключиться на существующую).
+ * opts оставлен для обратной совместимости — сигнатура стабильна.
+ */
 async function openFile(relPath, opts = {}) {
   const existingIdx = openTabs.findIndex((t) => t.path === relPath);
   if (existingIdx >= 0) {
@@ -240,8 +244,6 @@ function setDirty(dirty) {
 }
 
 function updateContextUI() {
-  // Обновляет только заголовок редактора.
-  // Поля contextFileEl/openEditorBtn/clearContextBtn/projectHistoryBtn больше не существуют.
   updateEditorTitle();
 }
 
@@ -251,6 +253,11 @@ function clearContextUI() {
   setEditorValue("", "");
   currentStructure = null;
   structureBtn.style.display = "none";
+  // ★ ФИКС №13: сбрасываем viewMode, чтобы следующий открытый файл
+  //    не унаследовал "view" от предыдущего smali.
+  viewMode = "edit";
+  if (editModeBtn) editModeBtn.classList.add("active");
+  if (viewModeBtn) viewModeBtn.classList.remove("active");
   renderTabBar();
   updateContextUI();
   updateTokenCounter();
@@ -291,7 +298,6 @@ async function saveCurrentFile() {
       saveBtn.textContent = originalText;
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
-    // Обновляем git-панель, если она активна — файл мог измениться
     if (typeof refreshGit === "function" && currentSection === "git") {
       refreshGit();
     }

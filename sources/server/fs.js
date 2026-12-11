@@ -11,6 +11,7 @@ import {
   MAX_READ_BYTES,
   IGNORE_DIRS,
   CODE_EXTENSIONS,
+  BINARY_EXTENSIONS,
   JS_EXTENSIONS,
 } from "./config.js";
 
@@ -74,6 +75,14 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
   } catch {
     return [];
   }
+  // Симлинк за пределы root не должен разыменовываться в список файлов.
+  const rootResolved = path.resolve(root);
+  if (
+    !realDir.startsWith(rootResolved + path.sep) &&
+    realDir !== rootResolved
+  ) {
+    return [];
+  }
   if (visited.has(realDir)) return [];
   visited.add(realDir);
 
@@ -106,6 +115,16 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
         const s = await stat(full);
         if (!s.isFile()) continue;
         if (s.size > MAX_READ_BYTES) continue;
+        if (entry.isSymbolicLink()) {
+          const realFile = await realpath(full).catch(() => null);
+          if (!realFile) continue;
+          if (
+            !realFile.startsWith(rootResolved + path.sep) &&
+            realFile !== rootResolved
+          ) {
+            continue;
+          }
+        }
         if (counter.count >= MAX_FILES) break;
         results.push({ path: rel, size: s.size });
         counter.count++;
@@ -134,6 +153,12 @@ export function resolveInsideRoot(root, relPath) {
 
 export async function readFileInRoot(root, relPath) {
   const fullPath = resolveInsideRoot(root, relPath);
+  const ext = path.extname(fullPath).toLowerCase();
+  if (BINARY_EXTENSIONS.has(ext)) {
+    throw new Error(
+      `Файл ${relPath} — бинарный (${ext}), не читается как текст.`,
+    );
+  }
   const s = await stat(fullPath);
   if (!s.isFile()) throw new Error("Не файл");
   if (s.size > MAX_READ_BYTES)
@@ -237,7 +262,10 @@ function checkCssBalance(content) {
   return { ok: true };
 }
 
-async function checkJsSyntax(filePath) {
+// ★ ФИКС №25: node --check по файлу + fallback на ESM через stdin.
+//    Без этого агент откатывает валидный ESM-код в проектах без "type":"module".
+
+function runNodeCheckFile(filePath) {
   return new Promise((resolve) => {
     const proc = spawn(process.execPath, ["--check", filePath], {
       windowsHide: true,
@@ -250,6 +278,51 @@ async function checkJsSyntax(filePath) {
     });
     proc.on("error", (e) => resolve({ ok: false, error: e.message }));
   });
+}
+
+function runNodeCheckStdin(content, inputType) {
+  return new Promise((resolve) => {
+    const args = ["--check"];
+    if (inputType) args.push("--input-type=" + inputType);
+    const proc = spawn(process.execPath, args, { windowsHide: true });
+    let stderr = "";
+    proc.stderr.on("data", (d) => (stderr += d.toString()));
+    proc.on("close", (code) => {
+      if (code === 0) resolve({ ok: true });
+      else resolve({ ok: false, error: stderr.trim().slice(0, 800) });
+    });
+    proc.on("error", (e) => resolve({ ok: false, error: e.message }));
+    try {
+      proc.stdin.write(content);
+      proc.stdin.end();
+    } catch (e) {
+      resolve({ ok: false, error: e.message });
+    }
+  });
+}
+
+async function checkJsSyntax(filePath) {
+  const first = await runNodeCheckFile(filePath);
+  if (first.ok) return first;
+
+  // Fallback: файл может быть ESM без "type":"module" в package.json.
+  // Характерные ошибки node --check в этом случае:
+  //   "Cannot use import statement outside a module"
+  //   "Unexpected token 'export'"
+  const isEsmComplaint =
+    /Cannot use import statement|Unexpected token 'export'|Cannot use export statement|await is only valid in async functions.*top-level/i.test(
+      first.error,
+    );
+  if (!isEsmComplaint) return first;
+
+  try {
+    const content = await readFile(filePath, "utf-8");
+    const esm = await runNodeCheckStdin(content, "module");
+    if (esm.ok) return esm;
+  } catch {}
+  // Если и ESM-проверка не прошла — возвращаем оригинальную ошибку CJS,
+  // чтобы не путать пользователя вторичной диагностикой.
+  return first;
 }
 
 export async function syntaxCheck(filePath) {

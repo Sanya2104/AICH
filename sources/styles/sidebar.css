@@ -32,37 +32,6 @@ body.resizing {
   user-select: none;
 }
 
-/* ============ Header ============ */
-.sidebar-header {
-  padding: 10px 10px 8px;
-  border-bottom: 1px solid #1a1a1a;
-  display: flex;
-  gap: 6px;
-  background: #252526;
-  flex-shrink: 0;
-}
-.btn-open-folder {
-  width: 100%;
-  padding: 8px 12px;
-  background: #0e639c;
-  color: #fff;
-  border: 1px solid #1177bb;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-  transition:
-    background 0.12s ease,
-    border-color 0.12s ease;
-}
-.btn-open-folder:hover {
-  background: #1177bb;
-  border-color: #0e639c;
-}
-.btn-open-folder:active {
-  transform: translateY(1px);
-}
-
 /* ============ Root path ============ */
 .sidebar-root {
   padding: 6px 12px;

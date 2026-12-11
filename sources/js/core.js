@@ -152,6 +152,9 @@ let agentRunning = false;
 let selfEdit = false;
 let currentSessionId = "";
 let settingsPanelOpen = false;
+// ★ ФИКС: ширина сайдбара проекта. Обновляется на mouseup ресайзера
+//    (sidebar.js) и пишется в saveState; восстанавливается в restoreSession.
+let savedSidebarWidth = null;
 
 const SELF_CRITICAL_BASENAMES = new Set([
   "index.js",
@@ -176,6 +179,7 @@ const TOKENS_DANGER = 8000;
 const COLLAPSE_CODE_LINES = 15;
 const SUMMARY_KEEP_LAST = 6;
 const IPC_TIMEOUT_MS = 600_000;
+const STATE_SAVE_MAX_BYTES = 4 * 1024 * 1024;
 
 const openTabs = [];
 let activeTabIndex = -1;
@@ -376,6 +380,10 @@ function saveState() {
       savedAt: Date.now(),
       currentRoot,
       activeFile: getActiveFile(),
+      openTabs: openTabs.map((t) => ({
+        path: t.path,
+        cursor: typeof t.cursor === "number" ? t.cursor : 0,
+      })),
       model: modelSelectEl.value,
       agentMode: agentModeEl.checked,
       autoApprove: autoApproveEl ? autoApproveEl.checked : false,
@@ -383,8 +391,19 @@ function saveState() {
       agentMaxSteps: getAgentHardLimit(),
       currentSessionId,
       settingsPanelOpen,
+      // ★ ФИКС: ширина сайдбара проекта.
+      sidebarWidth: savedSidebarWidth,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const json = JSON.stringify(state);
+    if (json.length > STATE_SAVE_MAX_BYTES) {
+      console.warn(
+        "saveState: state превышает " +
+          (STATE_SAVE_MAX_BYTES / 1024 / 1024).toFixed(1) +
+          " MB — пропуск записи",
+      );
+      return;
+    }
+    localStorage.setItem(STORAGE_KEY, json);
   } catch (e) {
     console.warn("Save state:", e);
   }
@@ -432,9 +451,27 @@ async function restoreSession() {
   const messages = loadSessionMessages(currentSessionId);
   if (messages.length) {
     chatHistory.length = 0;
-    for (const m of messages) chatHistory.push(m);
+    for (const m of messages) {
+      // ★ ФИКС №6: pending agent-cards после reload не могут быть разрешены.
+      if (m && m.kind === "agent-action" && m.status === "pending") {
+        m.status = "denied";
+        m.resultText = "Прервано перезапуском";
+      }
+      // ★ ФИКС №30: обычные assistant-сообщения с isPending: true тоже
+      //    «висели» бы вечно после reload.
+      else if (m && m.role === "assistant" && m.isPending) {
+        m.isPending = false;
+        m.isError = true;
+        if (!String(m.content || "").trim()) {
+          m.content = "(прервано перезапуском)";
+        }
+      }
+      chatHistory.push(m);
+    }
     renderChat();
   }
+
+  renderSessionsList();
 
   // 3. Имя сессии
   const sessions = loadSessions();
@@ -442,6 +479,14 @@ async function restoreSession() {
   if (cur && sessionNameEl) sessionNameEl.textContent = cur.name;
 
   if (!saved) return;
+
+  // ★ ФИКС: восстановить ширину сайдбара проекта (если задавалась).
+  //    Клампим в диапазон CSS: [min-width: 220, max-width: 600].
+  if (Number.isFinite(saved.sidebarWidth) && saved.sidebarWidth > 0) {
+    const w = Math.max(220, Math.min(600, saved.sidebarWidth));
+    savedSidebarWidth = w;
+    if (projectSidebarEl) projectSidebarEl.style.width = w + "px";
+  }
 
   if (
     saved.model &&
@@ -469,15 +514,51 @@ async function restoreSession() {
     if (settingsPanelEl) settingsPanelEl.style.display = "";
     if (settingsToggleBtn) settingsToggleBtn.classList.add("active");
   }
+
+  // 4. Восстановить проект и вкладки
   if (saved.currentRoot) {
     try {
       await loadRoot(saved.currentRoot, { silent: true });
+
+      const wantedTabs = Array.isArray(saved.openTabs)
+        ? saved.openTabs
+        : saved.activeFile
+          ? [{ path: saved.activeFile, cursor: 0 }]
+          : [];
+
+      // ★ ФИКС №28: собираем cursor-ы ДО открытия, чтобы openFile
+      //    (который перезаписывает tab.cursor через saveCurrentTabState)
+      //    не «съел» сохранённые позиции.
+      const cursorMap = new Map();
+      for (const t of wantedTabs) {
+        if (t && t.path && typeof t.cursor === "number") {
+          cursorMap.set(t.path, t.cursor);
+        }
+      }
+
+      for (const t of wantedTabs) {
+        if (!t || !t.path) continue;
+        const stillExists = currentFiles.some((f) => f.path === t.path);
+        if (!stillExists) continue;
+        await openFile(t.path, { skipDirtyCheck: true });
+      }
+
+      // Восстановить cursor во всех вкладках
+      for (const tab of openTabs) {
+        if (cursorMap.has(tab.path)) tab.cursor = cursorMap.get(tab.path);
+      }
+
+      // ★ ФИКС №28: активируем целевую вкладку НАПРЯМУЮ, без switchTab,
+      //    чтобы switchTab не перезаписал cursor через saveCurrentTabState.
       if (saved.activeFile) {
-        const stillExists = currentFiles.some(
-          (f) => f.path === saved.activeFile,
-        );
-        if (stillExists)
-          await openFile(saved.activeFile, { skipDirtyCheck: true });
+        const idx = openTabs.findIndex((x) => x.path === saved.activeFile);
+        if (idx >= 0) {
+          activeTabIndex = idx;
+          restoreTabState(idx);
+          updateContextUI();
+          renderTabBar();
+          saveState();
+        }
       }
     } catch (e) {
       console.warn("Restore session:", e);

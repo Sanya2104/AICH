@@ -229,17 +229,38 @@ async function mapBatch(batch, userPrompt, signal, preferredProvider) {
     };
   } catch (e) {
     if (e.isCancelled) throw e;
+    // ★ ФИКС №32: при ошибке рекурсивно делим батч, но обрабатываем ОБЕ половины.
+    //    Раньше брали только первую — вторая тихо терялась.
     if (batch.paths.length > 1) {
-      const half = batch.paths.slice(
-        0,
-        Math.max(1, Math.floor(batch.paths.length / 2)),
-      );
-      return mapBatch(
-        { paths: half, root: batch.root },
-        userPrompt,
-        signal,
-        preferredProvider,
-      );
+      const half = Math.ceil(batch.paths.length / 2);
+      const first = batch.paths.slice(0, half);
+      const second = batch.paths.slice(half);
+      const results = [];
+      for (const part of [first, second]) {
+        if (!part.length) continue;
+        try {
+          const r = await mapBatch(
+            { paths: part, root: batch.root },
+            userPrompt,
+            signal,
+            preferredProvider,
+          );
+          results.push(r);
+        } catch (e2) {
+          if (e2.isCancelled || (signal && signal.aborted)) throw e2;
+          results.push({
+            findings: `(часть пачки: ошибка ${e2.message.slice(0, 120)})`,
+            filesRead: part,
+          });
+        }
+      }
+      return {
+        findings: results
+          .map((r) => r.findings)
+          .filter(Boolean)
+          .join("\n\n"),
+        filesRead: [...new Set(results.flatMap((r) => r.filesRead))],
+      };
     }
     throw e;
   }

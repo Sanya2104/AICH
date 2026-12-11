@@ -4,11 +4,11 @@
 
 import path from "path";
 import { platform } from "node:os";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, stat } from "node:fs/promises";
 import { exec, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
-import { AI_PROVIDERS } from "./config.js";
+import { AI_PROVIDERS, MAX_SAVE_BYTES } from "./config.js";
 import {
   isProviderAvailable,
   providerCooldowns,
@@ -79,6 +79,21 @@ async function pickFolder() {
   return folder;
 }
 
+// ★ ФИКС №21: единая валидация корня проекта.
+async function validateRoot(rawRoot) {
+  const root = String(rawRoot || "").trim();
+  if (!root) throw new Error("Не указан корень проекта");
+  const resolved = path.resolve(root);
+  let s;
+  try {
+    s = await stat(resolved);
+  } catch (e) {
+    throw new Error("Корень проекта недоступен: " + e.message);
+  }
+  if (!s.isDirectory()) throw new Error("Корень проекта не является папкой");
+  return resolved;
+}
+
 // ─── Обработка одного сообщения ───
 
 async function processIpcMessage(req, webview, appRoot) {
@@ -106,9 +121,12 @@ async function processIpcMessage(req, webview, appRoot) {
       case "pick-folder":
         result = await pickFolder();
         break;
-      case "list-files":
-        result = await listFiles(payload.root);
+      case "list-files": {
+        // ★ ФИКС №21: валидируем root, как в read-file/save-file.
+        const root = await validateRoot(payload.root);
+        result = await listFiles(root);
         break;
+      }
       case "read-file":
         result = await readFileInRoot(payload.root, payload.path);
         break;
@@ -118,6 +136,11 @@ async function processIpcMessage(req, webview, appRoot) {
         const fullPath = resolveInsideRoot(payload.root, relPath);
         await mkdir(path.dirname(fullPath), { recursive: true });
         const content = String(payload.content ?? "");
+        if (content.length > MAX_SAVE_BYTES) {
+          throw new Error(
+            `Содержимое слишком большое: ${(content.length / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+          );
+        }
         await writeFile(fullPath, content, "utf-8");
         result = { saved: true, path: relPath, size: content.length };
         break;
@@ -145,7 +168,12 @@ async function processIpcMessage(req, webview, appRoot) {
         reply(true, { restarting: true });
         setTimeout(() => {
           try {
-            const args = process.argv.slice(1);
+            // ★ ФИКС №23: pkg/SEA-aware. В упакованном бинаре argv[1] уже не
+            //    скрипт, а внутренние аргументы рантайма. Для pkg и SEA —
+            //    запускаем просто execPath без аргументов.
+            const isPkg = typeof process.pkg !== "undefined";
+            const isSEA = !!(process.versions && process.versions.sea);
+            const args = isPkg || isSEA ? [] : process.argv.slice(1);
             const child = spawn(process.execPath, args, {
               detached: true,
               stdio: "ignore",
@@ -242,9 +270,21 @@ async function processIpcMessage(req, webview, appRoot) {
         }
         break;
       }
-      case "agent-execute":
-        result = await agentExecute(payload.root, payload.toolAction, appRoot);
+      case "agent-execute": {
+        const job = { controller: new AbortController(), cancelled: false };
+        currentAnalysis = job;
+        try {
+          result = await agentExecute(
+            payload.root,
+            payload.toolAction,
+            appRoot,
+            job.controller.signal,
+          );
+        } finally {
+          if (currentAnalysis === job) currentAnalysis = null;
+        }
         break;
+      }
       case "git-status":
         result = await getGitStatus(payload.root);
         break;

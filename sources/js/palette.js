@@ -16,7 +16,15 @@ function buildPaletteItems() {
     type: "command",
     label: "🔍 Поиск",
     hint: "Ctrl+Shift+F",
-    action: () => openSearchModal(),
+    // ★ ФИКС: раздел поиска теперь полноценная секция, а не модалка.
+    //    openSearchModal() существовал только как тонкая обёртка над
+    //    switchSection("search") + фокус — оставляем его вызов, но
+    //    семантически переходим на прямой switchSection, чтобы было явно.
+    action: () => {
+      switchSection("search");
+      setTimeout(() => searchQuery.focus(), 60);
+    },
+    disabled: !currentRoot,
   });
   items.push({
     type: "command",

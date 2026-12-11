@@ -34,6 +34,12 @@ function setupSidebarResizer() {
     document.body.classList.remove("resizing");
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
+    // ★ ФИКС: запоминаем ширину сайдбара, чтобы восстановить после рестарта.
+    //    В vsplit CSS принудительно ставит width:100% !important — offsetWidth
+    //    там равен всей панели, сохранять такое бессмысленно.
+    if (typeof currentLayout === "undefined" || currentLayout !== "vsplit") {
+      savedSidebarWidth = projectSidebarEl.offsetWidth;
+    }
     if (typeof window.cm !== "undefined" && window.cm?.instance) {
       setTimeout(() => {
         try {

@@ -75,6 +75,7 @@ async function saveAllOpenFiles() {
 
   let saved = 0;
   let failed = 0;
+  const failedPaths = [];
 
   // Запоминаем активную вкладку, чтобы восстановить после сохранения всех
   const prevActive = activeTabIndex;
@@ -97,10 +98,12 @@ async function saveAllOpenFiles() {
         saved++;
       } else {
         failed++;
+        failedPaths.push(tab.path);
         console.warn("Не сохранён:", tab.path, res.data);
       }
     } catch (e) {
       failed++;
+      failedPaths.push(tab.path);
       console.warn("Ошибка сохранения:", tab.path, e);
     }
   }
@@ -119,11 +122,14 @@ async function saveAllOpenFiles() {
   if (saved > 0 && failed === 0) {
     projectProgressEl.textContent = `Сохранено файлов: ${saved}`;
   } else if (failed > 0) {
+    // ★ Улучшение: показываем список упавших путей в title, а не только счётчик
     projectProgressEl.textContent = `Сохранено: ${saved}, ошибок: ${failed}`;
+    projectProgressEl.title = "Не удалось сохранить: " + failedPaths.join(", ");
   }
   setTimeout(() => {
     if (/^Сохранено/.test(projectProgressEl.textContent)) {
       projectProgressEl.textContent = "";
+      projectProgressEl.title = "";
     }
   }, 2500);
 }
@@ -134,10 +140,15 @@ async function closeProject() {
     alert("Проект не открыт.");
     return;
   }
-  if (openTabs.some((t) => t.isDirty)) {
-    if (!confirm("Есть несохранённые изменения. Закрыть проект?")) return;
-  }
-  if (!confirm("Закрыть проект?")) return;
+  // ★ ФИКС: единое подтверждение. Раньше было два confirm подряд:
+  //    сначала про несохранённые, затем «Закрыть проект?». Если пользователь
+  //    на первом жал OK, а на втором Cancel — проект не закрывался, но выглядело
+  //    как «ничего не произошло».
+  const hasDirty = openTabs.some((t) => t.isDirty);
+  const question = hasDirty
+    ? "В проекте есть несохранённые изменения.\n\nЗакрыть проект без сохранения?"
+    : "Закрыть проект?";
+  if (!confirm(question)) return;
 
   currentRoot = "";
   rootPathEl.textContent = "";

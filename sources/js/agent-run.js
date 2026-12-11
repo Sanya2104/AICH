@@ -107,7 +107,6 @@ async function runAgent(task, preferredProvider) {
         break;
       }
 
-      // Мягкий nudge при длительном простое
       if (idleStreak >= AGENT_IDLE_LIMIT) {
         if (!nudgeUsed) {
           nudgeUsed = true;
@@ -237,7 +236,6 @@ async function runAgent(task, preferredProvider) {
         break;
       }
 
-      // done
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
         if (emptyMessage && !emptyDoneNudged) {
@@ -261,7 +259,6 @@ async function runAgent(task, preferredProvider) {
         break;
       }
 
-      // read_file — учёт повторов
       if (toolAction.action === "read_file" && toolAction.path) {
         fileReadCount[toolAction.path] =
           (fileReadCount[toolAction.path] || 0) + 1;
@@ -269,7 +266,6 @@ async function runAgent(task, preferredProvider) {
 
       history.push({ role: "assistant", content: JSON.stringify(toolAction) });
 
-      // Сохранение активной вкладки перед записью
       if (
         isWriteAction(toolAction) &&
         toolAction.path === getActiveFile() &&
@@ -297,7 +293,6 @@ async function runAgent(task, preferredProvider) {
         }
       }
 
-      // Критичные файлы AICH
       if (isCriticalSelfEdit(toolAction)) {
         const canProceed = confirm(
           `⚠ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
@@ -313,7 +308,6 @@ async function runAgent(task, preferredProvider) {
         }
       }
 
-      // Разрешение на действие
       let allowed;
       if (autoApprove) {
         allowed = showActionCardAuto(toolAction, agentReasoning);
@@ -342,7 +336,6 @@ async function runAgent(task, preferredProvider) {
         const resultText =
           "РЕЗУЛЬТАТ " + toolAction.action + ":\n" + execText.slice(0, 20000);
 
-        // Проверка «перезапись без изменений» для write_file
         if (
           toolAction.action === "write_file" &&
           execMeta.oldLength != null &&
@@ -441,24 +434,41 @@ async function runAgent(task, preferredProvider) {
         continue;
       }
 
-      // Синхронизация открытых вкладок и дерева файлов
+      // Синхронизация открытых вкладок с диском.
+      // ★ ФИКС №8 + №29: если в редакторе есть несохранённые правки —
+      //    предупреждаем и НЕ перезаписываем содержимое, независимо от того,
+      //    активна ли вкладка. Раньше неактивные грязные вкладки молча теряли
+      //    правки пользователя при write_file/apply_patch от агента.
       if (isWriteAction(toolAction) && toolAction.path) {
         const tabIdx = openTabs.findIndex((t) => t.path === toolAction.path);
         if (tabIdx >= 0) {
+          const tab = openTabs[tabIdx];
+          const wasActive = tabIdx === activeTabIndex;
+          const userHadChanges = tab.isDirty;
           try {
             const readRes = await window.ipcCall("read-file", {
               root: currentRoot,
               path: toolAction.path,
             });
             if (readRes.ok) {
-              openTabs[tabIdx].content = readRes.data;
-              openTabs[tabIdx].isDirty = false;
-              if (tabIdx === activeTabIndex) {
-                setEditorValue(readRes.data, toolAction.path);
-                updateContextUI();
+              if (userHadChanges) {
+                addMessage(
+                  "assistant",
+                  `⚠ ${toolAction.path}: файл изменён агентом, но в редакторе ` +
+                    `(${wasActive ? "активном" : "в фоне"}) есть несохранённые правки. ` +
+                    `Редактор НЕ перезагружен — сохраните свои изменения или перечитайте файл вручную.`,
+                  { isError: true },
+                );
+              } else {
+                tab.content = readRes.data;
+                tab.isDirty = false;
+                if (wasActive) {
+                  setEditorValue(readRes.data, toolAction.path);
+                  updateContextUI();
+                }
+                renderTabBar();
+                renderFileList();
               }
-              renderTabBar();
-              renderFileList();
             }
           } catch {}
         }
@@ -474,7 +484,6 @@ async function runAgent(task, preferredProvider) {
         }
       }
 
-      // Ключ для loop detection
       let key = toolAction.action;
       if (toolAction.action === "read_file") {
         key += `:${toolAction.path || ""}:${toolAction.offset || 0}`;
@@ -489,6 +498,8 @@ async function runAgent(task, preferredProvider) {
 
       if (isWriteAction(toolAction) && execRes.ok) {
         idleStreak = 0;
+      } else if (toolAction.action === "verify_syntax") {
+        // не инкрементим idleStreak
       } else if (
         toolAction.action === "read_file" ||
         toolAction.action === "list_dir" ||

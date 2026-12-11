@@ -21,6 +21,23 @@ async function gitRun(root, args) {
   });
 }
 
+// ★ ФИКС №24: отдельно проверяем наличие git в PATH.
+//    Иначе «git не установлен» маскируется под «не репозиторий».
+let _gitAvailabilityCache = null;
+async function checkGitAvailable() {
+  if (_gitAvailabilityCache !== null) return _gitAvailabilityCache;
+  try {
+    await execFileP("git", ["--version"], {
+      windowsHide: true,
+      timeout: 5000,
+    });
+    _gitAvailabilityCache = true;
+  } catch {
+    _gitAvailabilityCache = false;
+  }
+  return _gitAvailabilityCache;
+}
+
 async function isGitRepo(root) {
   try {
     await gitRun(root, ["rev-parse", "--is-inside-work-tree"]);
@@ -101,8 +118,19 @@ async function applyNumstat(root, files) {
 export async function getGitStatus(root) {
   if (!root) throw new Error("Не указан корень проекта");
 
+  // ★ ФИКС №24: различаем «git не установлен» и «не репозиторий».
+  const gitAvailable = await checkGitAvailable();
+  if (!gitAvailable) {
+    return {
+      isRepo: false,
+      branch: "",
+      files: [],
+      gitAvailable: false,
+    };
+  }
+
   if (!(await isGitRepo(root))) {
-    return { isRepo: false, branch: "", files: [] };
+    return { isRepo: false, branch: "", files: [], gitAvailable: true };
   }
 
   const branch = await getBranch(root);
@@ -119,7 +147,7 @@ export async function getGitStatus(root) {
   // Сортируем по пути для стабильности
   files.sort((a, b) => a.path.localeCompare(b.path));
 
-  return { isRepo: true, branch, files };
+  return { isRepo: true, branch, files, gitAvailable: true };
 }
 
 function buildUntrackedDiff(content) {
@@ -133,6 +161,10 @@ function buildUntrackedDiff(content) {
 export async function getGitDiff(root, relPath) {
   if (!root) throw new Error("Не указан корень проекта");
   if (!relPath) throw new Error("Не указан путь файла");
+
+  if (!(await checkGitAvailable())) {
+    return "";
+  }
 
   if (!(await isGitRepo(root))) {
     return "";

@@ -21,6 +21,7 @@ import {
   GREP_MAX_FILES,
   GREP_MAX_MATCHES,
   CODE_EXTENSIONS,
+  BINARY_EXTENSIONS,
   IGNORE_DIRS,
   SELF_CRITICAL_FILES,
 } from "./config.js";
@@ -150,9 +151,21 @@ export async function agentStep(
 }
 
 function tryApplyPatch(currentContent, search, replace) {
-  const occurrences = currentContent.split(search).length - 1;
+  // ★ ФИКС №20: нормализуем \r\n → \n у контента и search,
+  //    чтобы Windows-файлы матчились тем же search, что и Unix.
+  const normalizeCRLF = (s) => String(s ?? "").replace(/\r\n/g, "\n");
+  const content = normalizeCRLF(currentContent);
+  const srch = normalizeCRLF(search);
+  const repl = normalizeCRLF(replace);
+
+  // 1. Точный матч
+  const occurrences = content.split(srch).length - 1;
   if (occurrences === 1) {
-    return { ok: true, content: currentContent.replace(search, () => replace) };
+    const idx = content.indexOf(srch);
+    const out = content.slice(0, idx) + repl + content.slice(idx + srch.length);
+    // Возвращаем с исходными переносами, если файл был CRLF
+    const useCRLF = /\r\n/.test(currentContent);
+    return { ok: true, content: useCRLF ? out.replace(/\n/g, "\r\n") : out };
   }
   if (occurrences > 1) {
     return {
@@ -160,16 +173,22 @@ function tryApplyPatch(currentContent, search, replace) {
       error: `фрагмент встречается ${occurrences} раз. Расширь search.`,
     };
   }
-  const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const fuzzyRegexStr = escapedSearch.replace(/\s+/g, "\\s+");
+
+  // 2. Фаззи: пробелы/табы → [ \t]+, переносы строк → \s*\n\s*
+  // ★ ФИКС №20: не превращаем пробел в \s+ (иначе матчится \n и матч расползается).
+  const escapedSearch = srch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const fuzzyRegexStr = escapedSearch
+    .replace(/[ \t]+/g, "[ \\t]+")
+    .replace(/\n/g, "\\s*\\n\\s*");
   try {
     const regex = new RegExp(fuzzyRegexStr, "g");
-    const matches = [...currentContent.matchAll(regex)];
+    const matches = [...content.matchAll(regex)];
     if (matches.length === 1) {
-      return {
-        ok: true,
-        content: currentContent.replace(regex, () => replace),
-      };
+      const m = matches[0];
+      const out =
+        content.slice(0, m.index) + repl + content.slice(m.index + m[0].length);
+      const useCRLF = /\r\n/.test(currentContent);
+      return { ok: true, content: useCRLF ? out.replace(/\n/g, "\r\n") : out };
     }
     if (matches.length > 1) {
       return {
@@ -299,6 +318,9 @@ async function doGrep(root, toolAction) {
       const s = await stat(filePath);
       if (!s.isFile()) return;
       if (s.size > MAX_READ_BYTES) return;
+      // ★ ФИКС №22: не сканируем бинарники.
+      const ext = path.extname(filePath).toLowerCase();
+      if (BINARY_EXTENSIONS.has(ext)) return;
       const content = await readFile(filePath, "utf-8");
       scanned++;
       const lines = content.split("\n");
@@ -373,7 +395,7 @@ async function doVerifySyntax(root, toolAction) {
   };
 }
 
-async function doApplyPatch(root, toolAction, appRoot) {
+async function doApplyPatch(root, toolAction, appRoot, signal) {
   const relPath = toolAction.path;
   if (!relPath) throw new Error("Не указан путь для apply_patch");
   const patches = Array.isArray(toolAction.patches) ? toolAction.patches : [];
@@ -441,6 +463,13 @@ async function doApplyPatch(root, toolAction, appRoot) {
     applied.push(i + 1);
   }
 
+  // ★ ФИКС №7: если пользователь нажал «Отмена» — не пишем на диск.
+  if (signal?.aborted) {
+    const err = new Error("Отменено пользователем");
+    err.isCancelled = true;
+    throw err;
+  }
+
   await writeFile(fullPath, newContent, "utf-8");
   const syntax = await syntaxCheck(fullPath);
   if (!syntax.ok) {
@@ -470,30 +499,12 @@ async function doApplyPatch(root, toolAction, appRoot) {
   };
 }
 
-async function doWriteFile(root, toolAction, appRoot) {
+async function doWriteFile(root, toolAction, appRoot, signal) {
   const relPath = toolAction.path;
   if (!relPath) throw new Error("Не указан путь для write_file");
   const ext = path.extname(relPath).toLowerCase();
-  if (
-    [
-      ".ico",
-      ".png",
-      ".jpg",
-      ".jpeg",
-      ".gif",
-      ".webp",
-      ".bmp",
-      ".woff",
-      ".woff2",
-      ".ttf",
-      ".otf",
-      ".eot",
-      ".zip",
-      ".exe",
-      ".dll",
-      ".pdf",
-    ].includes(ext)
-  ) {
+  // ★ Синхронизировано с BINARY_EXTENSIONS.
+  if (BINARY_EXTENSIONS.has(ext)) {
     throw new Error(
       `write_file — текстовый. Файл ${relPath} бинарный (${ext}), запись текстом сломает его. 💡 Попроси пользователя положить вручную.`,
     );
@@ -505,6 +516,14 @@ async function doWriteFile(root, toolAction, appRoot) {
   } catch {}
   await mkdir(path.dirname(fullPath), { recursive: true });
   const content = String(toolAction.content ?? "");
+
+  // ★ ФИКС №7: если пользователь нажал «Отмена» — не пишем на диск.
+  if (signal?.aborted) {
+    const err = new Error("Отменено пользователем");
+    err.isCancelled = true;
+    throw err;
+  }
+
   await writeFile(fullPath, content, "utf-8");
   const syntax = await syntaxCheck(fullPath);
   if (!syntax.ok) {
@@ -538,7 +557,7 @@ async function doWriteFile(root, toolAction, appRoot) {
   };
 }
 
-export async function agentExecute(root, toolAction, appRoot) {
+export async function agentExecute(root, toolAction, appRoot, signal = null) {
   const { action } = toolAction;
   switch (action) {
     case "read_file":
@@ -550,9 +569,9 @@ export async function agentExecute(root, toolAction, appRoot) {
     case "verify_syntax":
       return await doVerifySyntax(root, toolAction);
     case "apply_patch":
-      return await doApplyPatch(root, toolAction, appRoot);
+      return await doApplyPatch(root, toolAction, appRoot, signal);
     case "write_file":
-      return await doWriteFile(root, toolAction, appRoot);
+      return await doWriteFile(root, toolAction, appRoot, signal);
     default:
       throw new Error(
         "Неизвестное действие: " +

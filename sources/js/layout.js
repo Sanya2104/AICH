@@ -9,9 +9,9 @@ let currentLayout = "hsplit";
 
 // ============ Секции ============
 
-function switchSection(name) {
+function switchSection(name, force = false) {
   if (!name) return;
-  if (currentSection === name) {
+  if (currentSection === name && !force) {
     // Повторный клик по активному разделу — ничего не делаем
     return;
   }
@@ -26,6 +26,13 @@ function switchSection(name) {
   document.querySelectorAll(".section").forEach((sec) => {
     sec.classList.toggle("section-active", sec.dataset.section === name);
   });
+
+  // ★ ФИКС: переприменяем текущую раскладку к этой секции.
+  //    Без этого при переключении Project(hsplit) → Agent видна старая
+  //    раскладка, т.к. setLayout применяет класс только к активной секции.
+  if (name === "project" || name === "agent") {
+    applyLayoutToSection(name, currentLayout);
+  }
 
   // Обновляем заголовок в топбаре
   updateTopbarTitle(name);

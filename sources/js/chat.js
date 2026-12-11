@@ -104,7 +104,19 @@ function escapeHtml(s) {
   return String(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+// ★ ФИКС №33: пропускаем только безопасные схемы в markdown-ссылках.
+//    Иначе javascript:alert(1) в assistant-ответе выполнится в WebView.
+function safeMarkdownUrl(url) {
+  const u = String(url || "").trim();
+  if (!u) return null;
+  if (/^(https?:|mailto:)/i.test(u)) return u;
+  if (u.startsWith("#")) return u;
+  return null;
 }
 
 function renderMarkdown(text) {
@@ -211,10 +223,12 @@ function renderMarkdown(text) {
   src = src.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   src = src.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
   src = src.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
-  src = src.replace(
-    /\[([^\]]+)\]\(([^)\s]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener">$1</a>',
-  );
+  // ★ ФИКС №33: безопасные ссылки.
+  src = src.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, linkText, rawUrl) => {
+    const safe = safeMarkdownUrl(rawUrl);
+    if (!safe) return `[${linkText}](${rawUrl})`;
+    return `<a href="${safe}" target="_blank" rel="noopener noreferrer">${linkText}</a>`;
+  });
 
   for (let i = 0; i < codeBlocks.length; i++) {
     src = src.replace(`\x00CODE${i}\x00`, codeBlocks[i]);
@@ -614,7 +628,16 @@ async function regenerateMessage(idx) {
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
       });
-    } else res = { ok: false, data: "Неизвестный режим" };
+    } else if (mode === "analyze-project-full") {
+      res = await window.ipcCall("analyze-project-full", {
+        root: ctx.root,
+        prompt: ctx.prompt,
+        preferredProvider: ctx.preferredProvider,
+        thinking: ctx.thinking,
+      });
+    } else {
+      res = { ok: false, data: "Неизвестный режим: " + mode };
+    }
     if (res.ok) {
       const r = res.data;
       if (r.content !== undefined) {

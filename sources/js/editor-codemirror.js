@@ -132,6 +132,10 @@ function createEditor(host, opts = {}) {
   const languageCompartment = new Compartment();
   const initialLang = getLanguageForPath(opts.initialPath || "");
 
+  // Флаг программных изменений: setValue/setCursor/setLanguage не должны
+  // триггерить onChange/onCursor → иначе каждый открытый файл сразу dirty.
+  const bridge = { _programmatic: false };
+
   const startState = EditorState.create({
     doc: opts.initialText || "",
     extensions: [
@@ -166,10 +170,18 @@ function createEditor(host, opts = {}) {
       aichTheme,
       languageCompartment.of(initialLang),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged && typeof opts.onChange === "function") {
+        if (
+          update.docChanged &&
+          !bridge._programmatic &&
+          typeof opts.onChange === "function"
+        ) {
           opts.onChange();
         }
-        if (update.selectionSet && typeof opts.onCursor === "function") {
+        if (
+          update.selectionSet &&
+          !bridge._programmatic &&
+          typeof opts.onCursor === "function"
+        ) {
           opts.onCursor();
         }
       }),
@@ -178,24 +190,39 @@ function createEditor(host, opts = {}) {
 
   const view = new EditorView({ state: startState, parent: host });
 
-  return {
+  Object.assign(bridge, {
     view,
     languageCompartment,
     getValue: () => view.state.doc.toString(),
     setValue: (v) => {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: v || "" },
-      });
+      bridge._programmatic = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: v || "" },
+        });
+      } finally {
+        bridge._programmatic = false;
+      }
     },
     setLanguage: (path) => {
-      const lang = getLanguageForPath(path || "");
-      view.dispatch({ effects: languageCompartment.reconfigure(lang) });
+      bridge._programmatic = true;
+      try {
+        const lang = getLanguageForPath(path || "");
+        view.dispatch({ effects: languageCompartment.reconfigure(lang) });
+      } finally {
+        bridge._programmatic = false;
+      }
     },
     getCursor: () => view.state.selection.main.head,
     setCursor: (pos) => {
       if (typeof pos !== "number" || pos < 0) return;
-      const clamped = Math.min(pos, view.state.doc.length);
-      view.dispatch({ selection: { anchor: clamped, head: clamped } });
+      bridge._programmatic = true;
+      try {
+        const clamped = Math.min(pos, view.state.doc.length);
+        view.dispatch({ selection: { anchor: clamped, head: clamped } });
+      } finally {
+        bridge._programmatic = false;
+      }
     },
     getSelection: () => {
       const sel = view.state.selection.main;
@@ -216,13 +243,20 @@ function createEditor(host, opts = {}) {
       if (line < 1) return;
       const safe = Math.min(line, view.state.doc.lines);
       const info = view.state.doc.line(safe);
-      view.dispatch({
-        selection: { anchor: info.from, head: info.from },
-        effects: EditorView.scrollIntoView(info.from, { y: "center" }),
-      });
+      bridge._programmatic = true;
+      try {
+        view.dispatch({
+          selection: { anchor: info.from, head: info.from },
+          effects: EditorView.scrollIntoView(info.from, { y: "center" }),
+        });
+      } finally {
+        bridge._programmatic = false;
+      }
       view.focus();
     },
-  };
+  });
+
+  return bridge;
 }
 
 // ─── Глобальный объект (как ожидает editor.js) ───
@@ -235,12 +269,22 @@ window.cm = {
 };
 
 // ─── Ждём, пока boot.js выставит window.onCmLoaded ───
+// ★ Ограничиваем polling: если boot.js упал до установки onCmLoaded,
+//   не крутим setTimeout вечно.
 (function waitForBoot() {
-  if (typeof window.onCmLoaded === "function") {
-    window.onCmLoaded();
-  } else {
-    setTimeout(waitForBoot, 30);
-  }
+  let attempts = 0;
+  const tick = () => {
+    if (typeof window.onCmLoaded === "function") {
+      window.onCmLoaded();
+      return;
+    }
+    if (attempts++ >= 300) {
+      console.warn("[CM6] onCmLoaded not set after 9s, giving up");
+      return;
+    }
+    setTimeout(tick, 30);
+  };
+  tick();
 })();
 
 console.log("[CM6] Loaded with syntax highlighting for ~15 languages");

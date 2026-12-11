@@ -9,7 +9,9 @@ export const SELF_CRITICAL_FILES = new Set([
   "main.css",
 ]);
 
-export const AI_TIMEOUT_MS = 30_000;
+// ★ ФИКС №31: 30с не хватало для reasoning-моделей (gpt-oss-120b и др.),
+//    из-за чего цепочка fallback упиралась в «Все AI-провайдеры недоступны».
+export const AI_TIMEOUT_MS = 60_000;
 
 export const AI_PROVIDERS = [
   {
@@ -119,6 +121,8 @@ export const GREP_MAX_MATCHES = 50;
 export const AI_IGNORE_FILE = ".aiignore";
 export const SEARCH_MAX_RESULTS = 300;
 
+export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
+
 export const THINKING_INSTRUCTION =
   "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
   "<thinking>...</thinking> — там перечисли шаги анализа, рассмотри варианты, отметь ключевые детали. " +
@@ -189,6 +193,61 @@ export const CODE_EXTENSIONS = new Set([
   ".webp",
   ".ico",
   ".bmp",
+]);
+
+export const BINARY_EXTENSIONS = new Set([
+  ".ico",
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".bmp",
+  ".tiff",
+  ".tif",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".otf",
+  ".eot",
+  ".zip",
+  ".7z",
+  ".rar",
+  ".tar",
+  ".gz",
+  ".bz2",
+  ".xz",
+  ".exe",
+  ".dll",
+  ".so",
+  ".dylib",
+  ".a",
+  ".lib",
+  ".o",
+  ".obj",
+  ".class",
+  ".jar",
+  ".pyc",
+  ".pyo",
+  ".wasm",
+  ".bin",
+  ".dat",
+  ".pdf",
+  ".doc",
+  ".docx",
+  ".xls",
+  ".xlsx",
+  ".ppt",
+  ".pptx",
+  ".mp3",
+  ".mp4",
+  ".wav",
+  ".ogg",
+  ".webm",
+  ".avi",
+  ".mov",
+  ".mkv",
+  ".flac",
 ]);
 
 export const IGNORE_DIRS = new Set([

@@ -1,7 +1,7 @@
 // sources/server/search.js
 // Поиск по содержимому файлов проекта.
 
-import { SEARCH_MAX_RESULTS } from "./config.js";
+import { SEARCH_MAX_RESULTS, BINARY_EXTENSIONS } from "./config.js";
 import { listFiles, readFileInRoot } from "./fs.js";
 
 export async function searchInProject(root, query, options = {}) {
@@ -25,6 +25,10 @@ export async function searchInProject(root, query, options = {}) {
   let scanned = 0;
   for (const f of files) {
     if (results.length >= maxResults) break;
+    // ★ ФИКС №22: не сканируем бинарники.
+    const dot = f.path.lastIndexOf(".");
+    const ext = dot >= 0 ? f.path.slice(dot).toLowerCase() : "";
+    if (BINARY_EXTENSIONS.has(ext)) continue;
     scanned++;
     try {
       const content = await readFileInRoot(root, f.path);
