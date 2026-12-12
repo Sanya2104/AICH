@@ -14,16 +14,12 @@ function setBusy(isBusy) {
   thinkModeEl.disabled = isBusy;
   quickBtn.disabled = isBusy;
   fullBtn.disabled = isBusy;
-
-  // ★ ФИКС: cancelBtn должна быть видна при активности
   cancelBtn.style.display = isBusy ? "" : "none";
   if (!isBusy) cancelBtn.disabled = false;
-
   updateSelectionButton();
 }
 
 function startProgressTimer(prefix) {
-  // ★ ФИКС: очистка старого таймера перед запуском нового
   stopProgressTimer();
   progressStartedAt = Date.now();
   progressTimer = setInterval(() => {
@@ -31,7 +27,6 @@ function startProgressTimer(prefix) {
     projectProgressEl.textContent = `${prefix} ${s}с`;
   }, 1000);
 }
-
 function stopProgressTimer() {
   if (progressTimer) {
     clearInterval(progressTimer);
@@ -344,7 +339,10 @@ function replaceMessage(msg) {
 function renderMessage(msg, idx) {
   const el = document.createElement("div");
   el.className = "chat-message " + (msg.isError ? "error" : msg.role);
-  if (msg.isPending) el.classList.add("pending");
+
+  const hasLogs = msg.progressLog && msg.progressLog.length > 0;
+
+  if (msg.isPending && !hasLogs) el.classList.add("pending");
   if (msg.isSummary) el.classList.add("summary-message");
   if (msg.role === "user" && editingMessageIdx === idx)
     el.classList.add("editing");
@@ -442,6 +440,61 @@ function renderMessage(msg, idx) {
       }
     });
   }
+
+  if (hasLogs) {
+    const logWrap = document.createElement("details");
+    logWrap.className = "progress-log-details";
+    if (msg.isPending) logWrap.open = true;
+
+    const summary = document.createElement("summary");
+    summary.className = "progress-log-summary";
+    const stepCount = msg.progressLog.length;
+    summary.textContent = msg.isPending
+      ? `⚙ Выполняется... (${stepCount} этапов)`
+      : `⚙ История этапов (${stepCount})`;
+    logWrap.appendChild(summary);
+
+    const listWrap = document.createElement("div");
+    listWrap.className = "progress-log";
+
+    const showAll = !msg.isPending;
+    const displayLogs = showAll ? msg.progressLog : msg.progressLog.slice(-5);
+
+    if (!showAll && msg.progressLog.length > 5) {
+      const hiddenInfo = document.createElement("div");
+      hiddenInfo.className = "progress-item hidden-info";
+      hiddenInfo.innerHTML = `<span>… скрыто ${msg.progressLog.length - 5} предыдущих этапов</span>`;
+      listWrap.appendChild(hiddenInfo);
+    }
+
+    displayLogs.forEach((step, i) => {
+      const isLast = i === displayLogs.length - 1;
+      const isActive = msg.isPending && isLast;
+
+      const item = document.createElement("div");
+      item.className = "progress-item " + (isActive ? "active" : "done");
+
+      if (isActive) {
+        const spinner = document.createElement("div");
+        spinner.className = "spinner";
+        item.appendChild(spinner);
+      } else {
+        const check = document.createElement("span");
+        check.className = "check";
+        check.textContent = "✓";
+        item.appendChild(check);
+      }
+
+      const text = document.createElement("span");
+      text.textContent = step.text;
+      item.appendChild(text);
+      listWrap.appendChild(item);
+    });
+
+    logWrap.appendChild(listWrap);
+    body.appendChild(logWrap);
+  }
+
   el.appendChild(body);
 
   if (msg.filesUsed && msg.filesUsed.length) {
@@ -534,7 +587,7 @@ async function resendUserMessage(idx) {
   const msg = chatHistory[idx];
   if (!msg || msg.role !== "user") return;
   const text = String(msg.content || "").trim();
-  if (!text) return;
+  if (!text && !msg.savedContext) return;
 
   const hasFollowing = chatHistory.length > idx + 1;
   if (hasFollowing) {
@@ -546,11 +599,34 @@ async function resendUserMessage(idx) {
       return;
   }
 
+  const ctx = msg.savedContext;
+
   chatHistory.splice(idx);
   editingMessageIdx = -1;
   renderChat();
   saveState();
 
+  // ★ Если у сообщения был сохранён контекст (Полный/Быстрый/Кастомный), восстанавливаем его
+  if (
+    ctx &&
+    (ctx.mode === "analyze-project" ||
+      ctx.mode === "analyze-project-full" ||
+      ctx.mode === "ask")
+  ) {
+    await runChatRequest({
+      mode: ctx.mode,
+      prompt: ctx.prompt,
+      code: ctx.code,
+      filePath: ctx.filePath,
+      root: ctx.root,
+      thinking: ctx.thinking,
+      preferredProvider: ctx.preferredProvider,
+      userLabel: msg.content,
+    });
+    return;
+  }
+
+  // Фоллбэк для старых сообщений без контекста
   chatInputEl.value = text;
   resizeChatInput();
   chatInputEl.focus();
@@ -611,6 +687,7 @@ async function regenerateMessage(idx) {
   msg.content = "";
   msg.reasoning = "";
   msg.isError = false;
+  msg.progressLog = [];
   replaceMessageAt(idx, msg);
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";

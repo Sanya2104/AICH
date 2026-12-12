@@ -15,20 +15,39 @@ async function runChatRequest(opts) {
 
   if (busy) return;
 
-  if (userLabel) addMessage("user", userLabel);
+  // ★ Формируем контекст для сообщения пользователя
+  let userMsgContext = null;
+  if (mode === "ask") {
+    userMsgContext = {
+      mode: "ask",
+      prompt,
+      code,
+      filePath,
+      preferredProvider,
+      thinking,
+    };
+  } else {
+    userMsgContext = { mode, prompt, root, preferredProvider, thinking };
+  }
 
-  const assistantMsg = addMessage("assistant", "", { isPending: true });
+  if (userLabel) {
+    // ★ Прикрепляем контекст к сообщению пользователя
+    addMessage("user", userLabel, { savedContext: userMsgContext });
+  }
+
+  const assistantMsg = addMessage("assistant", "", {
+    isPending: true,
+    progressLog: [],
+  });
   setBusy(true);
   startProgressTimer(thinking ? "🧠 Думаю…" : "Запрос…");
 
   let res;
   let savedContext;
-  const ipcAction =
-    mode === "analyze-project"
-      ? "analyze-project"
-      : mode === "analyze-project-full"
-        ? "analyze-project-full"
-        : "ask-ai";
+
+  let ipcAction = "ask-ai";
+  if (mode === "analyze-project") ipcAction = "analyze-project";
+  else if (mode === "analyze-project-full") ipcAction = "analyze-project-full";
 
   if (mode === "ask") {
     savedContext = {
@@ -41,10 +60,7 @@ async function runChatRequest(opts) {
     };
   } else {
     savedContext = {
-      mode:
-        mode === "analyze-project-full"
-          ? "analyze-project-full"
-          : "analyze-project",
+      mode: mode,
       prompt,
       root,
       preferredProvider,
@@ -88,6 +104,7 @@ async function runChatRequest(opts) {
       content: isCancelled ? "Отменено." : "Не удалось:\n" + errMsg,
       isError: true,
       timestamp: Date.now(),
+      progressLog: assistantMsg.progressLog,
     };
   } else if (mode === "ask") {
     const { content, reasoning, provider } = res.data;
@@ -98,10 +115,10 @@ async function runChatRequest(opts) {
       provider,
       timestamp: Date.now(),
       savedContext,
+      progressLog: assistantMsg.progressLog,
     };
   } else {
     const { answer, reasoning } = res.data;
-    // ★ ФИКС: безопасная проверка filesUsed
     let filesUsed = res.data.filesUsed;
     if (!Array.isArray(filesUsed)) filesUsed = [];
 
@@ -114,13 +131,13 @@ async function runChatRequest(opts) {
       filesUsed,
       timestamp: Date.now(),
       savedContext,
+      progressLog: assistantMsg.progressLog,
     };
   }
 
   replaceMessageAt(idx, chatHistory[idx]);
   saveState();
 
-  // ★ ФИКС: фокус только если нет открытых модалок
   if (
     typeof commandPalette === "undefined" ||
     !commandPalette.classList.contains("open")

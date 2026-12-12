@@ -9,7 +9,7 @@ export const SELF_CRITICAL_FILES = new Set([
   "main.css",
 ]);
 
-export const AI_TIMEOUT_MS = 60_000;
+export const AI_TIMEOUT_MS = 45_000;
 
 export const AI_PROVIDERS = [
   {
@@ -85,37 +85,29 @@ export const AI_PROVIDERS = [
     priority: 8,
     cooldownMs: 60_000,
   },
-  {
-    id: "keylessai",
-    name: "KeylessAI (Proxy)",
-    endpoint: "https://keylessai.thryx.workers.dev/v1/chat/completions",
-    auth: null,
-    model: "gpt-4o",
-    priority: 9,
-    cooldownMs: 30_000,
-  },
 ];
 
 export const MAX_READ_BYTES = 1024 * 1024;
 export const MAX_FILES = 5000;
 export const MAX_DEPTH = 15;
 
-// ★ СНИЖЕННЫЕ ЛИМИТЫ (было 12000/30000/120/6/200)
-// Провайдеры (особенно free) часто падают с 413 при больших контекстах.
 export const SINGLE_FILE_CHARS = 8_000;
 export const MAX_FILES_IN_MAP = 80;
 export const MAX_FILE_CONTEXT_CHARS = 8_000;
 export const MAX_TOTAL_CONTEXT_CHARS = 20_000;
 export const MAX_PICKED_FILES = 5;
-export const FULL_ANALYSIS_MAX_FILES = 150;
-export const FULL_ANALYSIS_BATCH_FILES = 4;
-export const FULL_ANALYSIS_BATCH_CHARS = 20_000;
-export const FULL_ANALYSIS_PER_FILE_CHARS = 8_000;
-export const FULL_ANALYSIS_FINDING_MAX_CHARS = 1200;
-export const FULL_ANALYSIS_MAX_REDUCE_CHARS = 10_000;
-export const FULL_ANALYSIS_CONCURRENCY = 2;
 
-// ★ СНИЖЕННЫЕ ЛИМИТЫ АГЕНТА (было 40/15000/100000)
+export const FULL_ANALYSIS_MAX_FILES = 500;
+
+export const FULL_ANALYSIS_BATCH_FILES = 10;
+export const FULL_ANALYSIS_BATCH_CHARS = 45_000;
+export const FULL_ANALYSIS_PER_FILE_CHARS = 10_000;
+export const FULL_ANALYSIS_FINDING_MAX_CHARS = 2000;
+
+// ★ УМЕНЬШИЛИ ДО 10 000 (для скорости)
+export const FULL_ANALYSIS_MAX_REDUCE_CHARS = 10_000;
+export const FULL_ANALYSIS_CONCURRENCY = 1;
+
 export const AGENT_HISTORY_KEEP = 20;
 export const AGENT_TOOL_RESULT_MAX = 8_000;
 export const AGENT_CONTEXT_CHARS_LIMIT = 40_000;
@@ -127,8 +119,6 @@ export const SEARCH_MAX_RESULTS = 300;
 export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_CONCURRENT_IPC = 100;
-
-// ★ Сколько сообщений оставлять при аварийной обрезке (413 от провайдера)
 export const AI_EMERGENCY_KEEP_MSGS = 4;
 
 export const THINKING_INSTRUCTION =

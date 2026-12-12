@@ -1,6 +1,5 @@
 // sources/server/ipc.js
-// IPC-роутер. ВАЖНО: onIpcMessage — НЕблокирующий, чтобы cancel-analysis
-// проходил даже во время висящих agent-step/analyze.
+// IPC-роутер.
 
 import path from "path";
 import { platform } from "node:os";
@@ -38,13 +37,10 @@ import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 
 const execAsync = promisify(exec);
 
-// ★ ФИКС №4: Map для параллельных задач.
 const activeJobs = new Map();
-// ★ ФИКС №11: счётчик активных IPC-запросов (анти-DoS).
 let activeIpcCount = 0;
 
 // ─── Диалог выбора папки ───
-
 async function pickFolderWindows() {
   const script = `
 Add-Type -AssemblyName System.Windows.Forms
@@ -55,7 +51,6 @@ $res = $d.ShowDialog()
 if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }
 `;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
-  // ★ ФИКС №7: try/catch
   try {
     const { stdout } = await execAsync(
       `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
@@ -105,7 +100,6 @@ async function pickFolder() {
 }
 
 // ─── Диалог выбора файла ───
-
 async function pickFileWindows() {
   const script = `
 Add-Type -AssemblyName System.Windows.Forms
@@ -116,7 +110,6 @@ $res = $f.ShowDialog()
 if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName }
 `;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
-  // ★ ФИКС №7: try/catch
   try {
     const { stdout } = await execAsync(
       `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
@@ -162,7 +155,6 @@ async function pickFile() {
   else if (os === "darwin") file = await pickFileMac();
   else file = await pickFileLinux();
   if (!file) throw new Error("Файл не выбран");
-  // ★ ФИКС №1: регистрируем путь в whitelist.
   registerAllowedPath(file);
   return file;
 }
@@ -182,11 +174,9 @@ async function validateRoot(rawRoot) {
 }
 
 // ─── Обработка одного сообщения ───
-
 async function processIpcMessage(req, webview, appRoot) {
   const { id, action, payload } = req;
 
-  // ★ ФИКС №11: защита от флуда
   if (activeIpcCount >= MAX_CONCURRENT_IPC) {
     try {
       webview.evaluateScript(
@@ -197,7 +187,6 @@ async function processIpcMessage(req, webview, appRoot) {
   }
   activeIpcCount++;
 
-  // ★ ФИКС №5: null вместо undefined
   const reply = (ok, data) => {
     try {
       webview.evaluateScript(
@@ -207,7 +196,6 @@ async function processIpcMessage(req, webview, appRoot) {
       console.error("[IPC] reply failed:", e.message);
     }
   };
-  // ★ ФИКС №5: null вместо undefined
   const progress = (phase, msg) => {
     try {
       webview.evaluateScript(
@@ -231,13 +219,11 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "read-file": {
-        // ★ ФИКС №3: validateRoot
         const root = await validateRoot(payload.root);
         result = await readFileInRoot(root, payload.path);
         break;
       }
       case "read-image": {
-        // ★ ФИКС №3: validateRoot
         const root = await validateRoot(payload.root);
         result = await readImageInRoot(root, payload.path);
         break;
@@ -252,14 +238,12 @@ async function processIpcMessage(req, webview, appRoot) {
         result = await writeFileAbsolute(payload.path, payload.content);
         break;
       case "save-file": {
-        // ★ ФИКС №3: validateRoot
         const root = await validateRoot(payload.root);
         const relPath = payload.path;
         if (!relPath) throw new Error("Не указан путь для save-file");
         const fullPath = resolveInsideRoot(root, relPath);
         await mkdir(path.dirname(fullPath), { recursive: true });
         const content = String(payload.content ?? "");
-        // ★ ФИКС №2: проверка размера в байтах
         const byteLen = Buffer.byteLength(content, "utf-8");
         if (byteLen > MAX_SAVE_BYTES) {
           throw new Error(
@@ -310,7 +294,6 @@ async function processIpcMessage(req, webview, appRoot) {
         result = { watching: false };
         break;
       case "search-in-project": {
-        // ★ ФИКС №3: validateRoot
         const root = await validateRoot(payload.root);
         result = await searchInProject(
           root,
@@ -320,7 +303,6 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "replace-in-file": {
-        // ★ ФИКС №3: validateRoot
         const root = await validateRoot(payload.root);
         result = await replaceInFile(
           root,
@@ -332,7 +314,6 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "replace-in-project": {
-        // ★ ФИКС №3: validateRoot
         const root = await validateRoot(payload.root);
         result = await replaceInProject(
           root,
@@ -367,7 +348,6 @@ async function processIpcMessage(req, webview, appRoot) {
               cwd: process.cwd(),
               windowsHide: false,
             });
-            // ★ ФИКС №6: надёжное завершение
             child.on("spawn", () => {
               setTimeout(() => process.exit(0), 200);
             });
@@ -401,6 +381,7 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "analyze-project": {
+        console.log("[IPC] Running analyze-project (Quick)");
         const job = { controller: new AbortController() };
         activeJobs.set(id, job);
         try {
@@ -418,6 +399,7 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "analyze-project-full": {
+        console.log("[IPC] Running analyze-project-full (Full)");
         const job = { controller: new AbortController() };
         activeJobs.set(id, job);
         try {
@@ -510,8 +492,6 @@ async function processIpcMessage(req, webview, appRoot) {
     activeIpcCount--;
   }
 }
-
-// ─── Регистрация IPC ───
 
 export function registerIpcHandlers(webview, appRoot) {
   webview.onIpcMessage((message) => {

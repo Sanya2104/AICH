@@ -164,7 +164,6 @@ let agentRunning = false;
 let selfEdit = false;
 let currentSessionId = "";
 let settingsPanelOpen = false;
-// ★ Ширины панелей (сохраняются в state, восстанавливаются при старте).
 let savedSidebarWidth = null;
 let savedGitSidebarWidth = null;
 let savedAgentSessionsWidth = null;
@@ -184,17 +183,19 @@ const AGENT_HARD_LIMIT_MAX = 100;
 const AGENT_LOOP_WINDOW = 3;
 const AGENT_IDLE_LIMIT = 25;
 const AGENT_PROGRESS_WINDOW = 5;
-const AGENT_CONTEXT_CHARS_LIMIT = 100_000;
+const AGENT_CONTEXT_CHARS_LIMIT = 40_000;
 const CHAT_INPUT_MAX_HEIGHT = 240;
 const PATCH_PREVIEW_CHARS = 1200;
 const TOKENS_WARN = 4000;
 const TOKENS_DANGER = 8000;
 const COLLAPSE_CODE_LINES = 15;
 const SUMMARY_KEEP_LAST = 6;
-const IPC_TIMEOUT_MS = 600_000;
+
+// ★ Увеличили таймаут до 1 часа (3 600 000 мс)
+const IPC_TIMEOUT_MS = 3_600_000;
+
 const STATE_SAVE_MAX_BYTES = 4 * 1024 * 1024;
 
-// ★ Расширения, которые открываются в просмотрщике изображений.
 const IMAGE_EXTENSIONS = new Set([
   ".png",
   ".jpg",
@@ -284,10 +285,6 @@ function langFor(p) {
   return null;
 }
 
-// ★ Общие HTML-escape утилиты.
-//   Используются в chat.js (renderMarkdown), editor-preview-xml.js,
-//   editor-preview-md.js — вынесены сюда, чтобы не зависеть от порядка
-//   подключения preview-файлов.
 function xmlEscapeAttr(s) {
   return String(s)
     .replace(/&/g, "&amp;")
@@ -331,7 +328,7 @@ window.ipcCall = (action, payload = {}) =>
         pending.delete(id);
         resolve({
           ok: false,
-          data: "Таймаут ответа сервера (600 сек). Возможно, провайдер завис.",
+          data: "Таймаут ответа сервера (1 час). Провайдер завис или не отвечает.",
         });
       }
     }, IPC_TIMEOUT_MS);
@@ -348,8 +345,27 @@ window.onIpcResponse = (id, ok, data) => {
     item.resolve({ ok, data });
   }
 };
+
 window.onIpcProgress = (id, phase, msg) => {
-  projectProgressEl.textContent = msg;
+  if (projectProgressEl) projectProgressEl.textContent = msg;
+
+  for (let i = chatHistory.length - 1; i >= 0; i--) {
+    const m = chatHistory[i];
+    if (m.role === "assistant" && m.isPending) {
+      if (!m.progressLog) m.progressLog = [];
+      const last = m.progressLog[m.progressLog.length - 1];
+      if (last && last.text === msg) return;
+
+      m.progressLog.push({ phase, text: msg });
+
+      if (m.progressLog.length > 500) m.progressLog.shift();
+
+      if (typeof replaceMessageAt === "function") {
+        replaceMessageAt(i, m);
+      }
+      break;
+    }
+  }
 };
 
 // ============ Sessions ============
@@ -438,11 +454,9 @@ function saveState() {
       agentMaxSteps: getAgentHardLimit(),
       currentSessionId,
       settingsPanelOpen,
-      // ★ Ширины панелей.
       sidebarWidth: savedSidebarWidth,
       gitSidebarWidth: savedGitSidebarWidth,
       agentSessionsWidth: savedAgentSessionsWidth,
-      // ★ XML/MD-preview: открыта ли панель.
       xmlPreviewOpen: !!xmlPreviewOpen,
       mdPreviewOpen: !!mdPreviewOpen,
     };
@@ -476,7 +490,6 @@ function loadState() {
 async function restoreSession() {
   const saved = loadState();
 
-  // 1. Sessions: восстановить текущую сессию (или создать новую)
   if (saved && saved.currentSessionId) {
     const sessions = loadSessions();
     if (sessions.find((s) => s.id === saved.currentSessionId)) {
@@ -499,7 +512,6 @@ async function restoreSession() {
     }
   }
 
-  // 2. Загрузить сообщения текущей сессии
   const messages = loadSessionMessages(currentSessionId);
   if (messages.length) {
     chatHistory.length = 0;
@@ -521,14 +533,12 @@ async function restoreSession() {
 
   renderSessionsList();
 
-  // 3. Имя сессии
   const sessions = loadSessions();
   const cur = sessions.find((s) => s.id === currentSessionId);
   if (cur && sessionNameEl) sessionNameEl.textContent = cur.name;
 
   if (!saved) return;
 
-  // ★ Ширины панелей (Проект / Git / ИИ).
   if (Number.isFinite(saved.sidebarWidth) && saved.sidebarWidth > 0) {
     const w = Math.max(220, Math.min(600, saved.sidebarWidth));
     savedSidebarWidth = w;
@@ -584,7 +594,6 @@ async function restoreSession() {
     mdPreviewOpen = true;
   }
 
-  // 4. Восстановить проект (если был)
   if (saved.currentRoot) {
     try {
       await loadRoot(saved.currentRoot, { silent: true });
@@ -593,7 +602,6 @@ async function restoreSession() {
     }
   }
 
-  // 5. Восстановить вкладки — и проектные, и внешние.
   const wantedTabs = Array.isArray(saved.openTabs)
     ? saved.openTabs
     : saved.activeFile

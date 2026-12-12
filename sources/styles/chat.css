@@ -572,6 +572,113 @@
   margin-top: 4px;
 }
 
+/* ============ Progress log (этапы генерации) ============ */
+.progress-log-details {
+  margin-top: 10px;
+  background: #1e1e1e;
+  border-radius: 6px;
+  border: 1px solid #333;
+  overflow: hidden;
+}
+.progress-log-summary {
+  padding: 8px 14px;
+  font-size: 12px;
+  color: #888;
+  cursor: pointer;
+  user-select: none;
+  background: #252526;
+  font-family: "Consolas", monospace;
+  list-style: none;
+  display: flex;
+  align-items: center;
+}
+.progress-log-summary:hover {
+  color: #ccc;
+}
+.progress-log-summary::-webkit-details-marker {
+  display: none;
+}
+.progress-log-summary::before {
+  content: "▶ ";
+  font-size: 9px;
+  margin-right: 6px;
+  color: #888;
+  transition: color 0.1s ease;
+}
+.progress-log-details[open] .progress-log-summary::before {
+  content: "▼ ";
+}
+.progress-log-summary:hover::before {
+  color: #ccc;
+}
+.progress-log {
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid #333;
+
+  /* ★ Добавлен скролл и лимит высоты */
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* Кастомизация скроллбара для лога (чтобы не сливался с фоном) */
+.progress-log::-webkit-scrollbar {
+  width: 6px;
+}
+.progress-log::-webkit-scrollbar-track {
+  background: transparent;
+}
+.progress-log::-webkit-scrollbar-thumb {
+  background: #444;
+  border-radius: 3px;
+}
+.progress-log::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+.progress-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: #888;
+  font-family: "Consolas", monospace;
+  line-height: 1.4;
+}
+.progress-item.active {
+  color: #ccc;
+}
+.progress-item .spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #444;
+  border-top-color: #0e639c;
+  border-radius: 50%;
+  animation: chat-spin 1s linear infinite;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.progress-item .check {
+  color: #4a7;
+  font-weight: bold;
+  flex-shrink: 0;
+  width: 12px;
+  text-align: center;
+  margin-top: 1px;
+}
+.progress-item.hidden-info {
+  color: #666;
+  font-style: italic;
+  padding-left: 20px;
+}
+@keyframes chat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ============ Pending dots ============ */
 .chat-message.pending .content::after {
   content: ".*...........";

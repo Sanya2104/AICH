@@ -48,18 +48,14 @@ function extractThinking(text) {
   return { reasoning: "", answer: text };
 }
 
-// ★ Аварийная обрезка истории: оставляем system + первые user-сообщения + последние N.
 function emergencyTruncate(messages, keepMsgs = AI_EMERGENCY_KEEP_MSGS) {
   if (messages.length <= keepMsgs + 1) return messages;
-
   const systemMsg = messages.find((m) => m.role === "system");
   const nonSystem = messages.filter((m) => m.role !== "system");
   const tail = nonSystem.slice(-keepMsgs);
-
   return systemMsg ? [systemMsg, ...tail] : tail;
 }
 
-// ★ Надёжный HTTP-запрос с ЖЁСТКИМ внешним таймаутом (req.destroy через setTimeout).
 function requestUrl(url, headers, body, timeoutMs, signal) {
   return new Promise((resolve, reject) => {
     let urlObj;
@@ -148,7 +144,17 @@ export async function callAIWithFallback(
   });
 
   const errors = [];
+  const startTime = Date.now();
+
+  // ★ УМЕНЬШИЛИ ДО 90 СЕКУНД (чтобы не ждать по 4 минуты)
+  const GLOBAL_FALLBACK_TIMEOUT = 90_000;
+
   for (const provider of ordered) {
+    if (Date.now() - startTime > GLOBAL_FALLBACK_TIMEOUT) {
+      errors.push("Превышен общий таймаут fallback-цепочки (1.5 минуты)");
+      break;
+    }
+
     if (!isProviderAvailable(provider.id)) {
       errors.push(`${provider.name}: в кулдауне`);
       continue;
@@ -180,7 +186,6 @@ export async function callAIWithFallback(
       );
       console.log(`[AI] ← ${provider.name}: HTTP ${response.status}`);
 
-      // ★ ФИКС: при 413 делаем аварийную обрезку и один ретрай
       if (response.status === 413) {
         console.warn(`[AI] ${provider.name}: 413, аварийная обрезка истории…`);
         finalMessages = emergencyTruncate(
@@ -192,7 +197,7 @@ export async function callAIWithFallback(
           model: provider.model,
           messages: finalMessages,
           temperature: options.temperature ?? 0.2,
-          max_tokens: options.max_tokens ?? 4096, // Уменьшаем и ответ
+          max_tokens: options.max_tokens ?? 4096,
         });
 
         response = await requestUrl(
@@ -257,7 +262,6 @@ export async function callAIWithFallback(
         ? nativeReasoning || parsed.reasoning || ""
         : "";
 
-      // ★ Если модель упёрлась в лимит токенов — предупреждаем
       if (finishReason === "length") {
         console.warn(
           `[AI] ${provider.name}: ответ обрезан по max_tokens (finish_reason=length)`,
@@ -288,7 +292,8 @@ export async function callAIWithFallback(
   }
 
   throw new Error(
-    "Все AI-провайдеры недоступны. Попробуйте позже.\n" + errors.join("\n"),
+    "Все AI-провайдеры недоступны или превышен таймаут. Попробуйте позже.\n" +
+      errors.join("\n"),
   );
 }
 

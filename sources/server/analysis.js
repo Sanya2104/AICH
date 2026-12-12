@@ -1,6 +1,5 @@
 // sources/server/analysis.js
 // Быстрый и полный анализ проекта. Использует fs.js и ai.js.
-// ★ ФИКС: уменьшенные батчи + агрессивное деление при переполнении.
 
 import {
   MAX_FILES_IN_MAP,
@@ -219,7 +218,9 @@ async function mapBatch(batch, userPrompt, signal, preferredProvider) {
     } catch {}
   }
   if (!context) return { findings: "", filesRead: [] };
-  const prompt = `Задача: ${userPrompt}\n\nНайди во фрагментах ВСЁ по теме. Компактно (до ${FULL_ANALYSIS_FINDING_MAX_CHARS} симв.):\n- путь:строка → что нашёл\n\nЕсли ничего — ответь ровно: NOTHING\n\nФайлы:\n${context}`;
+
+  const prompt = `Задача: ${userPrompt}\n\nПроведи аудит этих файлов. Найди: синтаксические ошибки, баги, проблемы архитектуры, дублирование, потенциальные уязвимости (SQL-инъекции, XSS, path traversal), утечки памяти/ресурсов, отсутствие обработки ошибок.\n\nФормат: путь:строка → проблема (кратко). Если файл чистый — не упоминай. Уложись в ${FULL_ANALYSIS_FINDING_MAX_CHARS} символов.\n\nФайлы:\n${context}`;
+
   try {
     const r = await callAI(SYSTEM_PROMPT, prompt, signal, preferredProvider);
     const trimmed = (r.content || "").trim();
@@ -230,7 +231,6 @@ async function mapBatch(batch, userPrompt, signal, preferredProvider) {
     };
   } catch (e) {
     if (e.isCancelled) throw e;
-    // ★ ФИКС: при ошибке рекурсивно делим батч, но обрабатываем ОБЕ половины.
     if (batch.paths.length > 1) {
       const half = Math.ceil(batch.paths.length / 2);
       const first = batch.paths.slice(0, half);
@@ -282,26 +282,32 @@ export async function analyzeProjectFull(
   const ranked = [...files].sort((a, b) => priorityScore(b) - priorityScore(a));
   const toAnalyze = ranked.slice(0, FULL_ANALYSIS_MAX_FILES);
   const skipped = Math.max(0, files.length - toAnalyze.length);
+
   const batches = makeBatches(toAnalyze).map((b) => ({ ...b, root }));
   const total = batches.length;
+
   progress(
     "plan",
     `Файлов: ${toAnalyze.length}, пачек: ${total}${skipped ? ` (ещё ${skipped} не влезли)` : ""}`,
   );
+
   const results = new Array(total);
   let nextIdx = 0,
     completed = 0,
     processed = 0;
+
   const worker = async () => {
     while (true) {
       if (signal && signal.aborted) return;
       const i = nextIdx++;
       if (i >= total) return;
       const batch = batches[i];
+
       progress(
         "batch",
-        `${completed}/${total} готово · сейчас: ${batch.paths[0]}${batch.paths.length > 1 ? " … " + batch.paths[batch.paths.length - 1] : ""}`,
+        `[${completed + 1}/${total}] ${batch.paths[0]}${batch.paths.length > 1 ? " … " + batch.paths[batch.paths.length - 1] : ""}`,
       );
+
       try {
         const r = await mapBatch(batch, userPrompt, signal, preferredProvider);
         results[i] = r;
@@ -314,11 +320,13 @@ export async function analyzeProjectFull(
         };
       } finally {
         completed++;
-        if (!(signal && signal.aborted))
-          progress("batch", `${completed}/${total} готово`);
+        if (completed < total && !(signal && signal.aborted)) {
+          await new Promise((r) => setTimeout(r, 2000));
+        }
       }
     }
   };
+
   await Promise.all(
     Array.from({ length: Math.min(FULL_ANALYSIS_CONCURRENCY, total) }, worker),
   );
@@ -327,6 +335,7 @@ export async function analyzeProjectFull(
     err.isCancelled = true;
     throw err;
   }
+
   const allFindings = [];
   const filesWithFindings = new Set();
   for (let i = 0; i < results.length; i++) {
@@ -339,44 +348,46 @@ export async function analyzeProjectFull(
   }
   if (!allFindings.length)
     throw new Error("AI не нашёл ничего релевантного ни в одном файле");
+
   progress(
     "reduce",
     thinking
-      ? "Формирую итоговый ответ (с размышлением)…"
-      : "Формирую итоговый ответ…",
+      ? `Пачки завершены (${total}/${total}). Формирую итоговый ответ (с размышлением)…`
+      : `Пачки завершены (${total}/${total}). Формирую итоговый ответ…`,
   );
+
   let combined = allFindings.join("\n\n");
   if (combined.length > FULL_ANALYSIS_MAX_REDUCE_CHARS)
     combined = combined.slice(0, FULL_ANALYSIS_MAX_REDUCE_CHARS) + "\n\n...";
-  const finalPrompt = `Задача: ${userPrompt}\n\nНаходки:\n${combined}\n\nСформулируй единый ответ: где проблема, в каких файлах, что менять. Ссылайся на файлы. Markdown.`;
+
+  const finalPrompt = `Задача: ${userPrompt}\n\nНаходки:\n${combined}\n\nСформулируй единый ответ: где проблема, в каких файлах, что менять. Ссылайся на файлы. Markdown. Будь кратким, не дублируй код без необходимости.`;
+
   let answer = null;
   let reasoning = "";
+
   try {
+    // ★ УМЕНЬШИЛИ max_tokens до 4096 (для скорости)
     const r = await callAI(
       SYSTEM_PROMPT,
       finalPrompt,
       signal,
       preferredProvider,
-      { thinking },
+      { thinking, max_tokens: 4096 },
     );
     answer = r.content;
     reasoning = r.reasoning;
   } catch (e) {
     if (e.isCancelled) throw e;
-    const shorter = combined.slice(
-      0,
-      Math.floor(FULL_ANALYSIS_MAX_REDUCE_CHARS / 2),
-    );
-    const r = await callAI(
-      SYSTEM_PROMPT,
-      finalPrompt.replace(combined, shorter),
-      signal,
-      preferredProvider,
-      { thinking },
-    );
-    answer = r.content;
-    reasoning = r.reasoning;
+
+    console.warn("Финальный запрос упал, используем fallback:", e.message);
+
+    answer =
+      "⚠ **Не удалось сгенерировать красивый итоговый ответ из-за лимитов API.**\n\n" +
+      "Но аудит файлов прошел успешно! Вот список найденных проблем:\n\n" +
+      combined;
+    reasoning = "";
   }
+
   progress("done", `Готово — обработано ${processed} файлов, пачек: ${total}`);
   return {
     answer,
