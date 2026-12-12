@@ -225,10 +225,11 @@ async function stopNpmRun() {
   }
 
   try {
-    await window.ipcCall("npm-stop-script");
+    // Отправляем команду на бэкенд, но не блокируем UI
+    window.ipcCall("npm-stop-script").catch(() => {});
   } catch {}
 
-  // Если процесс завис и не отвечает, принудительно сбрасываем UI через 1 сек
+  // Принудительно сбрасываем UI через 1 сек, если процесс завис
   setTimeout(() => {
     if (npmCurrentRun && npmCurrentRun.runId === runId) {
       npmCurrentRun = null;
@@ -244,15 +245,22 @@ async function stopNpmRun() {
 }
 
 function closeNpmRunModal() {
+  const modal = document.getElementById("npmRunModal");
+
   if (npmCurrentRun) {
     if (!confirm("Команда ещё выполняется. Остановить её и закрыть?")) return;
 
-    // Мгновенно очищаем состояние, чтобы модалка точно закрылась
+    // Мгновенно очищаем состояние и закрываем модалку
     npmCurrentRun = null;
     window._onNpmOutput = null;
-    window.ipcCall("npm-stop-script").catch(() => {});
+    if (modal) modal.classList.remove("open");
+
+    try {
+      window.ipcCall("npm-stop-script").catch(() => {});
+    } catch {}
+    return;
   }
-  const modal = document.getElementById("npmRunModal");
+
   if (modal) modal.classList.remove("open");
 }
 

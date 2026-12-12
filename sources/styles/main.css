@@ -48,6 +48,11 @@ body {
   overflow: hidden;
 }
 
+/* Фикс "tofu"-квадратов в кнопках */
+button {
+  font-family: "Segoe UI", "Segoe UI Symbol", "Segoe UI Emoji", sans-serif;
+}
+
 /* Глобальные помощники */
 .spacer {
   flex: 1;

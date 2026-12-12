@@ -125,8 +125,6 @@ async function runAgent(task, preferredProvider) {
     const autoApprove = getAutoApprove();
     const HARD_LIMIT = getAgentHardLimit();
     // ★ ФИКС ТАЙМАУТА: 25 сек на шаг, но не более 30 минут.
-    //    Раньше было 6 сек/шаг (макс 8 мин), что обрывало нормальную работу
-    //    агента на медленных бесплатных провайдерах.
     const TIME_BUDGET_MS = Math.max(
       300_000,
       Math.min(1_800_000, HARD_LIMIT * 25_000),
