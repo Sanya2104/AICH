@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="sources/styles/layout.css?v=6" />
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=4" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=10" />
-    <link rel="stylesheet" href="sources/styles/chat.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/chat.css?v=5" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=5" />
     <link rel="stylesheet" href="sources/styles/git.css?v=5" />
 
@@ -69,9 +69,7 @@
                 ❌ Закрыть проект
               </button>
               <div class="menu-separator"></div>
-              <button class="menu-item" onclick="window.close()">
-                🚪 Выход
-              </button>
+              <button class="menu-item" onclick="closeApp()">🚪 Выход</button>
             </div>
           </div>
 
@@ -433,6 +431,18 @@
                 </button>
               </div>
               <div class="agent-sessions-list" id="sessionsList"></div>
+
+              <div class="agent-status-section" id="agentStatusSection">
+                <div class="agent-status-header" onclick="toggleAgentStatus()">
+                  <span class="agent-status-arrow" id="agentStatusArrow"
+                    >▼</span
+                  >
+                  <span>Статус ИИ</span>
+                </div>
+                <div class="agent-status-list" id="agentStatusList">
+                  <div class="agent-empty">Загрузка...</div>
+                </div>
+              </div>
             </aside>
 
             <div
@@ -561,7 +571,6 @@
                       <option value="blockrun">BlockRun</option>
                       <option value="vireonix">Vireonix</option>
                       <option value="ch-at">ch.at</option>
-                      <option value="keylessai">KeylessAI (Proxy)</option>
                     </select>
                   </div>
                   <div class="settings-group">
@@ -665,23 +674,23 @@
     ></div>
 
     <script src="sources/js/highlight.min.js?v=4"></script>
-    <script src="sources/js/core.js?v=13"></script>
+    <script src="sources/js/core.js?v=14"></script>
     <script src="sources/js/editor.js?v=12"></script>
-    <script src="sources/js/editor-tabs.js?v=2"></script>
+    <script src="sources/js/editor-tabs.js?v=3"></script>
     <script src="sources/js/editor-preview-xml.js?v=2"></script>
     <script src="sources/js/editor-preview-md.js?v=1"></script>
     <script src="sources/js/sidebar.js?v=10"></script>
-    <script src="sources/js/chat.js?v=9"></script>
-    <script src="sources/js/agent-ui.js?v=5"></script>
+    <script src="sources/js/chat.js?v=10"></script>
+    <script src="sources/js/agent-ui.js?v=6"></script>
     <script src="sources/js/ui-panels.js?v=7"></script>
     <script src="sources/js/git.js?v=7"></script>
-    <script src="sources/js/actions.js?v=8"></script>
-    <script src="sources/js/agent-run.js?v=5"></script>
-    <script src="sources/js/send.js?v=5"></script>
+    <script src="sources/js/actions.js?v=9"></script>
+    <script src="sources/js/agent-run.js?v=7"></script>
+    <script src="sources/js/send.js?v=6"></script>
     <script src="sources/js/palette.js?v=5"></script>
     <script src="sources/js/sessions.js?v=5"></script>
     <script src="sources/js/settings-panel.js?v=4"></script>
-    <script src="sources/js/shortcuts.js?v=6"></script>
+    <script src="sources/js/shortcuts.js?v=7"></script>
     <script src="sources/js/layout.js?v=6"></script>
     <script src="sources/js/boot.js?v=5"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=9"></script>

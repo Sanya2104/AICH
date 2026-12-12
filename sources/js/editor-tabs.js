@@ -70,7 +70,6 @@ function restoreTabState(index) {
   const tab = openTabs[index];
   if (!tab) return;
 
-  // ★ ФИКС: синхронизация видимости structureBtn
   structureBtn.style.display =
     tab.path && getExt(tab.path) === ".smali" ? "" : "none";
 
@@ -108,7 +107,7 @@ function switchTab(index) {
   saveState();
 }
 
-async function closeTab(index) {
+function closeTab(index) {
   if (index < 0 || index >= openTabs.length) return;
   const tab = openTabs[index];
   if (tab.isDirty) {
@@ -130,7 +129,6 @@ async function closeTab(index) {
     const newIndex = Math.min(index, openTabs.length - 1);
     activeTabIndex = newIndex;
     restoreTabState(newIndex);
-    // ★ ФИКС: при закрытии активной вкладки обязательно обновляем контекст
     updateContextUI();
   } else if (index < activeTabIndex) activeTabIndex--;
   renderTabBar();

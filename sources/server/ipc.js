@@ -11,6 +11,7 @@ import { AI_PROVIDERS, MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import {
   isProviderAvailable,
   providerCooldowns,
+  activeProviderId,
   askAI,
   summarizeChat,
 } from "./ai.js";
@@ -40,7 +41,6 @@ const execAsync = promisify(exec);
 const activeJobs = new Map();
 let activeIpcCount = 0;
 
-// ─── Диалог выбора папки ───
 async function pickFolderWindows() {
   const script = `
 Add-Type -AssemblyName System.Windows.Forms
@@ -99,7 +99,6 @@ async function pickFolder() {
   return folder;
 }
 
-// ─── Диалог выбора файла ───
 async function pickFileWindows() {
   const script = `
 Add-Type -AssemblyName System.Windows.Forms
@@ -173,7 +172,6 @@ async function validateRoot(rawRoot) {
   return resolved;
 }
 
-// ─── Обработка одного сообщения ───
 async function processIpcMessage(req, webview, appRoot) {
   const { id, action, payload } = req;
 
@@ -213,6 +211,10 @@ async function processIpcMessage(req, webview, appRoot) {
       case "pick-file":
         result = await pickFile();
         break;
+      case "close-app":
+        reply(true, { closing: true });
+        setTimeout(() => process.exit(0), 300);
+        return;
       case "list-files": {
         const root = await validateRoot(payload.root);
         result = await listFiles(root);
@@ -480,6 +482,7 @@ async function processIpcMessage(req, webview, appRoot) {
             0,
             (providerCooldowns.get(p.id) || 0) - Date.now(),
           ),
+          isActive: p.id === activeProviderId,
         }));
         break;
       default:

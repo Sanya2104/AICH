@@ -138,7 +138,6 @@ async function refreshProvidersStatus() {
   try {
     const res = await window.ipcCall("providers-status");
     if (!res.ok) return;
-    // ★ ФИКС: проверка на массив
     if (!Array.isArray(res.data)) return;
 
     for (const p of res.data) {
@@ -151,15 +150,65 @@ async function refreshProvidersStatus() {
       if (p.available) {
         opt.textContent = baseName;
       } else {
-        // ★ ФИКС: защита от NaN
         const cooldown =
           typeof p.cooldownLeftMs === "number" ? p.cooldownLeftMs : 0;
         const left = Math.ceil(cooldown / 1000);
         opt.textContent = `${baseName} (⏸ ${left}с)`;
       }
     }
+
+    renderAgentStatusList(res.data);
   } catch {}
 }
 
-setInterval(refreshProvidersStatus, 5000);
-setTimeout(refreshProvidersStatus, 1000);
+function renderAgentStatusList(providers) {
+  const listEl = document.getElementById("agentStatusList");
+  if (!listEl) return;
+
+  if (!providers || providers.length === 0) {
+    listEl.innerHTML = '<div class="agent-empty">Нет данных</div>';
+    return;
+  }
+
+  listEl.innerHTML = "";
+  for (const p of providers) {
+    const item = document.createElement("div");
+    item.className = "agent-status-item";
+
+    const name = document.createElement("span");
+    name.className = "agent-status-name";
+    name.textContent = p.name;
+    name.title = p.name;
+
+    const badge = document.createElement("span");
+    badge.className = "status-badge";
+
+    if (p.isActive) {
+      badge.classList.add("status-working");
+      badge.textContent = "В работе";
+    } else if (!p.available) {
+      badge.classList.add("status-cooldown");
+      const sec = Math.ceil(p.cooldownLeftMs / 1000);
+      badge.textContent = `Кулдаун (${sec}с)`;
+    } else {
+      badge.classList.add("status-online");
+      badge.textContent = "Онлайн";
+    }
+
+    item.appendChild(name);
+    item.appendChild(badge);
+    listEl.appendChild(item);
+  }
+}
+
+function toggleAgentStatus() {
+  const section = document.getElementById("agentStatusSection");
+  if (!section) return;
+  section.classList.toggle("collapsed");
+}
+
+window.toggleAgentStatus = toggleAgentStatus;
+
+// Запускаем поллинг каждые 3 секунды для более оперативного отображения
+setInterval(refreshProvidersStatus, 3000);
+setTimeout(refreshProvidersStatus, 500);

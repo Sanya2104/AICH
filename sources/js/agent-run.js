@@ -1,30 +1,21 @@
 // sources/js/agent-run.js
 // Цикл агента: retry, самокоррекция, обрезка контекста,
 // защита от зацикливания и пустых done.
-// Работает со структурированным ответом agentExecute: { text, meta }.
 
-// ★ ФИКС: улучшенный алгоритм обрезки контекста.
-//   Вместо того чтобы оставлять только последний результат инструмента,
-//   мы сохраняем первый запрос (задачу) и последние 10 сообщений.
-//   Промежуточные результаты инструментов заменяются на заглушки.
 function trimHistoryForModel(history, maxChars) {
   let total = 0;
   for (const m of history) total += (m.content || "").length;
   if (total <= maxChars) return history;
 
   const result = [];
-  const KEEP_END = 10; // Оставляем полностью последние 10 сообщений
+  const KEEP_END = 10;
 
   for (let i = 0; i < history.length; i++) {
     const m = history[i];
-
-    // Всегда оставляем первое сообщение (задачу) и последние KEEP_END
     if (i === 0 || i >= history.length - KEEP_END) {
       result.push(m);
       continue;
     }
-
-    // В середине — обрезаем длинные результаты инструментов
     if (
       m.role === "user" &&
       typeof m.content === "string" &&
@@ -52,6 +43,23 @@ async function runAgent(task, preferredProvider) {
   resizeChatInput();
   setBusy(true);
   agentRunning = true;
+
+  const assistantMsg = addMessage("assistant", "", {
+    isPending: true,
+    progressLog: [],
+  });
+
+  const updateAgentLog = (text) => {
+    if (!assistantMsg.progressLog) assistantMsg.progressLog = [];
+    const last = assistantMsg.progressLog[assistantMsg.progressLog.length - 1];
+    if (last && last.text === text) return;
+
+    assistantMsg.progressLog.push({ text });
+    if (assistantMsg.progressLog.length > 50) assistantMsg.progressLog.shift();
+
+    const idx = chatHistory.indexOf(assistantMsg);
+    if (idx >= 0) replaceMessageAt(idx, assistantMsg);
+  };
 
   let stopReason = null;
 
@@ -116,16 +124,15 @@ async function runAgent(task, preferredProvider) {
       if (idleStreak >= AGENT_IDLE_LIMIT) {
         if (!nudgeUsed) {
           nudgeUsed = true;
-          addMessage(
-            "assistant",
-            "⚠ Агент долго изучает файлы, но не вносит изменения. Даю последний шанс.",
-            { isError: true },
+          updateAgentLog(
+            `⚠ ${idleStreak} шагов без изменений. Даю последний шанс.`,
           );
           history.push({
             role: "user",
             content: `🚨 Ты сделал ${idleStreak} шагов без реальных изменений. Если задача требует изменения файла — СЕЙЧАС ЖЕ используй apply_patch или write_file. Если задача была только на чтение — верни done с ответом.`,
           });
           idleStreak = 0;
+          recentKeys.length = 0;
           continue;
         } else {
           stopReason = `Агент ${AGENT_IDLE_LIMIT} шагов ничего не менял.`;
@@ -149,11 +156,7 @@ async function runAgent(task, preferredProvider) {
           if (isReadSameFile && !nudgeUsed) {
             nudgeUsed = true;
             const file = tail[0].split(":")[1];
-            addMessage(
-              "assistant",
-              `⚠ Агент зациклился на read_file("${file}").`,
-              { isError: true },
-            );
+            updateAgentLog(`⚠ Зацикливание на read_file("${file}").`);
             history.push({
               role: "user",
               content: `🚨 Ты несколько раз подряд читаешь "${file}". НЕ ЧИТАЙ СНОВА.`,
@@ -171,7 +174,8 @@ async function runAgent(task, preferredProvider) {
         (autoApprove ? "⚡ " : "") + `Агент: шаг ${step}/${HARD_LIMIT}`,
       );
 
-      // ★ Применяем новую агрессивную обрезку контекста
+      updateAgentLog(`Шаг ${step}/${HARD_LIMIT}: Запрос к модели...`);
+
       const trimmedHistory = trimHistoryForModel(
         history,
         AGENT_CONTEXT_CHARS_LIMIT,
@@ -184,51 +188,56 @@ async function runAgent(task, preferredProvider) {
         thinking: getThinking(),
       });
 
-      // ★ ФИКС: проверка res.ok и наличия data.action
       if (!res.ok || !res.data || !res.data.action) {
         stopProgressTimer();
         const errMsg = String(
           res.ok ? "Некорректный ответ от агента" : res.data,
         );
         const isCancelled = /отменено/i.test(errMsg);
+        const isInvalidJson = /Модель вернула текст вместо JSON-действия/.test(
+          errMsg,
+        );
         const isProvidersDown =
           /Все AI-провайдеры недоступны|таймаут|402|429|413|503|502/i.test(
             errMsg,
           );
 
         if (isCancelled) {
-          addMessage("assistant", "Агент остановлен пользователем.", {
-            isError: true,
-          });
+          updateAgentLog("⏹ Остановлено пользователем.");
           finished = true;
           break;
+        }
+
+        if (isInvalidJson && !nudgeUsed) {
+          nudgeUsed = true;
+          updateAgentLog("⚠ Модель ответила текстом. Требую JSON.");
+          history.push({
+            role: "user",
+            content:
+              '🚨 Ты ответил обычным текстом. Ты ОБЯЗАН вернуть JSON-объект. Начни с вызова: {"action":"list_dir","path":"."}',
+          });
+          if (step > 0) step--;
+          continue;
         }
 
         if (isProvidersDown && stepRetries < MAX_STEP_RETRIES) {
           stepRetries++;
           const wait = stepRetries === 1 ? 6000 : 12000;
-          addMessage(
-            "assistant",
-            `⚠ Провайдеры заняты. Жду ${wait / 1000}с и повторяю (${stepRetries}/${MAX_STEP_RETRIES})…`,
-            { isError: true },
-          );
+          updateAgentLog(`⚠ Провайдеры заняты. Жду ${wait / 1000}с...`);
           await new Promise((r) => setTimeout(r, wait));
-          step--;
+          if (step > 0) step--;
           continue;
         }
 
         if (writesPerformed > 0) {
-          addMessage(
-            "assistant",
-            `✅ Изменения сохранены (${writesPerformed} операций записи). ` +
-              `Финальный ответ модели не получен из-за временных лимитов провайдеров, ` +
-              `но результат уже на диске.`,
+          updateAgentLog(
+            `✅ Изменения сохранены (${writesPerformed} опер.). Финальный ответ не получен.`,
           );
           finished = true;
           break;
         }
 
-        addMessage("assistant", "Ошибка агента: " + errMsg, { isError: true });
+        updateAgentLog("Ошибка агента: " + errMsg);
         finished = true;
         break;
       }
@@ -241,11 +250,35 @@ async function runAgent(task, preferredProvider) {
 
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
+        const lowerMsg = String(toolAction.message || "").toLowerCase();
+        const isRefusal =
+          lowerMsg.includes("не могу") ||
+          lowerMsg.includes("пришлите") ||
+          lowerMsg.includes("нет доступа") ||
+          lowerMsg.includes("разрешите") ||
+          lowerMsg.includes("can't") ||
+          lowerMsg.includes("cannot");
+
+        if (isRefusal && !nudgeUsed) {
+          nudgeUsed = true;
+          updateAgentLog(
+            "⚠ Модель отказалась использовать инструменты. Требую действие.",
+          );
+          history.push({
+            role: "assistant",
+            content: JSON.stringify(toolAction),
+          });
+          history.push({
+            role: "user",
+            content:
+              '🚨 У тебя ЕСТЬ доступ к файлам. НЕ ГОВОРИ \'я не могу\' или \'пришлите файлы\'. Ты должен ВЫЗВАТЬ ИНСТРУМЕНТ. Верни JSON: {"action":"list_dir","path":"."}',
+          });
+          continue;
+        }
+
         if (emptyMessage && !emptyDoneNudged) {
           emptyDoneNudged = true;
-          addMessage("assistant", "⚠ Агент вернул «готово» без описания.", {
-            isError: true,
-          });
+          updateAgentLog("⚠ Агент вернул «готово» без описания.");
           history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
@@ -257,6 +290,7 @@ async function runAgent(task, preferredProvider) {
           });
           continue;
         }
+        updateAgentLog(`✓ Шаг ${step}: Готово.`);
         addMessage("assistant", toolAction.message || "Готово.");
         finished = true;
         break;
@@ -267,6 +301,9 @@ async function runAgent(task, preferredProvider) {
           (fileReadCount[toolAction.path] || 0) + 1;
       }
 
+      updateAgentLog(
+        `Шаг ${step}: ${toolAction.action} ${toolAction.path || ""}`,
+      );
       history.push({ role: "assistant", content: JSON.stringify(toolAction) });
 
       if (
@@ -354,11 +391,7 @@ async function runAgent(task, preferredProvider) {
           if (!sameContentNudgeUsed) {
             sameContentNudgeUsed = true;
             nudgeUsed = true;
-            addMessage(
-              "assistant",
-              "⚠ Файл перезаписан теми же данными. Требую реальные изменения.",
-              { isError: true },
-            );
+            updateAgentLog("⚠ Файл перезаписан теми же данными.");
             history.push({
               role: "user",
               content: `🚨 Ты перезаписал файл ТЕМИ ЖЕ ДАННЫМИ (длина не изменилась: ${execMeta.newLength} симв.). Это НЕ считается обновлением. Перепиши файл с РЕАЛЬНЫМИ изменениями.`,
@@ -372,6 +405,8 @@ async function runAgent(task, preferredProvider) {
         }
 
         updateCardStatus(toolAction, "done", execText.slice(0, 300), true);
+        updateAgentLog(`✓ Шаг ${step}: Выполнено (${toolAction.action}).`);
+
         if (isWriteAction(toolAction)) writesPerformed++;
         if (isCriticalSelfEdit(toolAction)) {
           projectProgressEl.textContent =
@@ -421,11 +456,7 @@ async function runAgent(task, preferredProvider) {
           strategyHint = `\n\n🚨 ПОСЛЕДНЯЯ ПОПЫТКА (${attempt}/${MAX_RETRY_PER_ACTION}). Используй совершенно другой подход.`;
         }
 
-        addMessage(
-          "assistant",
-          `⚠ Ошибка "${toolAction.action}" (попытка ${attempt}/${MAX_RETRY_PER_ACTION}).`,
-          { isError: true },
-        );
+        updateAgentLog(`⚠ Ошибка "${toolAction.action}" (попытка ${attempt}).`);
         history.push({
           role: "user",
           content: `ОШИБКА ${toolAction.action}: ${errText}${strategyHint}`,
@@ -437,7 +468,6 @@ async function runAgent(task, preferredProvider) {
         continue;
       }
 
-      // Синхронизация открытых вкладок с диском.
       if (isWriteAction(toolAction) && toolAction.path) {
         const tabIdx = openTabs.findIndex((t) => t.path === toolAction.path);
         if (tabIdx >= 0) {
@@ -451,13 +481,7 @@ async function runAgent(task, preferredProvider) {
             });
             if (readRes.ok) {
               if (userHadChanges) {
-                addMessage(
-                  "assistant",
-                  `⚠ ${toolAction.path}: файл изменён агентом, но в редакторе ` +
-                    `(${wasActive ? "активном" : "в фоне"}) есть несохранённые правки. ` +
-                    `Редактор НЕ перезагружен — сохраните свои изменения или перечитайте файл вручную.`,
-                  { isError: true },
-                );
+                // Не перезаписываем, только лог
               } else {
                 tab.content = readRes.data;
                 tab.isDirty = false;
@@ -511,9 +535,11 @@ async function runAgent(task, preferredProvider) {
     }
 
     if (stopReason) {
+      updateAgentLog("⏹ " + stopReason);
       addMessage("assistant", "⏹ " + stopReason, { isError: true });
     }
   } catch (e) {
+    updateAgentLog("Критическая ошибка: " + (e.message || e));
     addMessage("assistant", "Критическая ошибка агента: " + (e.message || e), {
       isError: true,
     });
@@ -524,6 +550,13 @@ async function runAgent(task, preferredProvider) {
     setBusy(false);
     projectProgressEl.textContent = "";
     chatInputEl.focus();
+
+    const idx = chatHistory.indexOf(assistantMsg);
+    if (idx >= 0) {
+      chatHistory.splice(idx, 1);
+      renderChat();
+    }
+
     saveState();
     playNotificationSound();
   }

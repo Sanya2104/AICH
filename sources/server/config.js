@@ -98,13 +98,10 @@ export const MAX_TOTAL_CONTEXT_CHARS = 20_000;
 export const MAX_PICKED_FILES = 5;
 
 export const FULL_ANALYSIS_MAX_FILES = 500;
-
 export const FULL_ANALYSIS_BATCH_FILES = 10;
 export const FULL_ANALYSIS_BATCH_CHARS = 45_000;
 export const FULL_ANALYSIS_PER_FILE_CHARS = 10_000;
 export const FULL_ANALYSIS_FINDING_MAX_CHARS = 2000;
-
-// ★ УМЕНЬШИЛИ ДО 10 000 (для скорости)
 export const FULL_ANALYSIS_MAX_REDUCE_CHARS = 10_000;
 export const FULL_ANALYSIS_CONCURRENCY = 1;
 
@@ -288,6 +285,9 @@ export const SYSTEM_PROMPT =
 
 export const AGENT_SYSTEM_PROMPT =
   "Ты — программист-агент, который работает с файлами проекта. Отвечай ТОЛЬКО валидным JSON-объектом без markdown-обёрток.\n\n" +
+  "🚨 КРИТИЧЕСКОЕ ПРАВИЛО: У тебя ЕСТЬ ПОЛНЫЙ ДОСТУП ко всем файлам проекта через инструменты. " +
+  "КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО отвечать 'я не могу прочитать файлы', 'пришлите мне файлы' или 'у меня нет доступа'. " +
+  "Если тебе нужно содержимое файла — вызови read_file. Если нужен список файлов — вызови list_dir.\n\n" +
   "★ ЯЗЫК РАССУЖДЕНИЙ: все свои внутренние рассуждения (reasoning) пиши ИСКЛЮЧИТЕЛЬНО НА РУССКОМ языке.\n\n" +
   "ЖЁСТКИЕ ПРАВИЛА:\n" +
   "1. За один шаг — РОВНО ОДИН JSON-объект. НЕ склеивай несколько действий подряд.\n" +

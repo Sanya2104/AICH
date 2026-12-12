@@ -89,6 +89,10 @@ const sessionsListEl = document.getElementById("sessionsList");
 const newChatBtn = document.getElementById("newChatBtn");
 const agentSessionsEl = document.getElementById("agentSessions");
 
+// Статус ИИ
+const agentStatusSection = document.getElementById("agentStatusSection");
+const agentStatusList = document.getElementById("agentStatusList");
+
 // Раскладка / каркас
 const railEl = document.getElementById("rail");
 const layoutSwitcherEl = document.getElementById("layoutSwitcher");
@@ -191,7 +195,6 @@ const TOKENS_DANGER = 8000;
 const COLLAPSE_CODE_LINES = 15;
 const SUMMARY_KEEP_LAST = 6;
 
-// ★ Увеличили таймаут до 1 часа (3 600 000 мс)
 const IPC_TIMEOUT_MS = 3_600_000;
 
 const STATE_SAVE_MAX_BYTES = 4 * 1024 * 1024;

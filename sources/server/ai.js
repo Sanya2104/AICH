@@ -1,6 +1,5 @@
 // sources/server/ai.js
 // AI-провайдеры, fallback, обёртки над чатом.
-// ★ ФИКС: при 413 (Payload Too Large) — аварийная обрезка истории и ретрай.
 
 import https from "node:https";
 import http from "node:http";
@@ -14,6 +13,8 @@ import {
 } from "./config.js";
 
 export const providerCooldowns = new Map();
+
+export let activeProviderId = null;
 
 export function isProviderAvailable(id) {
   const u = providerCooldowns.get(id);
@@ -145,8 +146,6 @@ export async function callAIWithFallback(
 
   const errors = [];
   const startTime = Date.now();
-
-  // ★ УМЕНЬШИЛИ ДО 90 СЕКУНД (чтобы не ждать по 4 минуты)
   const GLOBAL_FALLBACK_TIMEOUT = 90_000;
 
   for (const provider of ordered) {
@@ -166,6 +165,8 @@ export async function callAIWithFallback(
     }
 
     try {
+      activeProviderId = provider.id;
+
       const headers = { "Content-Type": "application/json" };
       if (provider.auth) headers["Authorization"] = provider.auth;
 
@@ -288,6 +289,8 @@ export async function callAIWithFallback(
       } else {
         errors.push(`${provider.name}: ${e.message}`);
       }
+    } finally {
+      activeProviderId = null;
     }
   }
 

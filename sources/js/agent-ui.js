@@ -57,7 +57,9 @@ function renderAgentCard(msg) {
   else if (msg.status === "denied") headerText = "❌ Отклонено";
   else headerText = "🔧 AI хочет выполнить действие";
 
-  header.innerHTML = `<span>${headerText}</span>`;
+  const headerSpan = document.createElement("span");
+  headerSpan.textContent = headerText;
+  header.appendChild(headerSpan);
 
   if (msg.elapsedMs != null) {
     const elapsed = document.createElement("span");
@@ -85,7 +87,10 @@ function renderAgentCard(msg) {
   const body = document.createElement("div");
   body.className = "agent-card-body";
   const name = document.createElement("div");
-  name.innerHTML = `<span class="action-name">${escapeHtml(msg.toolAction.action)}</span>`;
+  const spanName = document.createElement("span");
+  spanName.className = "action-name";
+  spanName.textContent = msg.toolAction.action;
+  name.appendChild(spanName);
   body.appendChild(name);
 
   if (msg.toolAction.path) {
@@ -137,7 +142,6 @@ function renderAgentCard(msg) {
     deny.className = "deny";
     deny.textContent = "❌ Отклонить";
 
-    // ★ ФИКС: защита от повторного resolve
     let resolved = false;
     const doResolve = (val) => {
       if (resolved) return;
@@ -186,6 +190,10 @@ function isCriticalSelfEdit(toolAction) {
 
 function showActionCard(toolAction, reasoning) {
   return new Promise((resolve) => {
+    if (!toolAction._cardId) {
+      toolAction._cardId =
+        "card_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+    }
     const msg = {
       kind: "agent-action",
       toolAction,
@@ -202,6 +210,10 @@ function showActionCard(toolAction, reasoning) {
 
 function showActionCardAuto(toolAction, reasoning) {
   return new Promise((resolve) => {
+    if (!toolAction._cardId) {
+      toolAction._cardId =
+        "card_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
+    }
     const msg = {
       kind: "agent-action",
       toolAction,
@@ -218,12 +230,10 @@ function showActionCardAuto(toolAction, reasoning) {
 
 function updateCardStatus(toolAction, status, resultText, ok = true) {
   for (const m of chatHistory) {
-    // ★ ФИКС: сравнение по полям вместо ссылки
     if (
       m.kind === "agent-action" &&
       m.toolAction &&
-      m.toolAction.action === toolAction.action &&
-      m.toolAction.path === toolAction.path &&
+      m.toolAction._cardId === toolAction._cardId &&
       m.status !== "done" &&
       m.status !== "denied"
     ) {

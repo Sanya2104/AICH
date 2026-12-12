@@ -78,7 +78,6 @@ async function openExternalFile(absPath, opts = {}) {
     const res = await window.ipcCall("read-absolute-file", {
       path: absPath,
     });
-    // ★ ФИКС: проверка res.ok перед использованием
     if (!res.ok) {
       if (!opts.silent) alert("Ошибка: " + res.data);
       return;
@@ -134,7 +133,9 @@ async function loadRoot(root, opts = {}) {
         selfEditIndicator.style.display = selfEdit ? "" : "none";
       if (restartBtn) restartBtn.style.display = selfEdit ? "" : "none";
     }
-  } catch {}
+  } catch (e) {
+    console.warn("is-self-edit failed:", e);
+  }
 
   const res = await window.ipcCall("list-files", { root });
   if (!res.ok) {
@@ -169,7 +170,8 @@ async function saveAllOpenFiles() {
   const dirtyTabs = openTabs.filter((t) => t.isDirty);
   if (!dirtyTabs.length) {
     projectProgressEl.textContent = "Все файлы уже сохранены";
-    setTimeout(() => {
+    clearTimeout(window._saveProgressTimeout);
+    window._saveProgressTimeout = setTimeout(() => {
       if (projectProgressEl.textContent === "Все файлы уже сохранены") {
         projectProgressEl.textContent = "";
       }
@@ -225,7 +227,9 @@ async function saveAllOpenFiles() {
     projectProgressEl.textContent = `Сохранено: ${saved}, ошибок: ${failed}`;
     projectProgressEl.title = "Не удалось сохранить: " + failedPaths.join(", ");
   }
-  setTimeout(() => {
+
+  clearTimeout(window._saveProgressTimeout);
+  window._saveProgressTimeout = setTimeout(() => {
     if (/^Сохранено/.test(projectProgressEl.textContent)) {
       projectProgressEl.textContent = "";
       projectProgressEl.title = "";
@@ -280,6 +284,15 @@ async function closeProject() {
   if (typeof clearGitView === "function") clearGitView();
 
   saveState();
+}
+
+async function closeApp() {
+  if (openTabs.some((t) => t.isDirty)) {
+    if (!confirm("Есть несохранённые изменения. Выйти без сохранения?")) return;
+  }
+  try {
+    await window.ipcCall("close-app");
+  } catch {}
 }
 
 function showAbout() {

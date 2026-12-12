@@ -1,6 +1,5 @@
 // sources/server/agent.js
 // Агент: парсинг JSON-ответа, один шаг, выполнение tool-действий.
-// ★ ФИКС: улучшенный парсинг и обработка пустых ответов.
 
 import path from "path";
 import {
@@ -125,10 +124,13 @@ export function extractAction(text) {
   }
 
   console.warn("extractAction fallback, текст:", text.slice(0, 200));
-  return {
-    action: "done",
-    message: text.trim() || "Не удалось разобрать ответ модели.",
-  };
+
+  // ★ ФИКС: Если модель не выдала JSON, это ошибка, а не done.
+  // Это заставит runAgent отправить запрос на повтор с требованием JSON.
+  throw new Error(
+    "Модель вернула текст вместо JSON-действия. Ответ модели: " +
+      text.trim().slice(0, 300),
+  );
 }
 
 export async function agentStep(
@@ -145,7 +147,6 @@ export async function agentStep(
   ];
   const r = await callAIChat(messages, signal, preferredProvider, options);
 
-  // ★ ФИКС: проверка на пустой ответ
   if (!r || !r.content || !r.content.trim()) {
     throw new Error("Модель вернула пустой ответ.");
   }
