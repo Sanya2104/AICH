@@ -35,6 +35,7 @@ import { searchInProject, replaceInFile, replaceInProject } from "./search.js";
 import { getGitStatus, getGitDiff, getGitLog } from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
+import { listNpmScripts, runNpmScript } from "./npm.js";
 
 const execAsync = promisify(exec);
 
@@ -475,6 +476,47 @@ async function processIpcMessage(req, webview, appRoot) {
       case "git-log":
         result = await getGitLog(payload.root);
         break;
+      case "npm-scripts-list": {
+        const root = await validateRoot(payload.root);
+        result = await listNpmScripts(root);
+        break;
+      }
+      case "npm-run-script": {
+        const root = await validateRoot(payload.root);
+        const job = { controller: new AbortController(), proc: null };
+        activeJobs.set(id, job);
+        try {
+          result = await runNpmScript(root, payload.name, job, progress);
+        } finally {
+          activeJobs.delete(id);
+        }
+        break;
+      }
+      case "npm-stop-script": {
+        let stopped = 0;
+        for (const j of activeJobs.values()) {
+          if (j && j.proc) {
+            try {
+              if (platform() === "win32") {
+                spawn("taskkill", ["/pid", j.proc.pid, "/T", "/F"], {
+                  windowsHide: true,
+                });
+              } else {
+                j.proc.kill("SIGKILL");
+              }
+              stopped++;
+            } catch {}
+            j.proc = null;
+            if (j.controller) {
+              try {
+                j.controller.abort();
+              } catch {}
+            }
+          }
+        }
+        result = { stopped };
+        break;
+      }
       case "providers-status":
         result = AI_PROVIDERS.map((p) => ({
           id: p.id,

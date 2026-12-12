@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
     <link rel="stylesheet" href="sources/styles/main.css?v=4" />
     <link rel="stylesheet" href="sources/styles/layout.css?v=6" />
-    <link rel="stylesheet" href="sources/styles/sidebar.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/sidebar.css?v=5" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=10" />
     <link rel="stylesheet" href="sources/styles/chat.css?v=5" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=5" />
@@ -185,6 +185,17 @@
                 </button>
               </div>
               <ul id="fileList"></ul>
+
+              <div class="npm-scripts-section" id="npmScriptsSection">
+                <div class="npm-scripts-header" onclick="toggleNpmScripts()">
+                  <span class="npm-scripts-arrow" id="npmScriptsArrow">▼</span>
+                  <span>Команды package.json</span>
+                  <span class="npm-scripts-count" id="npmScriptsCount"></span>
+                </div>
+                <div class="npm-scripts-list" id="npmScriptsList">
+                  <div class="npm-scripts-empty">Откройте проект…</div>
+                </div>
+              </div>
             </aside>
 
             <div
@@ -519,7 +530,7 @@
                     onclick="cancelAnalysis()"
                     style="display: none"
                   >
-                    ⏹ Отмена
+                    ❌ Отмена
                   </button>
                 </div>
                 <div class="chat-input-row">
@@ -636,6 +647,36 @@
     </div>
 
     <div
+      id="npmRunModal"
+      class="modal"
+      onclick="if (event.target === this) closeNpmRunModal();"
+    >
+      <div class="modal-content npm-run-modal">
+        <div class="modal-header">
+          <h3 id="npmRunTitle">Выполнение команды</h3>
+          <button
+            id="npmRunStopBtn"
+            class="npm-header-btn"
+            onclick="stopNpmRun()"
+            style="display: none"
+          >
+            ❌ Остановить
+          </button>
+          <button
+            class="close-btn"
+            onclick="closeNpmRunModal()"
+            title="Закрыть"
+          >
+            ×
+          </button>
+        </div>
+        <div class="npm-run-body">
+          <pre id="npmRunOutput"></pre>
+        </div>
+      </div>
+    </div>
+
+    <div
       id="structureModal"
       class="modal"
       onclick="if (event.target === this) closeStructure();"
@@ -674,25 +715,26 @@
     ></div>
 
     <script src="sources/js/highlight.min.js?v=4"></script>
-    <script src="sources/js/core.js?v=14"></script>
+    <script src="sources/js/core.js?v=15"></script>
     <script src="sources/js/editor.js?v=12"></script>
     <script src="sources/js/editor-tabs.js?v=3"></script>
     <script src="sources/js/editor-preview-xml.js?v=2"></script>
     <script src="sources/js/editor-preview-md.js?v=1"></script>
-    <script src="sources/js/sidebar.js?v=10"></script>
+    <script src="sources/js/sidebar.js?v=11"></script>
     <script src="sources/js/chat.js?v=10"></script>
     <script src="sources/js/agent-ui.js?v=6"></script>
     <script src="sources/js/ui-panels.js?v=7"></script>
     <script src="sources/js/git.js?v=7"></script>
-    <script src="sources/js/actions.js?v=9"></script>
-    <script src="sources/js/agent-run.js?v=15"></script>
+    <script src="sources/js/actions.js?v=11"></script>
+    <script src="sources/js/npm-scripts.js?v=1"></script>
+    <script src="sources/js/agent-run.js?v=16"></script>
     <script src="sources/js/send.js?v=6"></script>
     <script src="sources/js/palette.js?v=5"></script>
     <script src="sources/js/sessions.js?v=5"></script>
     <script src="sources/js/settings-panel.js?v=4"></script>
     <script src="sources/js/shortcuts.js?v=7"></script>
     <script src="sources/js/layout.js?v=6"></script>
-    <script src="sources/js/boot.js?v=5"></script>
+    <script src="sources/js/boot.js?v=6"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=9"></script>
   </body>
 </html>

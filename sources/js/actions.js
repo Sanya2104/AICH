@@ -122,6 +122,7 @@ async function loadRoot(root, opts = {}) {
   fileListEl.innerHTML = "";
   renderTabBar();
   if (typeof hideImageViewer === "function") hideImageViewer();
+  if (typeof clearNpmScripts === "function") clearNpmScripts();
   clearContextUI();
   fileCountEl.textContent = "Загрузка...";
 
@@ -163,6 +164,11 @@ async function loadRoot(root, opts = {}) {
 
   if (typeof refreshGit === "function") {
     refreshGit().catch(() => {});
+  }
+
+  // ★ NPM scripts: подгружаем команды package.json
+  if (typeof loadNpmScripts === "function") {
+    loadNpmScripts().catch(() => {});
   }
 }
 
@@ -252,6 +258,9 @@ async function closeProject() {
     : "Закрыть проект?";
   if (!confirm(question)) return;
 
+  // ★ Останавливаем активные npm-скрипты
+  if (typeof stopAllNpmRuns === "function") stopAllNpmRuns();
+
   try {
     await window.ipcCall("unwatch-project");
   } catch {}
@@ -268,6 +277,7 @@ async function closeProject() {
   fileCountEl.textContent = "";
 
   if (typeof hideImageViewer === "function") hideImageViewer();
+  if (typeof clearNpmScripts === "function") clearNpmScripts();
   setEditorValue("", "");
   currentStructure = null;
   if (structureBtn) structureBtn.style.display = "none";

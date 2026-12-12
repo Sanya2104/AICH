@@ -295,7 +295,7 @@ async function runAgent(task, preferredProvider) {
           );
 
         if (isCancelled) {
-          updateAgentLog("⏹ Остановлено пользователем.");
+          updateAgentLog("❌ Остановлено пользователем.");
           finished = true;
           break;
         }

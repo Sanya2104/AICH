@@ -712,7 +712,6 @@ async function refreshFromDisk(changedPaths) {
     } catch {}
   }
 
-  // ★ Используем ЛЕГКОВЕСНОЕ обновление бейджа (без истории)
   if (currentRoot && typeof refreshGitBadgeOnly === "function") {
     refreshGitBadgeOnly().catch(() => {});
   }
@@ -731,6 +730,12 @@ let _fileChangeDebounce = null;
 window.onFileChanged = function (paths) {
   if (typeof refreshGitBadgeOnly === "function") {
     refreshGitBadgeOnly().catch(() => {});
+  }
+  // ★ NPM: перезагружаем команды, если изменился package.json
+  if (paths && paths.some((p) => p === "package.json")) {
+    if (typeof loadNpmScripts === "function") {
+      loadNpmScripts().catch(() => {});
+    }
   }
   if (_fileChangeDebounce) clearTimeout(_fileChangeDebounce);
   _fileChangeDebounce = setTimeout(() => {

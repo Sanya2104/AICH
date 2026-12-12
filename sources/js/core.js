@@ -350,6 +350,16 @@ window.onIpcResponse = (id, ok, data) => {
 };
 
 window.onIpcProgress = (id, phase, msg) => {
+  // ★ npm-скрипты: отдельный канал вывода (в модалку #npmRunOutput).
+  if (phase === "npm-output") {
+    if (typeof window._onNpmOutput === "function") {
+      try {
+        window._onNpmOutput(id, msg);
+      } catch {}
+    }
+    return;
+  }
+
   if (projectProgressEl) projectProgressEl.textContent = msg;
 
   for (let i = chatHistory.length - 1; i >= 0; i--) {

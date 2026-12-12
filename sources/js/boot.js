@@ -21,6 +21,11 @@ renderSessionsList();
     switchSection(currentSection, true);
     // ★ ФИКС: подсветка текущей сессии — currentSessionId уже точно установлен
     renderSessionsList();
+
+    // ★ ФИКС: принудительно подгружаем команды package.json после восстановления
+    if (typeof loadNpmScripts === "function") {
+      loadNpmScripts().catch(() => {});
+    }
   } catch (e) {
     console.warn("Restore:", e);
   }
