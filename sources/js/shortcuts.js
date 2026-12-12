@@ -55,7 +55,6 @@ searchQuery.addEventListener("keydown", (e) => {
 
 // ============ Global hotkeys ============
 document.addEventListener("keydown", (e) => {
-  // Ctrl+K — палитра команд
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
     e.preventDefault();
     if (commandPalette.classList.contains("open")) closeCommandPalette();
@@ -63,7 +62,6 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
-  // ★ Ctrl+O — открыть файл с диска
   if (
     (e.ctrlKey || e.metaKey) &&
     !e.shiftKey &&
@@ -75,15 +73,16 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Ctrl+Shift+F — раздел «Поиск»
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     switchSection("search");
-    setTimeout(() => searchQuery.focus(), 60);
+    setTimeout(() => {
+      if (typeof searchQuery !== "undefined" && searchQuery)
+        searchQuery.focus();
+    }, 60);
     return;
   }
 
-  // Ctrl+W — закрыть вкладку
   if (
     (e.ctrlKey || e.metaKey) &&
     !e.shiftKey &&
@@ -95,7 +94,6 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Escape — закрыть верхнюю модалку/оверлей
   if (e.key === "Escape") {
     if (settingsPanelOpen) {
       closeSettingsPanel();
@@ -112,7 +110,6 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Ctrl+S — сохранить активный файл; если файла нет — «Сохранить проект»
   const isCtrlS =
     (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s";
   if (isCtrlS && !e.altKey) {
@@ -125,7 +122,6 @@ document.addEventListener("keydown", (e) => {
     return;
   }
 
-  // Ctrl+Shift+S — «Сохранить проект» (все открытые файлы)
   const isCtrlShiftS =
     (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "s";
   if (isCtrlShiftS && !e.altKey) {
@@ -142,20 +138,28 @@ async function refreshProvidersStatus() {
   try {
     const res = await window.ipcCall("providers-status");
     if (!res.ok) return;
+    // ★ ФИКС: проверка на массив
+    if (!Array.isArray(res.data)) return;
+
     for (const p of res.data) {
+      if (!p || typeof p.id !== "string") continue;
+
       const opt = [...modelSelectEl.options].find((o) => o.value === p.id);
       if (!opt) continue;
       const baseName = opt.textContent.split(" (")[0];
-      if (p.available) opt.textContent = baseName;
-      else {
-        const left = Math.ceil(providerCooldownLeft(p) / 1000);
+
+      if (p.available) {
+        opt.textContent = baseName;
+      } else {
+        // ★ ФИКС: защита от NaN
+        const cooldown =
+          typeof p.cooldownLeftMs === "number" ? p.cooldownLeftMs : 0;
+        const left = Math.ceil(cooldown / 1000);
         opt.textContent = `${baseName} (⏸ ${left}с)`;
       }
     }
   } catch {}
 }
-function providerCooldownLeft(p) {
-  return p.cooldownLeftMs || 0;
-}
+
 setInterval(refreshProvidersStatus, 5000);
 setTimeout(refreshProvidersStatus, 1000);

@@ -1,19 +1,6 @@
 // sources/js/sidebar.js
-// Проводник проекта: дерево файлов, ресайзеры панелей (Проект / Git / ИИ),
-// expand/collapse, контекстное меню, ручное и автоматическое обновление дерева.
+// Проводник проекта: дерево файлов, ресайзеры панелей, контекстное меню.
 
-// ============ Универсальный ресайзер панели ============
-
-/**
- * Общая логика ресайза горизонтальной панели.
- * @param {HTMLElement} resizerEl — «ручка» перетаскивания
- * @param {HTMLElement} panelEl   — панель, ширину которой меняем
- * @param {object} opts
- * @param {number} [opts.minWidth=180]
- * @param {number} [opts.maxWidth=600]
- * @param {(w:number)=>void} [opts.onResizeEnd] — вызывается по окончанию (с финальной шириной)
- * @param {()=>void} [opts.afterResize] — любые пост-действия (напр. requestMeasure для CM)
- */
 function setupResizer(resizerEl, panelEl, opts = {}) {
   if (!resizerEl || !panelEl) return;
   const minWidth = opts.minWidth || 180;
@@ -58,8 +45,6 @@ function setupResizer(resizerEl, panelEl, opts = {}) {
     if (afterResize) afterResize();
   });
 }
-
-// ============ Три конкретных ресайзера ============
 
 function setupSidebarResizer() {
   setupResizer(projectResizerEl, projectSidebarEl, {
@@ -108,8 +93,6 @@ function setupAgentResizer() {
     },
   });
 }
-
-// ============ Дерево файлов ============
 
 function buildTree(files) {
   const root = { children: new Map() };
@@ -250,8 +233,6 @@ function expandPathTo(relPath) {
   }
 }
 
-// ============ Файловые операции (контекстное меню) ============
-
 let clipboardEntry = null;
 
 async function reloadFiles() {
@@ -366,23 +347,25 @@ async function promptRename(pathStr, kind) {
       alert("Не удалось: " + res.data);
       return;
     }
+
+    // ★ ФИКС: проверка префикса пути
+    const prefix = pathStr + "/";
     for (const tab of openTabs) {
-      if (tab.root && tab.path === pathStr) tab.path = newPath;
-      else if (
-        tab.root &&
-        kind === "folder" &&
-        tab.path.startsWith(pathStr + "/")
-      ) {
+      if (!tab.root) continue;
+      if (tab.path === pathStr) {
+        tab.path = newPath;
+      } else if (kind === "folder" && tab.path.startsWith(prefix)) {
         tab.path = newPath + tab.path.slice(pathStr.length);
       }
     }
+
     if (activeTabIndex >= 0) updateEditorTitle();
     renderTabBar();
     if (kind === "folder") {
       const updated = new Set();
       for (const f of expandedFolders) {
         if (f === pathStr) updated.add(newPath);
-        else if (f.startsWith(pathStr + "/")) {
+        else if (f.startsWith(prefix)) {
           updated.add(newPath + f.slice(pathStr.length));
         } else updated.add(f);
       }
@@ -519,10 +502,11 @@ async function doPaste(targetFolderPath) {
         alert("Не удалось: " + res.data);
         return;
       }
+      const prefix = srcPath + "/";
       for (const tab of openTabs) {
         if (!tab.root) continue;
         if (tab.path === srcPath) tab.path = dstPath;
-        else if (kind === "folder" && tab.path.startsWith(srcPath + "/")) {
+        else if (kind === "folder" && tab.path.startsWith(prefix)) {
           tab.path = dstPath + tab.path.slice(srcPath.length);
         }
       }
@@ -532,7 +516,7 @@ async function doPaste(targetFolderPath) {
         const updated = new Set();
         for (const f of expandedFolders) {
           if (f === srcPath) updated.add(dstPath);
-          else if (f.startsWith(srcPath + "/")) {
+          else if (f.startsWith(prefix)) {
             updated.add(dstPath + f.slice(srcPath.length));
           } else updated.add(f);
         }
@@ -576,10 +560,7 @@ function onTreeContextMenu(e) {
   const hasClipboard = !!clipboardEntry;
 
   if (target.kind === "root") {
-    items.push({
-      label: "📄 Новый файл",
-      action: () => promptCreateFile(""),
-    });
+    items.push({ label: "📄 Новый файл", action: () => promptCreateFile("") });
     items.push({
       label: "📁 Новая папка",
       action: () => promptCreateFolder(""),
@@ -674,8 +655,6 @@ function onTreeContextMenu(e) {
   menu.style.display = "block";
 }
 
-// ============ Автообновление / ручное обновление ============
-
 async function refreshFromDisk(changedPaths) {
   if (currentRoot) {
     await reloadFiles();
@@ -687,11 +666,9 @@ async function refreshFromDisk(changedPaths) {
     if (tab.kind === "image") continue;
     const isExternal = !tab.root;
     if (isExternal) {
-      // Внешние перечитываем только при полном refresh.
       if (!changedPaths) affectedTabs.push(tab);
       continue;
     }
-    // Вкладка проекта — по changedPaths.
     let affected = false;
     if (!changedPaths) {
       affected = true;
@@ -736,8 +713,6 @@ async function refreshFromDisk(changedPaths) {
     } catch {}
   }
 
-  // ★ Обновляем Git-бейдж (кол-во изменённых файлов с коммита).
-  //   Вызывается на любые изменения ФС через watcher.
   if (currentRoot && typeof refreshGit === "function") {
     refreshGit().catch(() => {});
   }
@@ -760,8 +735,6 @@ window.onFileChanged = function (paths) {
     refreshFromDisk(Array.isArray(paths) ? paths : null);
   }, 200);
 };
-
-// ─── Инициализация ───
 
 if (fileListEl) {
   fileListEl.addEventListener("contextmenu", onTreeContextMenu);

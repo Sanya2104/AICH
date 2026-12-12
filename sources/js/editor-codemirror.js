@@ -143,8 +143,12 @@ const smaliLanguage = StreamLanguage.define({
 
     // Инструкции и прочие идентификаторы
     if (/[a-zA-Z_]/.test(stream.peek() || "")) {
+      // ★ ФИКС: stream.match возвращает либо boolean, либо строку/массив.
+      //   Нам нужен именно массив совпадения.
       const word = stream.match(/^[a-zA-Z_][-a-zA-Z0-9_/]*/);
-      if (word && SMALI_INSTR.has(word[0])) return "keyword";
+      if (word && SMALI_INSTR.has(typeof word === "string" ? word : word[0])) {
+        return "keyword";
+      }
       return null;
     }
 
@@ -229,55 +233,37 @@ const cmPhrases = EditorState.phrases.of({
 });
 
 // ─── Палитра VS Code Dark+ с усиленной яркостью ───
-// ★ База — оригинальные цвета dark_plus.json, но насыщенность поднята
-//   на ~20–30%, чтобы на тёмном IDE-фоне (#1e1e1e) не выглядело блекло.
-//   Оттенки сохранены, узнаваемость VS Code не потеряна.
 const vsCodeHighlight = HighlightStyle.define([
-  // комментарии — чуть ярче и зелёнее
   { tag: t.comment, color: "#7ea86c", fontStyle: "italic" },
-  // ключевые слова (keyword/операторы-слова)
   {
     tag: [t.keyword, t.operatorKeyword],
     color: "#4fc1ff",
     fontWeight: "500",
   },
-  // управляющие конструкции (if/for/return) — ярче розовый
   { tag: [t.controlKeyword, t.moduleKeyword], color: "#e06ce0" },
-  // типы/классы/неймспейсы — насыщенный бирюзовый
   { tag: [t.typeName, t.className, t.namespace], color: "#4ee0d4" },
-  // функции/методы — насыщенный жёлтый
   {
     tag: [t.function(t.variableName), t.function(t.propertyName)],
     color: "#f5f58a",
   },
-  // переменные/свойства — заметно ярче голубой
   { tag: [t.variableName, t.propertyName], color: "#a9d9ff" },
   {
     tag: [t.definition(t.variableName), t.definition(t.propertyName)],
     color: "#a9d9ff",
   },
-  // строки — насыщенный оранжевый
   { tag: [t.string, t.special(t.string)], color: "#ff9a6e" },
-  // числа — насыщенный лаймово-зелёный
   { tag: [t.number, t.integer, t.float], color: "#b5f4a5" },
-  // bool/null/atom
   { tag: [t.bool, t.null, t.atom], color: "#4fc1ff" },
-  // операторы/пунктуация — светлее базового
   { tag: [t.operator, t.punctuation, t.separator], color: "#e0e0e0" },
-  // HTML/XML
   { tag: t.tagName, color: "#4fc1ff" },
   { tag: t.attributeName, color: "#a9d9ff" },
   { tag: t.attributeValue, color: "#ff9a6e" },
-  // Markdown
   { tag: t.heading, color: "#4fc1ff", fontWeight: "bold" },
   { tag: [t.link, t.url], color: "#4fc1ff", textDecoration: "underline" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strong, fontWeight: "bold" },
-  // meta / special
   { tag: [t.meta, t.special(t.variableName)], color: "#e06ce0" },
-  // ошибки/невалидное — оставляем резкий красный
   { tag: t.invalid, color: "#f44747" },
-  // ★ Smali: метки (StreamLanguage отдаёт labelName) — ярче розовый.
   { tag: t.labelName, color: "#e06ce0" },
 ]);
 
@@ -385,7 +371,6 @@ const vsCodeTheme = EditorView.theme(
       cursor: "pointer",
     },
 
-    // ★ Панель поиска: гибкий layout в одну/две строки.
     ".cm-search": {
       display: "flex",
       flexWrap: "wrap",
@@ -476,8 +461,6 @@ function createEditor(host, opts = {}) {
   const languageCompartment = new Compartment();
   const initialLang = getLanguageForPath(opts.initialPath || "");
 
-  // Флаг программных изменений: setValue/setCursor/setLanguage не должны
-  // триггерить onChange/onCursor → иначе каждый открытый файл сразу dirty.
   const bridge = { _programmatic: false };
 
   const startState = EditorState.create({
@@ -492,7 +475,6 @@ function createEditor(host, opts = {}) {
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
       indentOnInput(),
-      // ★ Тема: VS Code Dark+ с усиленной насыщенностью + semantic-токены.
       syntaxHighlighting(vsCodeHighlight, { fallback: true }),
       bracketMatching(),
       closeBrackets(),
@@ -501,7 +483,6 @@ function createEditor(host, opts = {}) {
       crosshairCursor(),
       highlightActiveLine(),
       highlightSelectionMatches(),
-      // ★ Локализация панели поиска.
       cmPhrases,
       keymap.of([
         ...closeBracketsKeymap,
@@ -605,7 +586,6 @@ function createEditor(host, opts = {}) {
   return bridge;
 }
 
-// ─── Глобальный объект (как ожидает editor.js) ───
 window.cm = {
   instance: null,
   create: (host, opts) => {
@@ -614,9 +594,6 @@ window.cm = {
   },
 };
 
-// ─── Ждём, пока boot.js выставит window.onCmLoaded ───
-// ★ Ограничиваем polling: если boot.js упал до установки onCmLoaded,
-//   не крутим setTimeout вечно.
 (function waitForBoot() {
   let attempts = 0;
   const tick = () => {

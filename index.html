@@ -11,33 +11,34 @@
     <link rel="stylesheet" href="sources/styles/editor.css?v=10" />
     <link rel="stylesheet" href="sources/styles/chat.css?v=4" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=5" />
-    <link rel="stylesheet" href="sources/styles/git.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/git.css?v=5" />
 
     <script type="importmap">
       {
         "imports": {
           "@codemirror/state": "https://esm.sh/@codemirror/state@6.4.1",
           "@codemirror/view": "https://esm.sh/@codemirror/view@6.34.1?external=@codemirror/state",
-          "@codemirror/language": "https://esm.sh/@codemirror/language@6.10.3?external=@codemirror/state,@codemirror/view,@lezer/highlight,@lezer/common",
+          "@codemirror/language": "https://esm.sh/@codemirror/language@6.10.3?external=@codemirror/state,@codemirror/view,@lezer/common,@lezer/highlight,@lezer/lr",
           "@codemirror/commands": "https://esm.sh/@codemirror/commands@6.7.0?external=@codemirror/state,@codemirror/view,@codemirror/language",
           "@codemirror/search": "https://esm.sh/@codemirror/search@6.5.6?external=@codemirror/state,@codemirror/view",
           "@codemirror/autocomplete": "https://esm.sh/@codemirror/autocomplete@6.18.0?external=@codemirror/state,@codemirror/view,@codemirror/language",
           "@codemirror/theme-one-dark": "https://esm.sh/@codemirror/theme-one-dark@6.1.2?external=@codemirror/state,@codemirror/view,@codemirror/language",
-          "@codemirror/lang-javascript": "https://esm.sh/@codemirror/lang-javascript@6.2.2?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-html": "https://esm.sh/@codemirror/lang-html@6.4.9?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-css": "https://esm.sh/@codemirror/lang-css@6.3.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-json": "https://esm.sh/@codemirror/lang-json@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language",
-          "@codemirror/lang-python": "https://esm.sh/@codemirror/lang-python@6.1.6?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-java": "https://esm.sh/@codemirror/lang-java@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language",
-          "@codemirror/lang-cpp": "https://esm.sh/@codemirror/lang-cpp@6.0.2?external=@codemirror/state,@codemirror/view,@codemirror/language",
-          "@codemirror/lang-rust": "https://esm.sh/@codemirror/lang-rust@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language",
-          "@codemirror/lang-go": "https://esm.sh/@codemirror/lang-go@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language",
-          "@codemirror/lang-xml": "https://esm.sh/@codemirror/lang-xml@6.1.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-markdown": "https://esm.sh/@codemirror/lang-markdown@6.3.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-sql": "https://esm.sh/@codemirror/lang-sql@6.8.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
-          "@codemirror/lang-php": "https://esm.sh/@codemirror/lang-php@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete",
+          "@codemirror/lang-javascript": "https://esm.sh/@codemirror/lang-javascript@6.2.2?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-html": "https://esm.sh/@codemirror/lang-html@6.4.9?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-css": "https://esm.sh/@codemirror/lang-css@6.3.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-json": "https://esm.sh/@codemirror/lang-json@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-python": "https://esm.sh/@codemirror/lang-python@6.1.6?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-java": "https://esm.sh/@codemirror/lang-java@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-cpp": "https://esm.sh/@codemirror/lang-cpp@6.0.2?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-rust": "https://esm.sh/@codemirror/lang-rust@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-go": "https://esm.sh/@codemirror/lang-go@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-xml": "https://esm.sh/@codemirror/lang-xml@6.1.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-markdown": "https://esm.sh/@codemirror/lang-markdown@6.3.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-sql": "https://esm.sh/@codemirror/lang-sql@6.8.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-php": "https://esm.sh/@codemirror/lang-php@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
           "@lezer/common": "https://esm.sh/@lezer/common@1.2.3",
-          "@lezer/highlight": "https://esm.sh/@lezer/highlight@1.2.1?external=@lezer/common"
+          "@lezer/highlight": "https://esm.sh/@lezer/highlight@1.2.1?external=@lezer/common",
+          "@lezer/lr": "https://esm.sh/@lezer/lr@1.4.2?external=@lezer/common"
         }
       }
     </script>
@@ -95,7 +96,7 @@
             class="self-edit-indicator"
             style="display: none"
             title="Открыт сам AICH — включён режим self-edit"
-            >⚙ Self</span
+            >🛠️ Self Edit</span
           >
           <button
             id="restartBtn"
@@ -149,7 +150,7 @@
             title="Настройки IDE"
           >
             <span class="rail-icon">⚙</span>
-            <span class="rail-label">IDE</span>
+            <span class="rail-label">Настройки</span>
           </button>
         </nav>
 
@@ -332,7 +333,7 @@
                   id="replaceQuery"
                   placeholder="Заменить на..."
                 />
-                <label
+                <label for="searchCase"
                   ><input
                     type="checkbox"
                     id="searchCase"
@@ -340,7 +341,7 @@
                   />
                   Aa</label
                 >
-                <label
+                <label for="searchRegex"
                   ><input
                     type="checkbox"
                     id="searchRegex"
@@ -348,7 +349,7 @@
                   />
                   .*</label
                 >
-                <label
+                <label for="searchWholeWord"
                   ><input
                     type="checkbox"
                     id="searchWholeWord"
@@ -385,6 +386,16 @@
                 </button>
               </div>
               <div class="git-files" id="gitFiles"></div>
+
+              <div class="git-history-section" id="gitHistorySection">
+                <div class="git-history-header" onclick="toggleGitHistory()">
+                  <span class="git-history-arrow" id="gitHistoryArrow">▼</span>
+                  <span>История коммитов</span>
+                </div>
+                <div class="git-history-list" id="gitHistoryList">
+                  <div class="git-empty">Загрузка...</div>
+                </div>
+              </div>
             </div>
 
             <div
@@ -535,7 +546,9 @@
                 </div>
                 <div class="settings-body">
                   <div class="settings-group">
-                    <label class="settings-label">Провайдер</label>
+                    <label class="settings-label" for="modelSelect"
+                      >Провайдер</label
+                    >
                     <select id="modelSelect" title="Выберите провайдера">
                       <option value="auto">🤖 Авто (fallback)</option>
                       <option value="kilo-auto">Kilo Auto</option>
@@ -552,11 +565,12 @@
                     </select>
                   </div>
                   <div class="settings-group">
-                    <label class="settings-label">Режимы</label>
+                    <span class="settings-label">Режимы</span>
                     <label
                       class="settings-toggle"
                       id="agentToggleLabel"
                       title="Режим агента"
+                      for="agentMode"
                     >
                       <input type="checkbox" id="agentMode" /> 🤖 Агент
                     </label>
@@ -564,6 +578,7 @@
                       class="settings-toggle"
                       id="thinkToggleLabel"
                       title="Размышление"
+                      for="thinkMode"
                     >
                       <input type="checkbox" id="thinkMode" /> 🧠 Размышление
                     </label>
@@ -571,12 +586,15 @@
                       class="settings-toggle"
                       id="autoApproveLabel"
                       title="Авто-режим (без подтверждений)"
+                      for="autoApprove"
                     >
                       <input type="checkbox" id="autoApprove" /> ⚡ Авто
                     </label>
                   </div>
                   <div class="settings-group">
-                    <label class="settings-label">Лимит шагов агента</label>
+                    <label class="settings-label" for="agentMaxSteps"
+                      >Лимит шагов агента</label
+                    >
                     <input
                       type="number"
                       id="agentMaxSteps"
@@ -648,24 +666,24 @@
 
     <script src="sources/js/highlight.min.js?v=4"></script>
     <script src="sources/js/core.js?v=13"></script>
-    <script src="sources/js/editor.js?v=11"></script>
-    <script src="sources/js/editor-tabs.js?v=1"></script>
-    <script src="sources/js/editor-preview-xml.js?v=1"></script>
+    <script src="sources/js/editor.js?v=12"></script>
+    <script src="sources/js/editor-tabs.js?v=2"></script>
+    <script src="sources/js/editor-preview-xml.js?v=2"></script>
     <script src="sources/js/editor-preview-md.js?v=1"></script>
-    <script src="sources/js/sidebar.js?v=9"></script>
-    <script src="sources/js/chat.js?v=8"></script>
-    <script src="sources/js/agent-ui.js?v=4"></script>
-    <script src="sources/js/ui-panels.js?v=6"></script>
-    <script src="sources/js/git.js?v=5"></script>
-    <script src="sources/js/actions.js?v=7"></script>
-    <script src="sources/js/agent-run.js?v=4"></script>
-    <script src="sources/js/send.js?v=4"></script>
-    <script src="sources/js/palette.js?v=4"></script>
-    <script src="sources/js/sessions.js?v=4"></script>
+    <script src="sources/js/sidebar.js?v=10"></script>
+    <script src="sources/js/chat.js?v=9"></script>
+    <script src="sources/js/agent-ui.js?v=5"></script>
+    <script src="sources/js/ui-panels.js?v=7"></script>
+    <script src="sources/js/git.js?v=7"></script>
+    <script src="sources/js/actions.js?v=8"></script>
+    <script src="sources/js/agent-run.js?v=5"></script>
+    <script src="sources/js/send.js?v=5"></script>
+    <script src="sources/js/palette.js?v=5"></script>
+    <script src="sources/js/sessions.js?v=5"></script>
     <script src="sources/js/settings-panel.js?v=4"></script>
-    <script src="sources/js/shortcuts.js?v=5"></script>
-    <script src="sources/js/layout.js?v=5"></script>
+    <script src="sources/js/shortcuts.js?v=6"></script>
+    <script src="sources/js/layout.js?v=6"></script>
     <script src="sources/js/boot.js?v=5"></script>
-    <script type="module" src="sources/js/editor-codemirror.js?v=8"></script>
+    <script type="module" src="sources/js/editor-codemirror.js?v=9"></script>
   </body>
 </html>

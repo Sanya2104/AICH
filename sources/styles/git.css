@@ -1,5 +1,5 @@
 /* ============================================================
-   git.css — раздел Git: список изменённых файлов + diff.
+   git.css — раздел Git: список изменённых файлов + diff + история.
    ============================================================ */
 
 #section-git {
@@ -51,10 +51,13 @@
   color: #fff;
   border-color: #444;
 }
+
+/* Изменённые файлы */
 .git-files {
   flex: 1;
   overflow-y: auto;
   padding: 4px 0;
+  min-height: 100px; /* Чтобы не схлопывался при наличии истории */
 }
 
 .git-file-item {
@@ -146,6 +149,146 @@
   padding: 1px 6px;
   border-radius: 3px;
   color: #6a9955;
+}
+
+/* ============ История коммитов ============ */
+.git-history-section {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #1a1a1a;
+  flex-shrink: 0;
+  /* Задаём ограничение по высоте, чтобы список не съедал всё место */
+  max-height: 45%;
+  background: #252526;
+}
+.git-history-section.collapsed {
+  max-height: 30px;
+}
+.git-history-section.collapsed .git-history-list {
+  display: none;
+}
+
+.git-history-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #1e1e1e;
+  color: #ccc;
+  font-size: 11px;
+  font-family: "Segoe UI", sans-serif;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  user-select: none;
+}
+.git-history-header:hover {
+  background: #2a2d2e;
+}
+.git-history-arrow {
+  font-size: 9px;
+  color: #888;
+  transition: transform 0.1s ease;
+  display: inline-block;
+  width: 12px;
+  text-align: center;
+}
+.git-history-section.collapsed .git-history-arrow {
+  transform: rotate(-90deg);
+}
+
+.git-history-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px 0;
+  min-height: 0;
+}
+
+.git-commit-item {
+  display: flex;
+  align-items: flex-start;
+  position: relative;
+  padding: 4px 8px 4px 20px;
+  font-family: "Consolas", monospace;
+  font-size: 11px;
+  cursor: pointer;
+  border-bottom: 1px solid #2a2a2a;
+}
+.git-commit-item:hover {
+  background: #2a2d2e;
+}
+
+/* Псевдографика: вертикальная линия */
+.git-commit-item::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #444;
+}
+.git-commit-item:last-child::before {
+  bottom: 50%; /* Обрезаем линию у последнего коммита */
+}
+
+/* Псевдографика: точка коммита */
+.git-commit-item::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 10px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4a7;
+  border: 2px solid #1e1e1e;
+  z-index: 1;
+}
+
+.git-commit-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.git-commit-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.git-commit-hash {
+  color: #888;
+  font-size: 11px;
+}
+
+.git-commit-author {
+  color: #6a9955;
+  font-size: 11px;
+}
+
+.git-commit-ref {
+  background: #3178c6;
+  color: #fff;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.git-commit-message {
+  color: #ccc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 12px;
 }
 
 /* ============ Diff-панель ============ */

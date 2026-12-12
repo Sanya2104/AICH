@@ -1,8 +1,5 @@
 // sources/js/ui-panels.js
 // Панели: структура файла (Smali), поиск и замена по проекту.
-// Режим «Просмотр» удалён — редактор всегда редактирует, подсветку делает CM6.
-
-// ============ Structure (Smali) ============
 
 function parseSmaliStructure(content) {
   const lines = content.split("\n");
@@ -19,22 +16,23 @@ function parseSmaliStructure(content) {
     if (!t) continue;
     if (t.startsWith(".class")) {
       const m = t.match(/L[^;\s]+;/);
-      if (m) result.class = m[0];
+      if (m && m[0]) result.class = m[0]; // ★ ФИКС: проверка m[0]
     } else if (t.startsWith(".super")) {
       const m = t.match(/L[^;\s]+;/);
-      if (m) result.superClass = m[0];
+      if (m && m[0]) result.superClass = m[0];
     } else if (t.startsWith(".implements")) {
       const m = t.match(/L[^;\s]+;/);
-      if (m) result.implements.push(m[0]);
+      if (m && m[0]) result.implements.push(m[0]);
     } else if (t.startsWith(".field")) {
       const m = t.match(/\.field[^(]*?([a-zA-Z_][a-zA-Z0-9_$]*):/);
       const typeMatch = t.match(/:\s*(\S+)/);
       const accessMatch = t.match(/\.field\s+([^\s]+(?:\s+[^\s]+)*)\s/);
-      if (m)
+      // ★ ФИКС: проверка m[1]
+      if (m && m[1])
         result.fields.push({
           name: m[1],
-          type: typeMatch ? typeMatch[1] : "",
-          access: accessMatch ? accessMatch[1] : "",
+          type: typeMatch && typeMatch[1] ? typeMatch[1] : "",
+          access: accessMatch && accessMatch[1] ? accessMatch[1] : "",
           line: i + 1,
         });
     } else if (t.startsWith(".method")) {
@@ -42,8 +40,8 @@ function parseSmaliStructure(content) {
         /\.method\s+(?:[a-zA-Z]+\s+)*([^\s(]+)(\([^)]*\)[^\s]*)/,
       );
       currentMethod = {
-        name: m ? m[1] : t.replace(".method", "").trim(),
-        signature: m ? m[2] : "",
+        name: m && m[1] ? m[1] : t.replace(".method", "").trim(),
+        signature: m && m[2] ? m[2] : "",
         startLine: i + 1,
         endLine: i + 1,
       };
@@ -154,7 +152,6 @@ function scrollToLineFallback(lineNum) {
 let searchDebounceTimer = null;
 
 function openSearchModal() {
-  // Оставлено для совместимости со старыми вызовами.
   if (!currentRoot) {
     alert("Сначала откройте проект.");
     return;
@@ -259,7 +256,6 @@ function renderSearchResults(results, query) {
   const useRegex = !!searchRegex.checked;
   const caseSensitive = !!searchCase.checked;
 
-  // Group by file
   const byFile = new Map();
   for (const r of results) {
     if (!byFile.has(r.path)) byFile.set(r.path, []);
@@ -393,7 +389,7 @@ async function replaceInFile(path) {
 
     if (count > 0) {
       await refreshFromDisk([path]);
-      await runSearch(); // Обновить список результатов
+      await runSearch();
     }
   } catch (e) {
     showReplaceStatus("Ошибка: " + (e.message || e), "#c33");
@@ -448,7 +444,7 @@ async function runReplaceAll() {
 
     if (totalReplacements > 0) {
       await refreshFromDisk(null);
-      await runSearch(); // Обновить список результатов
+      await runSearch();
     }
   } catch (e) {
     showReplaceStatus("Ошибка: " + (e.message || e), "#c33");

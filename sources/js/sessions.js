@@ -57,6 +57,7 @@ async function newChat() {
   const session = createSession();
   currentSessionId = session.id;
   chatHistory.length = 0;
+  editingMessageIdx = -1;
   renderChat();
   if (sessionNameEl) sessionNameEl.textContent = session.name;
   renderSessionsList();
@@ -74,6 +75,7 @@ function switchSession(id) {
   const messages = loadSessionMessages(id);
   chatHistory.length = 0;
   for (const m of messages) chatHistory.push(m);
+  editingMessageIdx = -1;
   renderChat();
   const sessions = loadSessions();
   const s = sessions.find((x) => x.id === id);
@@ -93,14 +95,24 @@ function deleteSession(id) {
   if (!confirm(`Удалить сессию "${s.name}"?`)) return;
   const filtered = sessions.filter((x) => x.id !== id);
   saveSessions(filtered);
+
+  // ★ ФИКС: проверка наличия filtered[0]
   if (id === currentSessionId) {
-    currentSessionId = filtered[0].id;
-    const messages = loadSessionMessages(currentSessionId);
-    chatHistory.length = 0;
-    for (const m of messages) chatHistory.push(m);
-    renderChat();
-    const cur = filtered.find((x) => x.id === currentSessionId);
-    if (sessionNameEl) sessionNameEl.textContent = cur.name;
+    if (filtered.length > 0) {
+      currentSessionId = filtered[0].id;
+      const messages = loadSessionMessages(currentSessionId);
+      chatHistory.length = 0;
+      for (const m of messages) chatHistory.push(m);
+      renderChat();
+      const cur = filtered.find((x) => x.id === currentSessionId);
+      if (sessionNameEl) sessionNameEl.textContent = cur.name;
+    } else {
+      // Теоретически невозможно из-за проверки выше, но на всякий случай
+      currentSessionId = "";
+      chatHistory.length = 0;
+      renderChat();
+      if (sessionNameEl) sessionNameEl.textContent = "Чат";
+    }
   }
   renderSessionsList();
   saveState();

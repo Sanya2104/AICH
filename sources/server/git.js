@@ -1,5 +1,5 @@
 // sources/server/git.js
-// Git: чтение статуса и diff через системный git.
+// Git: чтение статуса, diff и истории через системный git.
 // Только чтение. Никаких изменений в репозитории.
 
 import { execFile } from "node:child_process";
@@ -233,5 +233,38 @@ export async function getGitDiff(root, relPath) {
     return buildUntrackedDiff(content);
   } catch {
     return "";
+  }
+}
+
+export async function getGitLog(root, limit = 50) {
+  if (!root) throw new Error("Не указан корень проекта");
+  if (!(await checkGitAvailable())) return [];
+  if (!(await isGitRepo(root))) return [];
+
+  try {
+    const { stdout } = await gitRun(root, [
+      "log",
+      `-n`,
+      String(limit),
+      "--pretty=format:%h|%an|%ar|%s|%d",
+    ]);
+
+    if (!stdout.trim()) return [];
+
+    return stdout
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const parts = line.split("|");
+        return {
+          hash: parts[0] || "",
+          author: parts[1] || "",
+          date: parts[2] || "",
+          message: parts[3] || "",
+          refs: parts[4] || "",
+        };
+      });
+  } catch {
+    return [];
   }
 }

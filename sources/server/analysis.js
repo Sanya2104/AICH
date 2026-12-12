@@ -1,5 +1,6 @@
 // sources/server/analysis.js
 // Быстрый и полный анализ проекта. Использует fs.js и ai.js.
+// ★ ФИКС: уменьшенные батчи + агрессивное деление при переполнении.
 
 import {
   MAX_FILES_IN_MAP,
@@ -229,8 +230,7 @@ async function mapBatch(batch, userPrompt, signal, preferredProvider) {
     };
   } catch (e) {
     if (e.isCancelled) throw e;
-    // ★ ФИКС №32: при ошибке рекурсивно делим батч, но обрабатываем ОБЕ половины.
-    //    Раньше брали только первую — вторая тихо терялась.
+    // ★ ФИКС: при ошибке рекурсивно делим батч, но обрабатываем ОБЕ половины.
     if (batch.paths.length > 1) {
       const half = Math.ceil(batch.paths.length / 2);
       const first = batch.paths.slice(0, half);

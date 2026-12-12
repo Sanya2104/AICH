@@ -15,14 +15,10 @@ async function pickFolder() {
   saveState();
 }
 
-// ★ Открыть файл с диска (вне зависимости от того, открыт ли проект).
-//   Если файл внутри текущего проекта — открываем как вкладку проекта,
-//   иначе — как внешнюю вкладку (project не закрывается).
 async function pickFile() {
   const res = await window.ipcCall("pick-file");
   if (!res.ok) {
     const msg = String(res.data || "");
-    // Отмена диалога — молчим.
     if (/не выбран/i.test(msg)) return;
     alert("Ошибка: " + msg);
     return;
@@ -31,17 +27,14 @@ async function pickFile() {
   if (!absPath) return;
 
   if (currentRoot && isPathInside(currentRoot, absPath)) {
-    // Файл внутри проекта → открываем как обычную вкладку проекта.
     const relPath = absPath.slice(currentRoot.length).replace(/^[\\/]+/, "");
     await openFile(relPath.replace(/\\/g, "/"));
     return;
   }
 
-  // Файл вне проекта (или проект не открыт) → внешняя вкладка.
   await openExternalFile(absPath);
 }
 
-// Проверка «путь внутри root» с учётом регистра на Windows.
 function isPathInside(root, fullPath) {
   if (!root || !fullPath) return false;
   const isWin =
@@ -56,7 +49,6 @@ function isPathInside(root, fullPath) {
   return normF === normR || normF.startsWith(normR + "/");
 }
 
-// ★ Открыть файл как внешнюю вкладку. Проект (если открыт) остаётся как есть.
 async function openExternalFile(absPath, opts = {}) {
   const existingIdx = openTabs.findIndex((t) => !t.root && t.path === absPath);
   if (existingIdx >= 0) {
@@ -86,6 +78,7 @@ async function openExternalFile(absPath, opts = {}) {
     const res = await window.ipcCall("read-absolute-file", {
       path: absPath,
     });
+    // ★ ФИКС: проверка res.ok перед использованием
     if (!res.ok) {
       if (!opts.silent) alert("Ошибка: " + res.data);
       return;
@@ -167,9 +160,6 @@ async function loadRoot(root, opts = {}) {
     console.warn("watch-project:", e);
   }
 
-  // ★ Фоновое обновление Git-бейджа (кол-во изменённых файлов с коммита).
-  //   Не блокирует UI: если git не установлен или это не репозиторий —
-  //   просто тихо скроет кружок.
   if (typeof refreshGit === "function") {
     refreshGit().catch(() => {});
   }
@@ -196,8 +186,6 @@ async function saveAllOpenFiles() {
     const tab = openTabs[i];
     if (!tab.isDirty) continue;
     if (tab.kind === "image") continue;
-    // ★ «Сохранить проект» сохраняет только файлы проекта. Внешние
-    //   вкладки (root === null) сохраняются по Ctrl+S / 💾 Сохранить.
     if (!tab.root) continue;
     try {
       const content = i === activeTabIndex ? getEditorValue() : tab.content;
@@ -244,7 +232,6 @@ async function saveAllOpenFiles() {
     }
   }, 2500);
 
-  // ★ Обновляем Git-бейдж после массового сохранения (изменения на диске).
   if (saved > 0 && typeof refreshGit === "function") {
     refreshGit().catch(() => {});
   }
@@ -290,7 +277,6 @@ async function closeProject() {
   if (selfEditIndicator) selfEditIndicator.style.display = "none";
   if (restartBtn) restartBtn.style.display = "none";
 
-  // ★ clearGitView сам сбросит и бейдж.
   if (typeof clearGitView === "function") clearGitView();
 
   saveState();

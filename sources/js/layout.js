@@ -1,14 +1,11 @@
 // sources/js/layout.js
 // Каркас: переключение секций (рельс), переключатель раскладки,
 // выпадающие меню верхней панели.
-// ★ Вертикальная раскладка (vsplit) удалена полностью.
 
 const LAYOUT_STORAGE_KEY = "aich.layout.v1";
 
 let currentSection = "project";
 let currentLayout = "hsplit";
-
-// ============ Секции ============
 
 function switchSection(name, force = false) {
   if (!name) return;
@@ -62,10 +59,7 @@ function updateLayoutSwitcherVisibility(name) {
   switcher.style.display = visible ? "" : "none";
 }
 
-// ============ Раскладка ============
-
 function setLayout(mode) {
-  // ★ Разрешены только single и hsplit. vsplit удалён.
   if (!mode || (mode !== "single" && mode !== "hsplit")) return;
   currentLayout = mode;
 
@@ -79,7 +73,13 @@ function setLayout(mode) {
     sec.classList.add("layout-" + mode);
   }
 
-  if (typeof window !== "undefined" && window.cm && window.cm.instance) {
+  // ★ ФИКС: проверка window.cm и requestMeasure
+  if (
+    typeof window !== "undefined" &&
+    window.cm &&
+    window.cm.instance &&
+    typeof window.cm.instance.requestMeasure === "function"
+  ) {
     setTimeout(() => {
       try {
         window.cm.instance.requestMeasure();
@@ -93,13 +93,10 @@ function setLayout(mode) {
 function applyLayoutToSection(sectionName, mode) {
   const sec = document.getElementById("section-" + sectionName);
   if (!sec) return;
-  // ★ vsplit не поддерживаем, откатываем на hsplit.
   const safeMode = mode === "single" ? "single" : "hsplit";
   sec.classList.remove("layout-single", "layout-hsplit", "layout-vsplit");
   sec.classList.add("layout-" + safeMode);
 }
-
-// ============ Меню верхней панели ============
 
 function setupTopbarMenus() {
   const menus = document.querySelectorAll(".menu");
@@ -138,8 +135,6 @@ function closeAllMenus() {
   });
 }
 
-// ============ События рельса и переключателя ============
-
 function setupRailAndLayout() {
   document.querySelectorAll(".rail-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -153,8 +148,6 @@ function setupRailAndLayout() {
     });
   });
 }
-
-// ============ Сохранение / восстановление ============
 
 function saveLayoutState() {
   try {
@@ -173,7 +166,6 @@ function restoreLayoutState() {
   } catch {}
 
   currentSection = state?.section || "project";
-  // ★ Если в старом стейте лежал vsplit — принудительно hsplit.
   currentLayout = state?.layout === "single" ? "single" : "hsplit";
 
   document.querySelectorAll(".rail-btn").forEach((btn) => {
@@ -195,8 +187,6 @@ function restoreLayoutState() {
   updateTopbarTitle(currentSection);
   updateLayoutSwitcherVisibility(currentSection);
 }
-
-// ============ Инициализация ============
 
 function initLayout() {
   setupTopbarMenus();

@@ -1,8 +1,6 @@
 // sources/server/agent.js
 // Агент: парсинг JSON-ответа, один шаг, выполнение tool-действий.
-// agentExecute возвращает { text, meta }:
-//   text — то, что видит модель (человекочитаемый результат)
-//   meta — структура для UI (action, path, newLength, delta, ...)
+// ★ ФИКС: улучшенный парсинг и обработка пустых ответов.
 
 import path from "path";
 import {
@@ -146,24 +144,26 @@ export async function agentStep(
     ...trimmed,
   ];
   const r = await callAIChat(messages, signal, preferredProvider, options);
+
+  // ★ ФИКС: проверка на пустой ответ
+  if (!r || !r.content || !r.content.trim()) {
+    throw new Error("Модель вернула пустой ответ.");
+  }
+
   const action = extractAction(r.content);
   return { action, raw: r.content, reasoning: r.reasoning || "" };
 }
 
 function tryApplyPatch(currentContent, search, replace) {
-  // ★ ФИКС №20: нормализуем \r\n → \n у контента и search,
-  //    чтобы Windows-файлы матчились тем же search, что и Unix.
   const normalizeCRLF = (s) => String(s ?? "").replace(/\r\n/g, "\n");
   const content = normalizeCRLF(currentContent);
   const srch = normalizeCRLF(search);
   const repl = normalizeCRLF(replace);
 
-  // 1. Точный матч
   const occurrences = content.split(srch).length - 1;
   if (occurrences === 1) {
     const idx = content.indexOf(srch);
     const out = content.slice(0, idx) + repl + content.slice(idx + srch.length);
-    // Возвращаем с исходными переносами, если файл был CRLF
     const useCRLF = /\r\n/.test(currentContent);
     return { ok: true, content: useCRLF ? out.replace(/\n/g, "\r\n") : out };
   }
@@ -174,8 +174,6 @@ function tryApplyPatch(currentContent, search, replace) {
     };
   }
 
-  // 2. Фаззи: пробелы/табы → [ \t]+, переносы строк → \s*\n\s*
-  // ★ ФИКС №20: не превращаем пробел в \s+ (иначе матчится \n и матч расползается).
   const escapedSearch = srch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const fuzzyRegexStr = escapedSearch
     .replace(/[ \t]+/g, "[ \\t]+")
@@ -199,8 +197,6 @@ function tryApplyPatch(currentContent, search, replace) {
   } catch {}
   return { ok: false, error: `фрагмент не найден.` };
 }
-
-// ─── Действия ───
 
 async function doReadFile(root, toolAction) {
   try {
@@ -318,7 +314,6 @@ async function doGrep(root, toolAction) {
       const s = await stat(filePath);
       if (!s.isFile()) return;
       if (s.size > MAX_READ_BYTES) return;
-      // ★ ФИКС №22: не сканируем бинарники.
       const ext = path.extname(filePath).toLowerCase();
       if (BINARY_EXTENSIONS.has(ext)) return;
       const content = await readFile(filePath, "utf-8");
@@ -463,7 +458,6 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
     applied.push(i + 1);
   }
 
-  // ★ ФИКС №7: если пользователь нажал «Отмена» — не пишем на диск.
   if (signal?.aborted) {
     const err = new Error("Отменено пользователем");
     err.isCancelled = true;
@@ -503,7 +497,6 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   const relPath = toolAction.path;
   if (!relPath) throw new Error("Не указан путь для write_file");
   const ext = path.extname(relPath).toLowerCase();
-  // ★ Синхронизировано с BINARY_EXTENSIONS.
   if (BINARY_EXTENSIONS.has(ext)) {
     throw new Error(
       `write_file — текстовый. Файл ${relPath} бинарный (${ext}), запись текстом сломает его. 💡 Попроси пользователя положить вручную.`,
@@ -517,7 +510,6 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   await mkdir(path.dirname(fullPath), { recursive: true });
   const content = String(toolAction.content ?? "");
 
-  // ★ ФИКС №7: если пользователь нажал «Отмена» — не пишем на диск.
   if (signal?.aborted) {
     const err = new Error("Отменено пользователем");
     err.isCancelled = true;

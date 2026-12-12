@@ -1,14 +1,11 @@
 // sources/js/git.js
-// Раздел Git: список изменённых файлов + diff.
-// Требует IPC: git-status, git-diff.
-// ★ Бейдж на кнопке Git в рельсе показывает количество изменённых файлов.
+// Раздел Git: список изменённых файлов, diff, история коммитов.
 
-let gitStatusCache = null; // { isRepo, branch, files, gitAvailable }
+let gitStatusCache = null;
 let gitSelectedPath = null;
 let gitLoading = false;
+let gitHistoryOpen = true;
 
-// ★ Обновляет бейдж на кнопке Git в левом рельсе.
-//   Показывается только когда проект — git-репозиторий И есть изменения.
 function updateGitBadge() {
   const badge = document.getElementById("gitRailBadge");
   if (!badge) return;
@@ -33,12 +30,17 @@ function clearGitView() {
   const filesEl = document.getElementById("gitFiles");
   const diffTitleEl = document.getElementById("gitDiffTitle");
   const diffContentEl = document.getElementById("gitDiffContent");
+  const historyListEl = document.getElementById("gitHistoryList");
+
   if (branchEl) branchEl.textContent = "🌿 —";
   if (filesEl) filesEl.innerHTML = "";
   if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
   if (diffContentEl) {
     diffContentEl.innerHTML =
       '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
+  }
+  if (historyListEl) {
+    historyListEl.innerHTML = '<div class="git-empty">История пуста</div>';
   }
   updateGitBadge();
 }
@@ -49,14 +51,20 @@ async function refreshGit() {
   const filesEl = document.getElementById("gitFiles");
   const diffContentEl = document.getElementById("gitDiffContent");
   const diffTitleEl = document.getElementById("gitDiffTitle");
+  const historyListEl = document.getElementById("gitHistoryList");
 
   if (!filesEl) return;
-  if (!currentRoot) {
+
+  // ★ ФИКС: запоминаем контекст запроса
+  const requestedRoot = currentRoot;
+
+  if (!requestedRoot) {
     gitStatusCache = null;
     if (branchEl) branchEl.textContent = "🌿 —";
     filesEl.innerHTML = '<div class="git-empty">Проект не открыт.</div>';
     if (diffContentEl) diffContentEl.innerHTML = "";
     if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+    if (historyListEl) historyListEl.innerHTML = "";
     updateGitBadge();
     return;
   }
@@ -64,14 +72,33 @@ async function refreshGit() {
   gitLoading = true;
   try {
     filesEl.innerHTML = '<div class="git-empty">Загрузка…</div>';
-    const res = await window.ipcCall("git-status", { root: currentRoot });
+    if (historyListEl)
+      historyListEl.innerHTML = '<div class="git-empty">Загрузка…</div>';
+
+    const res = await window.ipcCall("git-status", { root: requestedRoot });
+
+    // ★ ФИКС: игнорируем устаревший ответ
+    if (currentRoot !== requestedRoot) return;
+
     if (!res.ok) {
       filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(res.data))}</div>`;
+      if (historyListEl) historyListEl.innerHTML = "";
+      gitStatusCache = null;
+      gitSelectedPath = null;
+      updateGitBadge();
       return;
     }
-    gitStatusCache = res.data;
 
-    // ★ ФИКС №24: различаем «git не установлен» и «не репозиторий».
+    // ★ ФИКС: проверка структуры ответа
+    if (!res.data || typeof res.data !== "object") {
+      filesEl.innerHTML =
+        '<div class="git-empty git-error">Некорректный ответ от git.</div>';
+      return;
+    }
+
+    gitStatusCache = res.data;
+    if (!Array.isArray(gitStatusCache.files)) gitStatusCache.files = [];
+
     if (gitStatusCache.gitAvailable === false) {
       if (branchEl) branchEl.textContent = "🌿 —";
       filesEl.innerHTML =
@@ -84,6 +111,8 @@ async function refreshGit() {
         "</div>";
       if (diffContentEl) diffContentEl.innerHTML = "";
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (historyListEl)
+        historyListEl.innerHTML = '<div class="git-empty">Git недоступен</div>';
       return;
     }
 
@@ -99,6 +128,8 @@ async function refreshGit() {
         "</div>";
       if (diffContentEl) diffContentEl.innerHTML = "";
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (historyListEl)
+        historyListEl.innerHTML = '<div class="git-empty">Нет коммитов</div>';
       return;
     }
 
@@ -106,8 +137,8 @@ async function refreshGit() {
       branchEl.textContent = "🌿 " + (gitStatusCache.branch || "—");
     }
     renderGitFiles();
+    await loadGitHistory(requestedRoot);
 
-    // Если ранее выбранный файл пропал — сбрасываем панель diff
     if (
       gitSelectedPath &&
       !gitStatusCache.files.some((f) => f.path === gitSelectedPath)
@@ -120,17 +151,118 @@ async function refreshGit() {
       }
     }
   } catch (e) {
-    filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
+    if (currentRoot === requestedRoot) {
+      filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
+      gitStatusCache = null;
+      gitSelectedPath = null;
+    }
   } finally {
-    gitLoading = false;
-    // ★ Обновляем бейдж после любого исхода — чтобы отразить текущий кеш.
-    updateGitBadge();
+    // ★ ФИКС: сбрасываем gitLoading только если это был наш запрос
+    if (currentRoot === requestedRoot) {
+      gitLoading = false;
+      updateGitBadge();
+    }
   }
+}
+
+async function loadGitHistory(root) {
+  const historyListEl = document.getElementById("gitHistoryList");
+  if (!historyListEl || !root || !gitStatusCache?.isRepo) return;
+
+  try {
+    const res = await window.ipcCall("git-log", { root });
+
+    if (currentRoot !== root) return; // Устаревший ответ
+
+    if (!res.ok) {
+      historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка загрузки истории: ${escapeHtml(String(res.data))}</div>`;
+      return;
+    }
+
+    const commits = res.data;
+    if (!Array.isArray(commits) || commits.length === 0) {
+      historyListEl.innerHTML = '<div class="git-empty">Нет коммитов</div>';
+      return;
+    }
+
+    renderGitHistory(commits);
+  } catch (e) {
+    if (currentRoot === root) {
+      historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(e.message || e)}</div>`;
+    }
+  }
+}
+
+function renderGitHistory(commits) {
+  const historyListEl = document.getElementById("gitHistoryList");
+  if (!historyListEl) return;
+  historyListEl.innerHTML = "";
+
+  for (const c of commits) {
+    if (!c) continue;
+    const item = document.createElement("div");
+    item.className = "git-commit-item";
+    item.title = `${c.hash || ""}\n${c.author || ""}\n${c.date || ""}\n\n${c.message || ""}`;
+
+    const content = document.createElement("div");
+    content.className = "git-commit-content";
+
+    const top = document.createElement("div");
+    top.className = "git-commit-top";
+
+    const hash = document.createElement("span");
+    hash.className = "git-commit-hash";
+    hash.textContent = c.hash || "";
+
+    const author = document.createElement("span");
+    author.className = "git-commit-author";
+    author.textContent = c.author || "";
+
+    top.appendChild(hash);
+    top.appendChild(author);
+
+    if (c.refs) {
+      const refsClean = c.refs.replace(/^[()]+|[()]+$/g, "").trim();
+      if (refsClean) {
+        for (const ref of refsClean.split(",")) {
+          const r = ref.trim();
+          if (!r) continue;
+
+          let label = r;
+          if (r.startsWith("HEAD -> ")) label = r.replace("HEAD -> ", "");
+
+          const refBadge = document.createElement("span");
+          refBadge.className = "git-commit-ref";
+          if (r.startsWith("HEAD -> "))
+            refBadge.style.backgroundColor = "#0e639c";
+          refBadge.textContent = label;
+          top.appendChild(refBadge);
+        }
+      }
+    }
+
+    const msg = document.createElement("div");
+    msg.className = "git-commit-message";
+    msg.textContent = c.message || "";
+
+    content.appendChild(top);
+    content.appendChild(msg);
+    item.appendChild(content);
+    historyListEl.appendChild(item);
+  }
+}
+
+function toggleGitHistory() {
+  const section = document.getElementById("gitHistorySection");
+  if (!section) return;
+  gitHistoryOpen = !gitHistoryOpen;
+  section.classList.toggle("collapsed", !gitHistoryOpen);
 }
 
 function renderGitFiles() {
   const filesEl = document.getElementById("gitFiles");
-  if (!filesEl || !gitStatusCache) return;
+  if (!filesEl || !gitStatusCache || !Array.isArray(gitStatusCache.files))
+    return;
 
   filesEl.innerHTML = "";
 
@@ -140,7 +272,6 @@ function renderGitFiles() {
     return;
   }
 
-  // Сортируем: сначала изменённые, потом новые, потом удалённые, потом untracked
   const order = { M: 0, A: 1, D: 2, R: 3, "?": 4 };
   const sorted = [...gitStatusCache.files].sort((a, b) => {
     const oa = order[a.status] ?? 5;
@@ -166,8 +297,9 @@ function renderGitFiles() {
 
     const stat = document.createElement("span");
     stat.className = "git-file-stat";
-    const add = f.additions || 0;
-    const del = f.deletions || 0;
+    // ★ ФИКС: безопасное приведение чисел
+    const add = Number(f.additions) || 0;
+    const del = Number(f.deletions) || 0;
     if (add || del) {
       stat.innerHTML = `<span class="add">+${add}</span> <span class="del">−${del}</span>`;
     }
@@ -182,9 +314,12 @@ function renderGitFiles() {
 
 async function selectGitFile(path) {
   if (!currentRoot || !path) return;
+
+  const requestedRoot = currentRoot;
+  const requestedPath = path;
+
   gitSelectedPath = path;
 
-  // Подсветка в списке
   document.querySelectorAll(".git-file-item").forEach((el) => {
     el.classList.toggle("selected", el.dataset.path === path);
   });
@@ -198,9 +333,14 @@ async function selectGitFile(path) {
 
   try {
     const res = await window.ipcCall("git-diff", {
-      root: currentRoot,
-      path,
+      root: requestedRoot,
+      path: requestedPath,
     });
+
+    // ★ ФИКС: игнорируем устаревший ответ
+    if (currentRoot !== requestedRoot || gitSelectedPath !== requestedPath)
+      return;
+
     if (!res.ok) {
       if (diffContentEl) {
         diffContentEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(res.data))}</div>`;
@@ -211,13 +351,13 @@ async function selectGitFile(path) {
       renderGitDiff(diffContentEl, res.data || "");
     }
   } catch (e) {
-    if (diffContentEl) {
-      diffContentEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
+    if (currentRoot === requestedRoot && gitSelectedPath === requestedPath) {
+      if (diffContentEl) {
+        diffContentEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
+      }
     }
   }
 }
-
-// ============ Рендер unified diff ============
 
 function renderGitDiff(container, diffText) {
   container.innerHTML = "";
@@ -231,14 +371,12 @@ function renderGitDiff(container, diffText) {
   const frag = document.createDocumentFragment();
   const lines = diffText.split("\n");
 
-  // Счётчики для отображения номеров строк в новом файле
   let newLineNo = 0;
   let oldLineNo = 0;
 
   for (const raw of lines) {
     if (!raw) continue;
 
-    // Заголовок хунка: @@ -a,b +c,d @@
     if (raw.startsWith("@@")) {
       const m = raw.match(/@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/);
       if (m) {
@@ -252,7 +390,6 @@ function renderGitDiff(container, diffText) {
       continue;
     }
 
-    // Служебные строки diff — не отображаем (diff --git, index, ---, +++)
     if (
       raw.startsWith("diff --git ") ||
       raw.startsWith("index ") ||
@@ -305,7 +442,6 @@ function renderGitDiff(container, diffText) {
       oldLineNo++;
       newLineNo++;
     } else {
-      // \ No newline at end of file или что-то ещё
       row.classList.add("meta");
       text.textContent = raw;
     }
@@ -320,7 +456,6 @@ function renderGitDiff(container, diffText) {
   container.appendChild(frag);
 }
 
-// ============ Кнопка обновления ============
 (function () {
   const btn = document.getElementById("gitRefreshBtn");
   if (btn) btn.addEventListener("click", () => refreshGit());
@@ -329,3 +464,4 @@ function renderGitDiff(container, diffText) {
 window.refreshGit = refreshGit;
 window.clearGitView = clearGitView;
 window.updateGitBadge = updateGitBadge;
+window.toggleGitHistory = toggleGitHistory;

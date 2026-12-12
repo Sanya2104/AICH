@@ -1,6 +1,5 @@
 // sources/js/agent-ui.js
 // UI агента: карточки действий, превью патчей, хелперы.
-// escapeHtml определяется в chat.js.
 
 function truncatePatchText(text, max = PATCH_PREVIEW_CHARS) {
   const s = String(text ?? "");
@@ -88,6 +87,7 @@ function renderAgentCard(msg) {
   const name = document.createElement("div");
   name.innerHTML = `<span class="action-name">${escapeHtml(msg.toolAction.action)}</span>`;
   body.appendChild(name);
+
   if (msg.toolAction.path) {
     const t = document.createElement("div");
     t.className = "action-target";
@@ -136,16 +136,19 @@ function renderAgentCard(msg) {
     const deny = document.createElement("button");
     deny.className = "deny";
     deny.textContent = "❌ Отклонить";
-    allow.onclick = () => {
+
+    // ★ ФИКС: защита от повторного resolve
+    let resolved = false;
+    const doResolve = (val) => {
+      if (resolved) return;
+      resolved = true;
       allow.disabled = true;
       deny.disabled = true;
-      msg.resolve && msg.resolve(true);
+      if (typeof msg.resolve === "function") msg.resolve(val);
     };
-    deny.onclick = () => {
-      allow.disabled = true;
-      deny.disabled = true;
-      msg.resolve && msg.resolve(false);
-    };
+
+    allow.onclick = () => doResolve(true);
+    deny.onclick = () => doResolve(false);
     actions.appendChild(allow);
     actions.appendChild(deny);
     el.appendChild(actions);
@@ -215,7 +218,15 @@ function showActionCardAuto(toolAction, reasoning) {
 
 function updateCardStatus(toolAction, status, resultText, ok = true) {
   for (const m of chatHistory) {
-    if (m.kind === "agent-action" && m.toolAction === toolAction) {
+    // ★ ФИКС: сравнение по полям вместо ссылки
+    if (
+      m.kind === "agent-action" &&
+      m.toolAction &&
+      m.toolAction.action === toolAction.action &&
+      m.toolAction.path === toolAction.path &&
+      m.status !== "done" &&
+      m.status !== "denied"
+    ) {
       m.status = status;
       m.resultText = resultText;
       m.isError = !ok;

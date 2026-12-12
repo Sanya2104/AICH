@@ -1,21 +1,6 @@
 // sources/js/send.js
-// Единая точка отправки запроса в AI + обёртки (обычный вопрос,
-// анализ проекта, кастомный запрос).
+// Единая точка отправки запроса в AI + обёртки.
 
-/**
- * Основной исполнитель чат-запроса.
- * Создаёт pending-сообщение ассистента, ждёт IPC, обновляет сообщение.
- *
- * @param {object} opts
- * @param {"ask"|"analyze-project"|"analyze-project-full"} opts.mode
- * @param {string} opts.prompt
- * @param {string} [opts.code]
- * @param {string} [opts.filePath]
- * @param {string} [opts.root]
- * @param {boolean} [opts.thinking]
- * @param {string|null} [opts.preferredProvider]
- * @param {string|null} [opts.userLabel] — если задан, добавляет user-сообщение
- */
 async function runChatRequest(opts) {
   const {
     mode,
@@ -55,8 +40,6 @@ async function runChatRequest(opts) {
       thinking,
     };
   } else {
-    // ★ ФИКС: сохраняем реальный mode, чтобы «Регенерировать» не путал
-    //    full-анализ с быстрым (analyze-project) и не падал с «Неизвестный режим».
     savedContext = {
       mode:
         mode === "analyze-project-full"
@@ -117,14 +100,18 @@ async function runChatRequest(opts) {
       savedContext,
     };
   } else {
-    const { answer, reasoning, filesUsed } = res.data;
-    usedFiles = new Set(filesUsed || []);
+    const { answer, reasoning } = res.data;
+    // ★ ФИКС: безопасная проверка filesUsed
+    let filesUsed = res.data.filesUsed;
+    if (!Array.isArray(filesUsed)) filesUsed = [];
+
+    usedFiles = new Set(filesUsed);
     renderFileList();
     chatHistory[idx] = {
       role: "assistant",
       content: answer,
       reasoning,
-      filesUsed: [...usedFiles],
+      filesUsed,
       timestamp: Date.now(),
       savedContext,
     };
@@ -132,11 +119,23 @@ async function runChatRequest(opts) {
 
   replaceMessageAt(idx, chatHistory[idx]);
   saveState();
-  chatInputEl.focus();
+
+  // ★ ФИКС: фокус только если нет открытых модалок
+  if (
+    typeof commandPalette === "undefined" ||
+    !commandPalette.classList.contains("open")
+  ) {
+    if (
+      typeof structureModal === "undefined" ||
+      !structureModal.classList.contains("open")
+    ) {
+      chatInputEl.focus();
+    }
+  }
+
   playNotificationSound();
 }
 
-// ============ Отправка обычного сообщения ============
 async function sendMessage() {
   if (busy) return;
   const text = chatInputEl.value.trim();
@@ -146,7 +145,6 @@ async function sendMessage() {
   const thinking = getThinking();
   const activeFile = getActiveFile();
 
-  // Агент
   if (agentModeEl.checked) {
     if (!currentRoot) {
       addMessage("assistant", "Сначала откройте проект.", { isError: true });
@@ -183,7 +181,6 @@ async function sendMessage() {
   });
 }
 
-// ============ Анализ проекта (кнопки Быстрый / Полный) ============
 async function runProjectAnalysis(mode) {
   if (busy) return;
   if (!currentRoot) {
@@ -224,7 +221,6 @@ async function runProjectAnalysis(mode) {
   });
 }
 
-// ============ Кастомный запрос ============
 async function sendCustomMessage(prompt, code, filePath, opts = {}) {
   if (busy) return;
   const preferredProvider = getPreferredProvider();

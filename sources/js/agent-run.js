@@ -3,14 +3,28 @@
 // защита от зацикливания и пустых done.
 // Работает со структурированным ответом agentExecute: { text, meta }.
 
+// ★ ФИКС: улучшенный алгоритм обрезки контекста.
+//   Вместо того чтобы оставлять только последний результат инструмента,
+//   мы сохраняем первый запрос (задачу) и последние 10 сообщений.
+//   Промежуточные результаты инструментов заменяются на заглушки.
 function trimHistoryForModel(history, maxChars) {
   let total = 0;
   for (const m of history) total += (m.content || "").length;
   if (total <= maxChars) return history;
 
-  const toolResultIndices = [];
+  const result = [];
+  const KEEP_END = 10; // Оставляем полностью последние 10 сообщений
+
   for (let i = 0; i < history.length; i++) {
     const m = history[i];
+
+    // Всегда оставляем первое сообщение (задачу) и последние KEEP_END
+    if (i === 0 || i >= history.length - KEEP_END) {
+      result.push(m);
+      continue;
+    }
+
+    // В середине — обрезаем длинные результаты инструментов
     if (
       m.role === "user" &&
       typeof m.content === "string" &&
@@ -21,23 +35,15 @@ function trimHistoryForModel(history, maxChars) {
         m.content.startsWith("По паттерну ") ||
         m.content.startsWith("ОШИБКА "))
     ) {
-      toolResultIndices.push(i);
+      result.push({
+        ...m,
+        content: `[РАНЕЕ ПРОЧИТАНО — обрезано для экономии контекста, ${m.content.length} симв.]`,
+      });
+    } else {
+      result.push(m);
     }
   }
-
-  const KEEP_FULL = 1;
-  const toTrim = toolResultIndices.slice(0, -KEEP_FULL);
-  if (!toTrim.length) return history;
-
-  const trimmed = history.slice();
-  for (const idx of toTrim) {
-    const len = (trimmed[idx].content || "").length;
-    trimmed[idx] = {
-      ...trimmed[idx],
-      content: `[РАНЕЕ ПРОЧИТАНО — обрезано, ${len} симв.]`,
-    };
-  }
-  return trimmed;
+  return result;
 }
 
 async function runAgent(task, preferredProvider) {
@@ -165,6 +171,7 @@ async function runAgent(task, preferredProvider) {
         (autoApprove ? "⚡ " : "") + `Агент: шаг ${step}/${HARD_LIMIT}`,
       );
 
+      // ★ Применяем новую агрессивную обрезку контекста
       const trimmedHistory = trimHistoryForModel(
         history,
         AGENT_CONTEXT_CHARS_LIMIT,
@@ -177,9 +184,12 @@ async function runAgent(task, preferredProvider) {
         thinking: getThinking(),
       });
 
-      if (!res.ok) {
+      // ★ ФИКС: проверка res.ok и наличия data.action
+      if (!res.ok || !res.data || !res.data.action) {
         stopProgressTimer();
-        const errMsg = String(res.data);
+        const errMsg = String(
+          res.ok ? "Некорректный ответ от агента" : res.data,
+        );
         const isCancelled = /отменено/i.test(errMsg);
         const isProvidersDown =
           /Все AI-провайдеры недоступны|таймаут|402|429|413|503|502/i.test(
@@ -228,13 +238,6 @@ async function runAgent(task, preferredProvider) {
 
       const toolAction = res.data.action;
       const agentReasoning = res.data.reasoning || "";
-      if (!toolAction || !toolAction.action) {
-        addMessage("assistant", "Агент вернул некорректный ответ.", {
-          isError: true,
-        });
-        finished = true;
-        break;
-      }
 
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
@@ -435,10 +438,6 @@ async function runAgent(task, preferredProvider) {
       }
 
       // Синхронизация открытых вкладок с диском.
-      // ★ ФИКС №8 + №29: если в редакторе есть несохранённые правки —
-      //    предупреждаем и НЕ перезаписываем содержимое, независимо от того,
-      //    активна ли вкладка. Раньше неактивные грязные вкладки молча теряли
-      //    правки пользователя при write_file/apply_patch от агента.
       if (isWriteAction(toolAction) && toolAction.path) {
         const tabIdx = openTabs.findIndex((t) => t.path === toolAction.path);
         if (tabIdx >= 0) {

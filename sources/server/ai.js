@@ -1,5 +1,6 @@
 // sources/server/ai.js
 // AI-провайдеры, fallback, обёртки над чатом.
+// ★ ФИКС: при 413 (Payload Too Large) — аварийная обрезка истории и ретрай.
 
 import https from "node:https";
 import http from "node:http";
@@ -9,6 +10,7 @@ import {
   THINKING_INSTRUCTION,
   SYSTEM_PROMPT,
   SINGLE_FILE_CHARS,
+  AI_EMERGENCY_KEEP_MSGS,
 } from "./config.js";
 
 export const providerCooldowns = new Map();
@@ -44,6 +46,17 @@ function extractThinking(text) {
       answer: text.replace(/<thinking>[\s\S]*?<\/thinking>/i, "").trim(),
     };
   return { reasoning: "", answer: text };
+}
+
+// ★ Аварийная обрезка истории: оставляем system + первые user-сообщения + последние N.
+function emergencyTruncate(messages, keepMsgs = AI_EMERGENCY_KEEP_MSGS) {
+  if (messages.length <= keepMsgs + 1) return messages;
+
+  const systemMsg = messages.find((m) => m.role === "system");
+  const nonSystem = messages.filter((m) => m.role !== "system");
+  const tail = nonSystem.slice(-keepMsgs);
+
+  return systemMsg ? [systemMsg, ...tail] : tail;
 }
 
 // ★ Надёжный HTTP-запрос с ЖЁСТКИМ внешним таймаутом (req.destroy через setTimeout).
@@ -124,7 +137,8 @@ export async function callAIWithFallback(
   options = {},
 ) {
   const { thinking = false } = options;
-  const finalMessages = thinking ? applyThinkingPrompt(messages) : messages;
+  let finalMessages = thinking ? applyThinkingPrompt(messages) : messages;
+
   const ordered = [...AI_PROVIDERS].sort((a, b) => {
     if (preferredProviderId) {
       if (a.id === preferredProviderId) return -1;
@@ -148,17 +162,16 @@ export async function callAIWithFallback(
     try {
       const headers = { "Content-Type": "application/json" };
       if (provider.auth) headers["Authorization"] = provider.auth;
+
       const body = JSON.stringify({
         model: provider.model,
         messages: finalMessages,
         temperature: options.temperature ?? 0.2,
-        // ★ ФИКС: явно указываем max_tokens, чтобы провайдер не обрезал ответ
-        // своим низким дефолтом. 8192 хватает для thinking + ответа.
         max_tokens: options.max_tokens ?? 8192,
       });
 
       console.log(`[AI] → ${provider.name}`);
-      const response = await requestUrl(
+      let response = await requestUrl(
         provider.endpoint,
         headers,
         body,
@@ -167,9 +180,36 @@ export async function callAIWithFallback(
       );
       console.log(`[AI] ← ${provider.name}: HTTP ${response.status}`);
 
+      // ★ ФИКС: при 413 делаем аварийную обрезку и один ретрай
+      if (response.status === 413) {
+        console.warn(`[AI] ${provider.name}: 413, аварийная обрезка истории…`);
+        finalMessages = emergencyTruncate(
+          finalMessages,
+          AI_EMERGENCY_KEEP_MSGS,
+        );
+
+        const retryBody = JSON.stringify({
+          model: provider.model,
+          messages: finalMessages,
+          temperature: options.temperature ?? 0.2,
+          max_tokens: options.max_tokens ?? 4096, // Уменьшаем и ответ
+        });
+
+        response = await requestUrl(
+          provider.endpoint,
+          headers,
+          retryBody,
+          AI_TIMEOUT_MS,
+          signal,
+        );
+        console.log(`[AI] ← ${provider.name} (retry): HTTP ${response.status}`);
+      }
+
       if (response.status === 413) {
         setCooldown(provider.id, 5_000);
-        errors.push(`${provider.name}: 413 (контекст слишком большой)`);
+        errors.push(
+          `${provider.name}: 413 (контекст слишком большой даже после обрезки)`,
+        );
         continue;
       }
       if (response.status === 429 || response.status === 402) {
@@ -217,7 +257,7 @@ export async function callAIWithFallback(
         ? nativeReasoning || parsed.reasoning || ""
         : "";
 
-      // ★ ФИКС: если модель упёрлась в лимит токенов — предупреждаем пользователя
+      // ★ Если модель упёрлась в лимит токенов — предупреждаем
       if (finishReason === "length") {
         console.warn(
           `[AI] ${provider.name}: ответ обрезан по max_tokens (finish_reason=length)`,

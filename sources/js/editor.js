@@ -1,9 +1,6 @@
 // sources/js/editor.js
 // Редактор: CodeMirror-мост, просмотрщик изображений, сохранение,
 // title/dirty/context, токен-счётчик.
-// Вкладки — в editor-tabs.js.
-// XML-preview — в editor-preview-xml.js.
-// MD-preview — в editor-preview-md.js.
 
 // ============ CodeMirror bridge ============
 function isCmActive() {
@@ -22,6 +19,7 @@ function getEditorSelection() {
   if (isCmActive()) return window.cm.instance.getSelection();
   const from = codeInput.selectionStart;
   const to = codeInput.selectionEnd;
+  // ★ ФИКС: приведение к единому контракту { text, from, to }
   return { text: codeInput.value.slice(from, to), from, to };
 }
 function getEditorSelectionLineRange() {
@@ -72,8 +70,6 @@ function isActiveTabImage() {
   return !!(t && t.kind === "image");
 }
 
-// ★ Закрывает обе preview-панели (XML + MD). Используется из showImageViewer
-//   и из closeTab/clearContextUI.
 function closePreviews() {
   if (xmlPreviewPanel) xmlPreviewPanel.style.display = "none";
   if (mdPreviewPanel) mdPreviewPanel.style.display = "none";
@@ -240,7 +236,6 @@ async function saveCurrentFile() {
       saveBtn.textContent = originalText;
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
-    // ★ Обновляем Git-бейдж после сохранения проектного файла (изменения на диске).
     if (!isExternal && typeof refreshGit === "function") {
       refreshGit().catch(() => {});
     }

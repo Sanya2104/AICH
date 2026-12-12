@@ -14,12 +14,16 @@ function setBusy(isBusy) {
   thinkModeEl.disabled = isBusy;
   quickBtn.disabled = isBusy;
   fullBtn.disabled = isBusy;
+
+  // ★ ФИКС: cancelBtn должна быть видна при активности
   cancelBtn.style.display = isBusy ? "" : "none";
   if (!isBusy) cancelBtn.disabled = false;
+
   updateSelectionButton();
 }
 
 function startProgressTimer(prefix) {
+  // ★ ФИКС: очистка старого таймера перед запуском нового
   stopProgressTimer();
   progressStartedAt = Date.now();
   progressTimer = setInterval(() => {
@@ -27,6 +31,7 @@ function startProgressTimer(prefix) {
     projectProgressEl.textContent = `${prefix} ${s}с`;
   }, 1000);
 }
+
 function stopProgressTimer() {
   if (progressTimer) {
     clearInterval(progressTimer);
@@ -223,7 +228,6 @@ function renderMarkdown(text) {
   src = src.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
   src = src.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
 
-  // ★ Картинки
   src = src.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, altText, rawUrl) => {
     const safe = safeMarkdownUrl(rawUrl);
     if (!safe)
@@ -231,7 +235,6 @@ function renderMarkdown(text) {
     return `<img src="${safe}" alt="${xmlEscapeAttr(altText)}" style="max-width: 100%; border-radius: 4px; margin: 8px 0; display: block;">`;
   });
 
-  // ★ Ссылки
   src = src.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, linkText, rawUrl) => {
     const safe = safeMarkdownUrl(rawUrl);
     if (!safe) return `[${linkText}](${rawUrl})`;

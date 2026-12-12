@@ -6,7 +6,6 @@ const paletteState = { items: [], filtered: [], selectedIndex: 0 };
 function buildPaletteItems() {
   const items = [];
 
-  // Навигация по разделам
   items.push({
     type: "command",
     label: "📁 Проект",
@@ -16,13 +15,12 @@ function buildPaletteItems() {
     type: "command",
     label: "🔍 Поиск",
     hint: "Ctrl+Shift+F",
-    // ★ ФИКС: раздел поиска теперь полноценная секция, а не модалка.
-    //    openSearchModal() существовал только как тонкая обёртка над
-    //    switchSection("search") + фокус — оставляем его вызов, но
-    //    семантически переходим на прямой switchSection, чтобы было явно.
     action: () => {
       switchSection("search");
-      setTimeout(() => searchQuery.focus(), 60);
+      setTimeout(() => {
+        if (typeof searchQuery !== "undefined" && searchQuery)
+          searchQuery.focus();
+      }, 60);
     },
     disabled: !currentRoot,
   });
@@ -43,7 +41,6 @@ function buildPaletteItems() {
     action: () => switchSection("settings"),
   });
 
-  // Файл
   items.push({
     type: "command",
     label: "📁 Открыть проект",
@@ -56,7 +53,6 @@ function buildPaletteItems() {
     action: () => saveAllOpenFiles(),
   });
 
-  // AI
   items.push({
     type: "command",
     label: "🚀 Быстрый анализ",
@@ -80,37 +76,43 @@ function buildPaletteItems() {
     action: () => clearChat(),
   });
 
-  // Режимы
-  items.push({
-    type: "command",
-    label: thinkModeEl.checked
-      ? "🧠 Отключить размышление"
-      : "🧠 Включить размышление",
-    action: () => {
-      thinkModeEl.checked = !thinkModeEl.checked;
-      thinkModeEl.dispatchEvent(new Event("change"));
-    },
-  });
-  items.push({
-    type: "command",
-    label: agentModeEl.checked ? "🤖 Отключить агента" : "🤖 Включить агента",
-    action: () => {
-      agentModeEl.checked = !agentModeEl.checked;
-      agentModeEl.dispatchEvent(new Event("change"));
-    },
-  });
-  items.push({
-    type: "command",
-    label:
-      autoApproveEl && autoApproveEl.checked
+  // ★ ФИКС: проверки на существование элементов
+  if (typeof thinkModeEl !== "undefined" && thinkModeEl) {
+    items.push({
+      type: "command",
+      label: thinkModeEl.checked
+        ? "🧠 Отключить размышление"
+        : "🧠 Включить размышление",
+      action: () => {
+        thinkModeEl.checked = !thinkModeEl.checked;
+        thinkModeEl.dispatchEvent(new Event("change"));
+      },
+    });
+  }
+
+  if (typeof agentModeEl !== "undefined" && agentModeEl) {
+    items.push({
+      type: "command",
+      label: agentModeEl.checked ? "🤖 Отключить агента" : "🤖 Включить агента",
+      action: () => {
+        agentModeEl.checked = !agentModeEl.checked;
+        agentModeEl.dispatchEvent(new Event("change"));
+      },
+    });
+  }
+
+  if (typeof autoApproveEl !== "undefined" && autoApproveEl) {
+    items.push({
+      type: "command",
+      label: autoApproveEl.checked
         ? "⚡ Отключить авто-режим"
         : "⚡ Включить авто-режим",
-    action: () => {
-      if (!autoApproveEl) return;
-      autoApproveEl.checked = !autoApproveEl.checked;
-      autoApproveEl.dispatchEvent(new Event("change"));
-    },
-  });
+      action: () => {
+        autoApproveEl.checked = !autoApproveEl.checked;
+        autoApproveEl.dispatchEvent(new Event("change"));
+      },
+    });
+  }
 
   if (selfEdit)
     items.push({
@@ -119,7 +121,6 @@ function buildPaletteItems() {
       action: () => restartApp(),
     });
 
-  // Активный файл
   if (getActiveFile()) {
     items.push({
       type: "command",
@@ -136,36 +137,46 @@ function buildPaletteItems() {
     });
   }
 
-  // Файлы
-  for (const f of currentFiles)
-    items.push({
-      type: "file",
-      label: "📄 " + f.path,
-      hint: `${(f.size / 1024).toFixed(0)} KB`,
-      action: () => {
-        switchSection("project");
-        openFile(f.path);
-      },
-    });
+  // ★ ФИКС: проверка currentFiles
+  if (Array.isArray(currentFiles)) {
+    for (const f of currentFiles) {
+      items.push({
+        type: "file",
+        label: "📄 " + f.path,
+        hint: `${(f.size / 1024).toFixed(0)} KB`,
+        action: () => {
+          switchSection("project");
+          openFile(f.path);
+        },
+      });
+    }
+  }
 
   return items;
 }
 
 function openCommandPalette() {
+  if (!commandPalette) return;
   if (commandPalette.classList.contains("open")) return;
   paletteState.items = buildPaletteItems();
   paletteState.filtered = paletteState.items.slice(0, 100);
   paletteState.selectedIndex = 0;
-  cpInput.value = "";
+  if (cpInput) cpInput.value = "";
   renderPaletteList();
   commandPalette.classList.add("open");
-  setTimeout(() => cpInput.focus(), 50);
+  setTimeout(() => {
+    if (cpInput) cpInput.focus();
+  }, 50);
 }
+
 function closeCommandPalette() {
+  if (!commandPalette) return;
   commandPalette.classList.remove("open");
-  cpInput.value = "";
+  if (cpInput) cpInput.value = "";
 }
+
 function filterPalette() {
+  if (!cpInput) return;
   const q = cpInput.value.trim().toLowerCase();
   if (!q) paletteState.filtered = paletteState.items.slice(0, 100);
   else
@@ -175,7 +186,9 @@ function filterPalette() {
   paletteState.selectedIndex = 0;
   renderPaletteList();
 }
+
 function renderPaletteList() {
+  if (!cpList) return;
   cpList.innerHTML = "";
   if (!paletteState.filtered.length) {
     cpList.innerHTML = '<div class="palette-empty">Ничего не найдено</div>';
@@ -219,28 +232,30 @@ function renderPaletteList() {
   });
 }
 
-cpInput.addEventListener("input", filterPalette);
-cpInput.addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown") {
-    e.preventDefault();
-    paletteState.selectedIndex = Math.min(
-      paletteState.selectedIndex + 1,
-      paletteState.filtered.length - 1,
-    );
-    renderPaletteList();
-  } else if (e.key === "ArrowUp") {
-    e.preventDefault();
-    paletteState.selectedIndex = Math.max(paletteState.selectedIndex - 1, 0);
-    renderPaletteList();
-  } else if (e.key === "Enter") {
-    e.preventDefault();
-    const item = paletteState.filtered[paletteState.selectedIndex];
-    if (item && !item.disabled) {
+if (cpInput) {
+  cpInput.addEventListener("input", filterPalette);
+  cpInput.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      paletteState.selectedIndex = Math.min(
+        paletteState.selectedIndex + 1,
+        paletteState.filtered.length - 1,
+      );
+      renderPaletteList();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      paletteState.selectedIndex = Math.max(paletteState.selectedIndex - 1, 0);
+      renderPaletteList();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const item = paletteState.filtered[paletteState.selectedIndex];
+      if (item && !item.disabled) {
+        closeCommandPalette();
+        item.action();
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
       closeCommandPalette();
-      item.action();
     }
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    closeCommandPalette();
-  }
-});
+  });
+}

@@ -203,6 +203,7 @@
   letter-spacing: 0.2px;
   text-transform: uppercase;
   color: inherit;
+  margin-top: 5px;
 }
 .rail-spacer {
   flex: 1;

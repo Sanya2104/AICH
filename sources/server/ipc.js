@@ -32,7 +32,7 @@ import {
 } from "./fs.js";
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
 import { searchInProject, replaceInFile, replaceInProject } from "./search.js";
-import { getGitStatus, getGitDiff } from "./git.js";
+import { getGitStatus, getGitDiff, getGitLog } from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 
@@ -485,6 +485,9 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       case "git-diff":
         result = await getGitDiff(payload.root, payload.path);
+        break;
+      case "git-log":
+        result = await getGitLog(payload.root);
         break;
       case "providers-status":
         result = AI_PROVIDERS.map((p) => ({

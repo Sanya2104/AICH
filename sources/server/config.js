@@ -9,8 +9,6 @@ export const SELF_CRITICAL_FILES = new Set([
   "main.css",
 ]);
 
-// ★ ФИКС №31: 30с не хватало для reasoning-моделей (gpt-oss-120b и др.),
-//    из-за чего цепочка fallback упиралась в «Все AI-провайдеры недоступны».
 export const AI_TIMEOUT_MS = 60_000;
 
 export const AI_PROVIDERS = [
@@ -101,34 +99,37 @@ export const AI_PROVIDERS = [
 export const MAX_READ_BYTES = 1024 * 1024;
 export const MAX_FILES = 5000;
 export const MAX_DEPTH = 15;
-export const SINGLE_FILE_CHARS = 12000;
-export const MAX_FILES_IN_MAP = 120;
-export const MAX_FILE_CONTEXT_CHARS = 12000;
-export const MAX_TOTAL_CONTEXT_CHARS = 30000;
-export const MAX_PICKED_FILES = 6;
-export const FULL_ANALYSIS_MAX_FILES = 200;
-export const FULL_ANALYSIS_BATCH_FILES = 6;
-export const FULL_ANALYSIS_BATCH_CHARS = 30000;
-export const FULL_ANALYSIS_PER_FILE_CHARS = 12000;
+
+// ★ СНИЖЕННЫЕ ЛИМИТЫ (было 12000/30000/120/6/200)
+// Провайдеры (особенно free) часто падают с 413 при больших контекстах.
+export const SINGLE_FILE_CHARS = 8_000;
+export const MAX_FILES_IN_MAP = 80;
+export const MAX_FILE_CONTEXT_CHARS = 8_000;
+export const MAX_TOTAL_CONTEXT_CHARS = 20_000;
+export const MAX_PICKED_FILES = 5;
+export const FULL_ANALYSIS_MAX_FILES = 150;
+export const FULL_ANALYSIS_BATCH_FILES = 4;
+export const FULL_ANALYSIS_BATCH_CHARS = 20_000;
+export const FULL_ANALYSIS_PER_FILE_CHARS = 8_000;
 export const FULL_ANALYSIS_FINDING_MAX_CHARS = 1200;
-export const FULL_ANALYSIS_MAX_REDUCE_CHARS = 12000;
-export const FULL_ANALYSIS_CONCURRENCY = 3;
-export const AGENT_HISTORY_KEEP = 40;
-export const AGENT_TOOL_RESULT_MAX = 15000;
-export const AGENT_CONTEXT_CHARS_LIMIT = 100_000;
+export const FULL_ANALYSIS_MAX_REDUCE_CHARS = 10_000;
+export const FULL_ANALYSIS_CONCURRENCY = 2;
+
+// ★ СНИЖЕННЫЕ ЛИМИТЫ АГЕНТА (было 40/15000/100000)
+export const AGENT_HISTORY_KEEP = 20;
+export const AGENT_TOOL_RESULT_MAX = 8_000;
+export const AGENT_CONTEXT_CHARS_LIMIT = 40_000;
+
 export const GREP_MAX_FILES = 500;
 export const GREP_MAX_MATCHES = 50;
 export const AI_IGNORE_FILE = ".aiignore";
 export const SEARCH_MAX_RESULTS = 300;
-
 export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
-
-// ★ Лимит для просмотрщика изображений. 20 МБ — компромисс между
-//   качеством фото и памятью WebView2 (base64 раздувает на ~33%).
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-
-// ★ ФИКС №11: лимит одновременных IPC-запросов (анти-DoS).
 export const MAX_CONCURRENT_IPC = 100;
+
+// ★ Сколько сообщений оставлять при аварийной обрезке (413 от провайдера)
+export const AI_EMERGENCY_KEEP_MSGS = 4;
 
 export const THINKING_INSTRUCTION =
   "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
@@ -322,7 +323,7 @@ export const AGENT_SYSTEM_PROMPT =
   "14. done — только когда задача реально выполнена. В message опиши конкретно ЧТО и В КАКОМ файле изменено.\n\n" +
   "Доступные действия (ровно одна из форм):\n" +
   '  {"action":"read_file","path":"..."}\n' +
-  '  {"action":"read_file","path":"...","offset":10000,"limit":10000}\n' +
+  '  {"action":"read_file","path":"...","offset":8000,"limit":8000}\n' +
   '  {"action":"list_dir","path":"..."}\n' +
   '  {"action":"grep","pattern":"regex","path":"путь/к/файлу/или/папке"}\n' +
   '  {"action":"apply_patch","path":"...","patches":[{"search":"...","replace":"..."}]}\n' +
@@ -330,10 +331,10 @@ export const AGENT_SYSTEM_PROMPT =
   '  {"action":"verify_syntax","path":"..."}\n' +
   '  {"action":"done","message":"..."}\n\n' +
   "Детали действий:\n" +
-  "- read_file — читает файл. Файлы до 15 000 символов читаются ЦЕЛИКОМ. " +
-  "Если > 15 000 — вернёт '[ЧАСТЬ 1/N]', используй offset для продолжения.\n" +
+  "- read_file — читает файл. Файлы до 8000 символов читаются ЦЕЛИКОМ. " +
+  "Если > 8000 — вернёт '[ЧАСТЬ 1/N]', используй offset для продолжения.\n" +
   "- grep — ищет регулярку. В path — папка (рекурсивно) или файл.\n" +
   "- apply_patch — точечная правка СУЩЕСТВУЮЩЕГО файла. search должен встречаться РОВНО ОДИН РАЗ и содержать 2-3 строки контекста.\n" +
-  "- write_file — создание НОВЫХ файлов или полная перезапись (< 15000 символов).\n" +
+  "- write_file — создание НОВЫХ файлов или полная перезапись (< 8000 символов).\n" +
   "- verify_syntax — детерминированная проверка (Node.js / JSON / HTML / CSS).\n" +
   "- done — только когда задача реально выполнена. В message опиши конкретно ЧТО и В КАКОМ файле изменено.";
