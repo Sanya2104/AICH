@@ -401,11 +401,13 @@ async function runAgent(task, preferredProvider) {
         break;
       }
 
+      // ★ ФИКС: здесь НЕ добавляем в readFragments — только счётчики для nudge.
+      //   Добавление произойдёт ниже, ПОСЛЕ успешного agent-execute.
+      //   Иначе сервер doReadFile считает fragKey «уже прочитанным» на ПЕРВОМ вызове.
       if (toolAction.action === "read_file" && toolAction.path) {
         const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
         fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
         totalReads++;
-        readFragments.add(fragKey);
       }
 
       updateAgentLog(
@@ -524,6 +526,11 @@ async function runAgent(task, preferredProvider) {
           writesPerformed++;
           totalReads = 0;
           readFragments.clear();
+        } else if (toolAction.action === "read_file" && toolAction.path) {
+          // ★ ФИКС: запоминаем успешно прочитанный фрагмент. Теперь сервер
+          //   заблокирует только ПОВТОРНОЕ чтение того же path:offset.
+          const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
+          readFragments.add(fragKey);
         }
         if (isCriticalSelfEdit(toolAction)) {
           projectProgressEl.textContent =
