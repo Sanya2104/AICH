@@ -76,7 +76,7 @@ function buildPaletteItems() {
   });
   items.push({
     type: "command",
-    label: "🗑 Очистить чат",
+    label: "🗑️ Очистить чат",
     action: () => clearChat(),
   });
 
@@ -130,7 +130,7 @@ function buildPaletteItems() {
     });
     items.push({
       type: "command",
-      label: "✕ Закрыть вкладку",
+      label: "❌ Закрыть вкладку",
       hint: "Ctrl+W",
       action: () => closeTab(activeTabIndex),
     });

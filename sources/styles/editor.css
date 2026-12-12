@@ -1,7 +1,7 @@
 /* ============================================================
    editor.css — редактор внутри секции Project
    Палитра совпадает с IDE (VS Code Dark+).
-   Плюс: изображения (#imageViewer), маркеры вкладок.
+   Плюс: изображения, XML-preview, MD-preview.
    ============================================================ */
 
 /* ============ Контейнер редактора ============ */
@@ -83,7 +83,6 @@
   opacity: 0.85;
   flex-shrink: 0;
 }
-/* ★ Маркер внешней вкладки (файл вне проекта) */
 .editor-tab .tab-external-mark {
   color: #c586c0;
   font-size: 11px;
@@ -110,7 +109,7 @@
   color: #fff;
 }
 
-/* ============ Toolbar (структура/анализ/сохранить) ============ */
+/* ============ Toolbar ============ */
 .editor-toolbar {
   display: flex;
   align-items: center;
@@ -166,6 +165,34 @@
   color: #666;
   border-color: #444;
 }
+#xmlPreviewBtn {
+  background: #2a5a2a;
+  color: #fff;
+  border-color: #2a5a2a;
+}
+#xmlPreviewBtn:hover:not(:disabled) {
+  background: #3a7a3a;
+  border-color: #3a7a3a;
+}
+#xmlPreviewBtn.active {
+  background: #4a7;
+  border-color: #4a7;
+  color: #fff;
+}
+#mdPreviewBtn {
+  background: #2a4a7a;
+  color: #fff;
+  border-color: #2a4a7a;
+}
+#mdPreviewBtn:hover:not(:disabled) {
+  background: #3a5a8a;
+  border-color: #3a5a8a;
+}
+#mdPreviewBtn.active {
+  background: #4a7;
+  border-color: #4a7;
+  color: #fff;
+}
 .editor-path {
   flex: 1;
   min-width: 0;
@@ -178,15 +205,25 @@
   margin-left: 6px;
 }
 
-/* ============ Body ============ */
+/* ============ Body: row ============ */
 .editor-body {
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   position: relative;
   overflow: hidden;
 }
+
+.editor-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .editor-body textarea#codeInput {
   width: 100%;
   height: 100%;
@@ -264,7 +301,6 @@
   border-right: 1px solid #333;
 }
 
-/* ============ Fallback textarea hidden when CM active ============ */
 #codeInput.cm-hidden {
   display: none !important;
 }
@@ -320,4 +356,456 @@
   max-height: 100%;
   object-fit: contain;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+}
+
+/* ============ XML-preview панель ============ */
+.xml-preview-panel {
+  width: 420px;
+  min-width: 260px;
+  max-width: 800px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: #252526;
+  border-left: 1px solid #1a1a1a;
+  overflow: hidden;
+}
+.xml-preview-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: #1e1e1e;
+  border-bottom: 1px solid #1a1a1a;
+  flex-shrink: 0;
+}
+.xml-preview-title {
+  flex: 1;
+  font-size: 11px;
+  color: #ccc;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  font-family: "Segoe UI", sans-serif;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xml-preview-close {
+  background: transparent;
+  border: none;
+  color: #888;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+.xml-preview-close:hover {
+  color: #fff;
+  background: #333;
+}
+.xml-preview-info {
+  padding: 4px 10px;
+  font-size: 10px;
+  color: #888;
+  font-family: "Consolas", monospace;
+  border-bottom: 1px solid #1a1a1a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  min-height: 0;
+}
+.xml-preview-info:empty {
+  display: none;
+}
+.xml-preview-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 24px 16px;
+  background-color: #1e1e1e;
+  background-image:
+    linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
+    linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
+    linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+  background-size: 20px 20px;
+  background-position:
+    0 0,
+    0 10px,
+    10px -10px,
+    -10px 0px;
+}
+
+.xml-preview-svg-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.xml-preview-svg-wrap svg {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 120px;
+  min-height: 120px;
+  width: auto;
+  height: auto;
+}
+.xml-preview-empty {
+  color: #666;
+  font-style: italic;
+  font-size: 12px;
+  text-align: center;
+  padding: 20px;
+  font-family: "Segoe UI", sans-serif;
+}
+.xml-preview-error {
+  color: #f88;
+  font-size: 12px;
+  text-align: center;
+  padding: 20px;
+  font-family: "Consolas", monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ============ XML Layout preview (светлая тема, телефон) ============ */
+.xml-device-frame {
+  width: 360px; /* Симулируем телефон 360dp */
+  flex-shrink: 0;
+  background: #000;
+  border-radius: 24px;
+  padding: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  box-sizing: border-box;
+}
+
+.xml-layout-preview {
+  width: 100%;
+  min-height: 400px;
+  background: #ffffff;
+  color: #1c1b1f;
+  font-family: "Roboto", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  border-radius: 14px; /* Внутренний радиус экрана */
+  overflow: hidden;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Ключевой фикс: элементы не должны сжиматься в 1px */
+.xml-layout-node,
+.xml-view-node {
+  box-sizing: border-box;
+}
+
+.xml-view-node {
+  padding: 2px 0;
+  display: block;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #1c1b1f;
+  overflow-wrap: break-word;
+  word-break: normal;
+  white-space: normal;
+}
+
+.xml-view-text {
+  padding: 4px 0;
+  min-width: max-content; /* Текст не сжимается в 1 символ */
+}
+
+/* --- Button (Material 3 filled) --- */
+.xml-view-button {
+  background: #6750a4;
+  color: #ffffff;
+  padding: 10px 24px;
+  border-radius: 100px;
+  border: none;
+  justify-content: center;
+  align-items: center;
+  min-width: 64px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0.1px;
+  display: inline-flex;
+  text-transform: none;
+  margin: 4px 0;
+}
+.xml-view-button.xml-view-button-outlined {
+  background: transparent;
+  color: #6750a4;
+  border: 1px solid #79747e;
+}
+.xml-view-button.xml-view-button-text {
+  background: transparent;
+  color: #6750a4;
+}
+
+/* --- EditText (Material outline) --- */
+.xml-view-edittext {
+  background: #ffffff;
+  border: 1px solid #79747e;
+  border-radius: 4px;
+  padding: 14px 16px;
+  min-height: 48px;
+  font-size: 16px;
+  color: #49454f;
+}
+.xml-hint {
+  color: #79747e;
+  font-style: normal;
+}
+
+/* --- Checkable --- */
+.xml-view-checkable {
+  padding: 6px 0;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.xml-bullet {
+  color: #6750a4;
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+/* --- Chip --- */
+.xml-view-chip {
+  background: #f7f2fa;
+  color: #1c1b1f;
+  border: 1px solid #79747e;
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  margin: 4px;
+}
+
+/* --- Image --- */
+.xml-view-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 24px;
+  min-height: 24px;
+  color: #79747e;
+  background: #e7e0ec;
+  border-radius: 4px;
+  padding: 2px;
+  flex-shrink: 0;
+}
+.xml-image-label {
+  font-size: 8px;
+  color: #79747e;
+  text-align: center;
+  word-break: break-all;
+}
+
+/* --- Card --- */
+.xml-view-card {
+  background: #f7f2fa;
+  border-radius: 12px;
+  padding: 4px;
+  margin: 4px 0;
+}
+
+/* --- Toolbar --- */
+.xml-view-toolbar {
+  background: #6750a4;
+  color: #ffffff;
+  padding: 14px 16px;
+  font-weight: 500;
+  border-radius: 0;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  font-size: 20px;
+  box-sizing: border-box;
+}
+
+/* --- FAB --- */
+.xml-view-fab {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: #6750a4;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+/* --- BottomNav / Tabs --- */
+.xml-view-bottomnav {
+  background: #f3edf7;
+  color: #49454f;
+  padding: 8px;
+  text-align: center;
+  font-size: 12px;
+  border-top: 1px solid #cac4d0;
+}
+.xml-view-tabs {
+  background: #f3edf7;
+  color: #49454f;
+  padding: 10px;
+  text-align: center;
+  font-size: 14px;
+  border-bottom: 1px solid #cac4d0;
+}
+
+/* --- Placeholders --- */
+.xml-placeholder {
+  color: #7c4dff;
+  opacity: 0.85;
+}
+.xml-placeholder-box {
+  padding: 6px 8px;
+  border: 1px dashed #cac4d0;
+  color: #79747e;
+  font-size: 11px;
+  font-style: italic;
+  border-radius: 3px;
+  background: #f7f2fa;
+  box-sizing: border-box;
+  width: 100%;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.xml-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2.5px solid #e7e0ec;
+  border-top-color: #6750a4;
+  border-radius: 50%;
+  animation: xml-spin 0.8s linear infinite;
+}
+@keyframes xml-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ============ MD-preview панель ============ */
+.md-preview-body {
+  display: block;
+  background: #1e1e1e;
+  background-image: none;
+  padding: 24px;
+  color: #d4d4d4;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  overflow-y: auto;
+}
+
+.md-preview-body h1 {
+  font-size: 2em;
+  border-bottom: 1px solid #3a3a3a;
+  padding-bottom: 0.3em;
+  margin: 0.67em 0;
+  color: #fff;
+}
+.md-preview-body h2 {
+  font-size: 1.5em;
+  border-bottom: 1px solid #3a3a3a;
+  padding-bottom: 0.3em;
+  margin: 1em 0 0.5em;
+  color: #fff;
+}
+.md-preview-body h3 {
+  font-size: 1.25em;
+  margin: 1em 0 0.5em;
+  color: #fff;
+}
+.md-preview-body h4 {
+  font-size: 1em;
+  margin: 1em 0 0.5em;
+  color: #fff;
+}
+.md-preview-body p {
+  margin: 1em 0;
+}
+.md-preview-body ul,
+.md-preview-body ol {
+  padding-left: 2em;
+  margin: 1em 0;
+}
+.md-preview-body li {
+  margin: 0.25em 0;
+}
+.md-preview-body blockquote {
+  margin: 1em 0;
+  padding: 0 1em;
+  color: #8b949e;
+  border-left: 0.25em solid #30363d;
+}
+.md-preview-body pre {
+  background: #161b22;
+  padding: 16px;
+  border-radius: 6px;
+  overflow: auto;
+  margin: 1em 0;
+}
+.md-preview-body code {
+  background: rgba(110, 118, 129, 0.4);
+  padding: 0.2em 0.4em;
+  border-radius: 6px;
+  font-family: "Consolas", monospace;
+  font-size: 85%;
+}
+.md-preview-body pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: 100%;
+}
+.md-preview-body table {
+  border-collapse: collapse;
+  margin: 1em 0;
+  width: 100%;
+  display: block;
+  overflow: auto;
+}
+.md-preview-body th,
+.md-preview-body td {
+  padding: 6px 13px;
+  border: 1px solid #30363d;
+}
+.md-preview-body th {
+  background: #161b22;
+  font-weight: 600;
+}
+.md-preview-body img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+.md-preview-body a {
+  color: #58a6ff;
+  text-decoration: none;
+}
+.md-preview-body a:hover {
+  text-decoration: underline;
+}
+.md-preview-body hr {
+  height: 0.25em;
+  padding: 0;
+  margin: 24px 0;
+  background-color: #30363d;
+  border: 0;
 }

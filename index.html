@@ -6,9 +6,9 @@
     <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
     <link rel="stylesheet" href="sources/styles/main.css?v=4" />
-    <link rel="stylesheet" href="sources/styles/layout.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/layout.css?v=5" />
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=4" />
-    <link rel="stylesheet" href="sources/styles/editor.css?v=6" />
+    <link rel="stylesheet" href="sources/styles/editor.css?v=10" />
     <link rel="stylesheet" href="sources/styles/chat.css?v=4" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=4" />
     <link rel="stylesheet" href="sources/styles/git.css?v=4" />
@@ -65,7 +65,7 @@
               </button>
               <div class="menu-separator"></div>
               <button class="menu-item" onclick="closeProject()">
-                ✕ Закрыть проект
+                ❌ Закрыть проект
               </button>
               <div class="menu-separator"></div>
               <button class="menu-item" onclick="window.close()">
@@ -78,10 +78,10 @@
             <button class="menu-trigger">Справка ▾</button>
             <div class="menu-dropdown">
               <button class="menu-item" onclick="showAbout()">
-                ℹ О программе
+                ℹ️ О программе
               </button>
               <button class="menu-item" onclick="openCommandPalette()">
-                ⌘ Палитра команд (Ctrl+K)
+                🫟 Палитра команд (Ctrl+K)
               </button>
             </div>
           </div>
@@ -115,14 +115,7 @@
               data-layout="hsplit"
               title="Две панели бок о бок"
             >
-              ⬛⬛↔
-            </button>
-            <button
-              class="layout-btn"
-              data-layout="vsplit"
-              title="Две панели друг над другом"
-            >
-              ⬛⬛↕
+              ⬛⬛
             </button>
           </div>
         </div>
@@ -177,10 +170,10 @@
                 <span id="fileCount"></span>
                 <span class="spacer"></span>
                 <button onclick="expandAll()" title="Развернуть все папки">
-                  ⊞
+                  ➕
                 </button>
                 <button onclick="collapseAll()" title="Свернуть все папки">
-                  ⊟
+                  ➖
                 </button>
                 <button
                   onclick="manualRefreshTree()"
@@ -210,6 +203,22 @@
                     📋 Структура
                   </button>
                   <button
+                    id="xmlPreviewBtn"
+                    onclick="toggleXmlPreview()"
+                    style="display: none"
+                    title="Предпросмотр Android XML (VectorDrawable / Layout)"
+                  >
+                    📐 Preview
+                  </button>
+                  <button
+                    id="mdPreviewBtn"
+                    onclick="toggleMdPreview()"
+                    style="display: none"
+                    title="Предпросмотр Markdown"
+                  >
+                    👁 Preview
+                  </button>
+                  <button
                     id="selectionAnalyzeBtn"
                     class="btn-selection"
                     onclick="analyzeSelection()"
@@ -231,28 +240,77 @@
                 </div>
               </div>
               <div class="editor-body">
-                <textarea
-                  id="codeInput"
-                  placeholder="Откройте файл из дерева слева..."
-                  spellcheck="false"
-                ></textarea>
-                <div
-                  id="codeMirrorHost"
-                  class="code-mirror-host"
-                  style="display: none"
-                ></div>
-                <div
-                  id="imageViewer"
-                  class="image-viewer"
-                  style="display: none"
-                >
-                  <div class="image-viewer-toolbar">
-                    <span id="imageViewerInfo" class="image-viewer-info"></span>
-                  </div>
-                  <div class="image-viewer-body">
-                    <img id="imageViewerImg" alt="" />
+                <div class="editor-main">
+                  <textarea
+                    id="codeInput"
+                    placeholder="Откройте файл из дерева слева..."
+                    spellcheck="false"
+                  ></textarea>
+                  <div
+                    id="codeMirrorHost"
+                    class="code-mirror-host"
+                    style="display: none"
+                  ></div>
+                  <div
+                    id="imageViewer"
+                    class="image-viewer"
+                    style="display: none"
+                  >
+                    <div class="image-viewer-toolbar">
+                      <span
+                        id="imageViewerInfo"
+                        class="image-viewer-info"
+                      ></span>
+                    </div>
+                    <div class="image-viewer-body">
+                      <img id="imageViewerImg" alt="" />
+                    </div>
                   </div>
                 </div>
+                <aside
+                  id="xmlPreviewPanel"
+                  class="xml-preview-panel"
+                  style="display: none"
+                >
+                  <div class="xml-preview-header">
+                    <span class="xml-preview-title">📐 XML Preview</span>
+                    <button
+                      class="xml-preview-close"
+                      onclick="toggleXmlPreview()"
+                      title="Закрыть предпросмотр"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div class="xml-preview-info" id="xmlPreviewInfo"></div>
+                  <div class="xml-preview-body" id="xmlPreviewBody">
+                    <div class="xml-preview-empty">
+                      Откройте Android XML (VectorDrawable / Layout)
+                    </div>
+                  </div>
+                </aside>
+                <aside
+                  id="mdPreviewPanel"
+                  class="xml-preview-panel"
+                  style="display: none"
+                >
+                  <div class="xml-preview-header">
+                    <span class="xml-preview-title">👁 Markdown Preview</span>
+                    <button
+                      class="xml-preview-close"
+                      onclick="toggleMdPreview()"
+                      title="Закрыть предпросмотр"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <div
+                    class="xml-preview-body md-preview-body"
+                    id="mdPreviewBody"
+                  >
+                    <div class="xml-preview-empty">Откройте .md файл</div>
+                  </div>
+                </aside>
               </div>
             </div>
           </section>
@@ -358,7 +416,7 @@
                     onclick="clearChat()"
                     title="Очистить чат"
                   >
-                    🗑
+                    🗑️
                   </button>
                   <button
                     class="btn-icon btn-settings-ai"
@@ -532,10 +590,10 @@
     ></div>
 
     <script src="sources/js/highlight.min.js?v=4"></script>
-    <script src="sources/js/core.js?v=7"></script>
-    <script src="sources/js/editor.js?v=7"></script>
-    <script src="sources/js/sidebar.js?v=7"></script>
-    <script src="sources/js/chat.js?v=7"></script>
+    <script src="sources/js/core.js?v=10"></script>
+    <script src="sources/js/editor.js?v=10"></script>
+    <script src="sources/js/sidebar.js?v=8"></script>
+    <script src="sources/js/chat.js?v=8"></script>
     <script src="sources/js/agent-ui.js?v=4"></script>
     <script src="sources/js/ui-panels.js?v=5"></script>
     <script src="sources/js/git.js?v=4"></script>
@@ -546,7 +604,7 @@
     <script src="sources/js/sessions.js?v=4"></script>
     <script src="sources/js/settings-panel.js?v=4"></script>
     <script src="sources/js/shortcuts.js?v=5"></script>
-    <script src="sources/js/layout.js?v=4"></script>
+    <script src="sources/js/layout.js?v=5"></script>
     <script src="sources/js/boot.js?v=4"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=7"></script>
   </body>

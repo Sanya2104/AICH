@@ -115,6 +115,14 @@ const imageViewerEl = document.getElementById("imageViewer");
 const imageViewerImgEl = document.getElementById("imageViewerImg");
 const imageViewerInfoEl = document.getElementById("imageViewerInfo");
 
+// XML-preview
+const xmlPreviewBtn = document.getElementById("xmlPreviewBtn");
+const xmlPreviewPanel = document.getElementById("xmlPreviewPanel");
+
+// MD-preview
+const mdPreviewBtn = document.getElementById("mdPreviewBtn");
+const mdPreviewPanel = document.getElementById("mdPreviewPanel");
+
 // Поиск
 const searchQuery = document.getElementById("searchQuery");
 const searchCase = document.getElementById("searchCase");
@@ -391,9 +399,6 @@ function saveState() {
       savedAt: Date.now(),
       currentRoot,
       activeFile: getActiveFile(),
-      // ★ Сохраняем root вкладки:
-      //   - строка → вкладка проекта (привязана к currentRoot);
-      //   - null   → внешний файл (открыт через «Открыть файл…»).
       openTabs: openTabs.map((t) => ({
         path: t.path,
         cursor: typeof t.cursor === "number" ? t.cursor : 0,
@@ -408,6 +413,9 @@ function saveState() {
       currentSessionId,
       settingsPanelOpen,
       sidebarWidth: savedSidebarWidth,
+      // ★ XML/MD-preview: открыта ли панель.
+      xmlPreviewOpen: !!xmlPreviewOpen,
+      mdPreviewOpen: !!mdPreviewOpen,
     };
     const json = JSON.stringify(state);
     if (json.length > STATE_SAVE_MAX_BYTES) {
@@ -525,6 +533,13 @@ async function restoreSession() {
     if (settingsToggleBtn) settingsToggleBtn.classList.add("active");
   }
 
+  if (saved.xmlPreviewOpen) {
+    xmlPreviewOpen = true;
+  }
+  if (saved.mdPreviewOpen) {
+    mdPreviewOpen = true;
+  }
+
   // 4. Восстановить проект (если был)
   if (saved.currentRoot) {
     try {
@@ -550,7 +565,6 @@ async function restoreSession() {
 
   for (const t of wantedTabs) {
     if (!t || !t.path) continue;
-    // ★ Внешняя вкладка (root === null): восстанавливаем через read-absolute.
     if (t.root === null) {
       try {
         if (typeof openExternalFile === "function") {
@@ -561,7 +575,6 @@ async function restoreSession() {
       }
       continue;
     }
-    // Вкладка проекта: только если проект тот же.
     if (!saved.currentRoot) continue;
     if (typeof t.root === "string" && t.root && t.root !== saved.currentRoot)
       continue;
@@ -570,12 +583,10 @@ async function restoreSession() {
     await openFile(t.path, { skipDirtyCheck: true });
   }
 
-  // Восстановить курсоры.
   for (const tab of openTabs) {
     if (cursorMap.has(tab.path)) tab.cursor = cursorMap.get(tab.path);
   }
 
-  // Активировать сохранённый файл.
   if (saved.activeFile) {
     const idx = openTabs.findIndex((x) => x.path === saved.activeFile);
     if (idx >= 0) {

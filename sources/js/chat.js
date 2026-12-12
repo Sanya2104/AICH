@@ -71,7 +71,6 @@ async function restartApp() {
 
 function updateSelectionButton() {
   if (!selectionAnalyzeBtn) return;
-  // ★ Для image-вкладки анализ выделенного фрагмента не имеет смысла.
   if (isActiveTabImage()) {
     selectionAnalyzeBtn.disabled = true;
     return;
@@ -114,7 +113,7 @@ function escapeHtml(s) {
 function safeMarkdownUrl(url) {
   const u = String(url || "").trim();
   if (!u) return null;
-  if (/^(https?:|mailto:)/i.test(u)) return u;
+  if (/^(https?:|mailto:|data:image\/)/i.test(u)) return u;
   if (u.startsWith("#")) return u;
   return null;
 }
@@ -223,6 +222,16 @@ function renderMarkdown(text) {
   src = src.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   src = src.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
   src = src.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, "<em>$1</em>");
+
+  // ★ Картинки
+  src = src.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, altText, rawUrl) => {
+    const safe = safeMarkdownUrl(rawUrl);
+    if (!safe)
+      return `<span class="xml-placeholder" title="${xmlEscapeAttr(rawUrl)}">[img: ${xmlEscapeHtml(altText || "no alt")}]</span>`;
+    return `<img src="${safe}" alt="${xmlEscapeAttr(altText)}" style="max-width: 100%; border-radius: 4px; margin: 8px 0; display: block;">`;
+  });
+
+  // ★ Ссылки
   src = src.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, linkText, rawUrl) => {
     const safe = safeMarkdownUrl(rawUrl);
     if (!safe) return `[${linkText}](${rawUrl})`;
@@ -379,7 +388,7 @@ function renderMessage(msg, idx) {
 
     const cancelBtn = document.createElement("button");
     cancelBtn.className = "msg-action-btn";
-    cancelBtn.textContent = "✕ Отмена";
+    cancelBtn.textContent = "❌ Отмена";
     cancelBtn.title = "Esc";
     cancelBtn.onclick = () => cancelEditMessage();
     actions.appendChild(cancelBtn);
@@ -465,7 +474,7 @@ function renderMessage(msg, idx) {
 
     const editBtn = document.createElement("button");
     editBtn.className = "msg-action-btn";
-    editBtn.textContent = "✏ Редактировать";
+    editBtn.textContent = "✏️ Редактировать";
     editBtn.title = "Изменить текст и отправить заново";
     editBtn.onclick = () => {
       if (busy) return;

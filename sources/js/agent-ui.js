@@ -55,7 +55,7 @@ function renderAgentCard(msg) {
   if (msg.isError) headerText = "✗ Ошибка действия";
   else if (msg.status === "done") headerText = "✓ Действие выполнено";
   else if (msg.status === "auto") headerText = "⚡ Авто — выполняется";
-  else if (msg.status === "denied") headerText = "✕ Отклонено";
+  else if (msg.status === "denied") headerText = "❌ Отклонено";
   else headerText = "🔧 AI хочет выполнить действие";
 
   header.innerHTML = `<span>${headerText}</span>`;
@@ -135,7 +135,7 @@ function renderAgentCard(msg) {
     allow.textContent = "✓ Разрешить";
     const deny = document.createElement("button");
     deny.className = "deny";
-    deny.textContent = "✕ Отклонить";
+    deny.textContent = "❌ Отклонить";
     allow.onclick = () => {
       allow.disabled = true;
       deny.disabled = true;

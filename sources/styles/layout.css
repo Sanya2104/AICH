@@ -2,6 +2,7 @@
    layout.css — каркас приложения:
    верхняя панель, меню, левый рельс, рабочая область, секции,
    переключатель раскладки, настройки IDE.
+   ★ Вертикальная раскладка (vsplit) удалена.
    ============================================================ */
 
 /* ============ Корневой контейнер ============ */
@@ -244,26 +245,6 @@
   display: flex;
 }
 
-#section-project.layout-vsplit {
-  flex-direction: column;
-}
-#section-project.layout-vsplit .project-sidebar {
-  display: flex;
-  height: 200px;
-  min-height: 100px;
-  max-height: 50vh;
-  width: 100% !important;
-  min-width: 0;
-  border-right: none;
-  border-bottom: 1px solid #1a1a1a;
-}
-#section-project.layout-vsplit .resizer {
-  width: 100%;
-  height: 4px;
-  flex: 0 0 4px;
-  cursor: row-resize;
-}
-
 /* Агент: сессии | чат */
 #section-agent {
   flex-direction: row;
@@ -277,16 +258,6 @@
 
 #section-agent.layout-hsplit {
   flex-direction: row;
-}
-#section-agent.layout-vsplit {
-  flex-direction: column;
-}
-#section-agent.layout-vsplit .agent-sessions {
-  width: 100% !important;
-  min-width: 0;
-  max-height: 30vh;
-  border-right: none;
-  border-bottom: 1px solid #1a1a1a;
 }
 
 /* Поиск и настройки — одна панель */
@@ -321,7 +292,7 @@
   font-size: 13px;
 }
 
-/* ============ Кнопка перезапуска (перенесена из main.css) ============ */
+/* ============ Кнопка перезапуска ============ */
 .btn-restart {
   padding: 4px 10px;
   background: #5a3a9c;

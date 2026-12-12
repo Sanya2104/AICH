@@ -24,7 +24,7 @@ function renderSessionsList() {
     actions.className = "session-item-actions";
 
     const renameBtn = document.createElement("button");
-    renameBtn.textContent = "✏";
+    renameBtn.textContent = "✏️";
     renameBtn.title = "Переименовать";
     renameBtn.onclick = (e) => {
       e.stopPropagation();
@@ -34,7 +34,7 @@ function renderSessionsList() {
     actions.appendChild(renameBtn);
 
     const delBtn = document.createElement("button");
-    delBtn.textContent = "✕";
+    delBtn.textContent = "❌";
     delBtn.title = "Удалить";
     delBtn.onclick = (e) => {
       e.stopPropagation();

@@ -540,7 +540,7 @@ function onTreeContextMenu(e) {
     });
     items.push({ sep: true });
     items.push({
-      label: "✏ Переименовать",
+      label: "✏️ Переименовать",
       action: () => promptRename(target.path, "folder"),
     });
     items.push({
@@ -548,7 +548,7 @@ function onTreeContextMenu(e) {
       action: () => doCopy(target.path, "folder"),
     });
     items.push({
-      label: "✂ Вырезать",
+      label: "✂️ Вырезать",
       action: () => doCut(target.path, "folder"),
     });
     if (hasClipboard) {
@@ -559,12 +559,12 @@ function onTreeContextMenu(e) {
     }
     items.push({ sep: true });
     items.push({
-      label: "🗑 Удалить",
+      label: "🗑️ Удалить",
       action: () => doDelete(target.path, "folder"),
     });
   } else {
     items.push({
-      label: "✏ Переименовать",
+      label: "✏️ Переименовать",
       action: () => promptRename(target.path, "file"),
     });
     items.push({
@@ -572,12 +572,12 @@ function onTreeContextMenu(e) {
       action: () => doCopy(target.path, "file"),
     });
     items.push({
-      label: "✂ Вырезать",
+      label: "✂️ Вырезать",
       action: () => doCut(target.path, "file"),
     });
     items.push({ sep: true });
     items.push({
-      label: "🗑 Удалить",
+      label: "🗑️ Удалить",
       action: () => doDelete(target.path, "file"),
     });
   }
