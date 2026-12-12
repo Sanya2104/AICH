@@ -1,5 +1,5 @@
 // sources/js/agent-ui.js
-// UI агента: карточки действий, превью патчей, хелперы.
+// UI агента: карточки действий (tool-блоки в стиле ChatGPT), превью патчей, хелперы.
 
 function truncatePatchText(text, max = PATCH_PREVIEW_CHARS) {
   const s = String(text ?? "");
@@ -48,14 +48,15 @@ function renderAgentCard(msg) {
   else if (msg.status === "auto") el.classList.add("auto-executed");
   if (msg.isError) el.classList.add("agent-card-error");
 
+  // ─── Заголовок ───
   const header = document.createElement("div");
   header.className = "agent-card-header";
   let headerText = "";
   if (msg.isError) headerText = "✗ Ошибка действия";
-  else if (msg.status === "done") headerText = "✓ Действие выполнено";
+  else if (msg.status === "done") headerText = "✓ Выполнено";
   else if (msg.status === "auto") headerText = "⚡ Авто — выполняется";
-  else if (msg.status === "denied") headerText = "❌ Отклонено";
-  else headerText = "🔧 AI хочет выполнить действие";
+  else if (msg.status === "denied") headerText = "✕ Отклонено";
+  else headerText = "🔧 Действие";
 
   const headerSpan = document.createElement("span");
   headerSpan.textContent = headerText;
@@ -72,20 +73,10 @@ function renderAgentCard(msg) {
   }
   el.appendChild(header);
 
-  if (msg.reasoning && String(msg.reasoning).trim().length > 10) {
-    const det = document.createElement("details");
-    det.className = "agent-reasoning";
-    const sum = document.createElement("summary");
-    sum.textContent = "💭 Рассуждения агента";
-    det.appendChild(sum);
-    const body = document.createElement("div");
-    body.textContent = msg.reasoning;
-    det.appendChild(body);
-    el.appendChild(det);
-  }
-
+  // ─── Тело: действие и цель ───
   const body = document.createElement("div");
   body.className = "agent-card-body";
+
   const name = document.createElement("div");
   const spanName = document.createElement("span");
   spanName.className = "action-name";
@@ -108,7 +99,7 @@ function renderAgentCard(msg) {
     ) {
       const warn = document.createElement("div");
       warn.className = "action-warning";
-      warn.textContent = "⚠ Критичный файл AICH";
+      warn.textContent = "⚠ Критичный файл AICH — потребуется перезапуск";
       body.appendChild(warn);
     }
   }
@@ -118,11 +109,25 @@ function renderAgentCard(msg) {
     t.textContent = "pattern: " + msg.toolAction.pattern;
     body.appendChild(t);
   }
+
+  if (msg.reasoning && String(msg.reasoning).trim().length > 10) {
+    const det = document.createElement("details");
+    det.className = "agent-reasoning";
+    const sum = document.createElement("summary");
+    sum.textContent = "💭 Рассуждения агента";
+    det.appendChild(sum);
+    const rBody = document.createElement("div");
+    rBody.textContent = msg.reasoning;
+    det.appendChild(rBody);
+    body.appendChild(det);
+  }
+
   if (
     msg.toolAction.action === "apply_patch" &&
     Array.isArray(msg.toolAction.patches)
-  )
+  ) {
     body.appendChild(renderPatchPreview(msg.toolAction.patches));
+  }
   if (msg.toolAction.action === "write_file" && msg.toolAction.content) {
     const pre = document.createElement("pre");
     const c = msg.toolAction.content;
@@ -132,6 +137,7 @@ function renderAgentCard(msg) {
   }
   el.appendChild(body);
 
+  // ─── Кнопки / статус ───
   if (msg.status === "pending") {
     const actions = document.createElement("div");
     actions.className = "agent-card-actions";
@@ -167,7 +173,7 @@ function renderAgentCard(msg) {
   } else if (msg.status === "denied") {
     const st = document.createElement("div");
     st.className = "agent-card-status";
-    st.textContent = "Отклонено.";
+    st.textContent = "Действие отклонено пользователем.";
     el.appendChild(st);
   }
   return el;

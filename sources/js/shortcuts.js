@@ -228,6 +228,6 @@ function toggleAgentStatus() {
 
 window.toggleAgentStatus = toggleAgentStatus;
 
-// Запускаем поллинг каждые 3 секунды для более оперативного отображения
-setInterval(refreshProvidersStatus, 3000);
+// Запускаем поллинг каждые 1 секунду для более оперативного отображения
+setInterval(refreshProvidersStatus, 1000);
 setTimeout(refreshProvidersStatus, 500);

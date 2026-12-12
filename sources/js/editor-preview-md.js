@@ -54,7 +54,6 @@ function renderMdPreview() {
   try {
     const html = renderMarkdown(md);
     bodyEl.innerHTML = html;
-    // Подсветка кода
     bodyEl.querySelectorAll("pre code").forEach((block) => {
       if (window.hljs && !block.classList.contains("hljs")) {
         try {
@@ -62,6 +61,10 @@ function renderMdPreview() {
         } catch {}
       }
     });
+    // Единый вид code-блоков с кнопкой «Копировать»
+    if (typeof enhanceCodeBlocks === "function") {
+      enhanceCodeBlocks(bodyEl);
+    }
   } catch (e) {
     bodyEl.innerHTML =
       '<div class="xml-preview-error">Ошибка рендера: ' +

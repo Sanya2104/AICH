@@ -138,17 +138,10 @@ function renderMarkdown(text) {
         highlighted = hljs.highlight(code, { language: l }).value;
       } catch {}
     }
-    const lineCount = code.split("\n").length;
     const cls = l ? `hljs language-${l}` : "hljs";
     const inner = `<pre><code class="${cls}">${highlighted}</code></pre>`;
-    let block;
-    if (lineCount > COLLAPSE_CODE_LINES) {
-      block = `<details class="code-block-details" open><summary>Код · ${lineCount} строк · ${l || "plaintext"}</summary>${inner}</details>`;
-    } else {
-      block = inner;
-    }
     const idx = codeBlocks.length;
-    codeBlocks.push(block);
+    codeBlocks.push(inner);
     return `\x00CODE${idx}\x00`;
   });
 
@@ -251,6 +244,75 @@ function renderMarkdown(text) {
   return src;
 }
 
+// Обходит все <pre> внутри контейнера, добавляет заголовок с языком
+// и кнопку «Копировать». Оборачивает в .code-block-inner.
+function enhanceCodeBlocks(container) {
+  if (!container) return;
+  container.querySelectorAll("pre").forEach((pre) => {
+    if (pre.parentElement?.classList.contains("code-block-inner")) return;
+    const code = pre.querySelector("code");
+    if (!code) return;
+
+    let lang = "code";
+    const m = code.className.match(/language-([a-z0-9_+-]+)/i);
+    if (m) lang = m[1].toLowerCase();
+
+    const lineCount = code.textContent.split("\n").length;
+
+    const inner = document.createElement("div");
+    inner.className = "code-block-inner";
+
+    const head = document.createElement("div");
+    head.className = "code-block-head";
+
+    const langEl = document.createElement("span");
+    langEl.className = "cb-lang";
+    langEl.textContent = `${lang}${lineCount > 1 ? " · " + lineCount + " стр." : ""}`;
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "cb-copy";
+    copyBtn.textContent = "Копировать";
+    copyBtn.onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        await navigator.clipboard.writeText(code.textContent);
+        copyBtn.textContent = "✓ Скопировано";
+        setTimeout(() => {
+          copyBtn.textContent = "Копировать";
+        }, 1500);
+      } catch {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = code.textContent;
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+          copyBtn.textContent = "✓ Скопировано";
+          setTimeout(() => {
+            copyBtn.textContent = "Копировать";
+          }, 1500);
+        } catch {
+          copyBtn.textContent = "✗ Ошибка";
+          setTimeout(() => {
+            copyBtn.textContent = "Копировать";
+          }, 1500);
+        }
+      }
+    };
+
+    head.appendChild(langEl);
+    head.appendChild(copyBtn);
+    inner.appendChild(head);
+
+    pre.parentNode.insertBefore(inner, pre);
+    inner.appendChild(pre);
+  });
+}
+
 // ============ Инкрементальный рендер ============
 
 function addMessage(role, content, opts = {}) {
@@ -274,7 +336,8 @@ function renderChat() {
 
   chatMessagesEl.innerHTML = "";
   if (!chatHistory.length) {
-    chatMessagesEl.innerHTML = '<div class="chat-empty">Начните диалог.</div>';
+    chatMessagesEl.innerHTML =
+      '<div class="chat-empty">Начните диалог с ИИ.</div>';
     return;
   }
   for (let i = 0; i < chatHistory.length; i++) {
@@ -355,14 +418,8 @@ function renderMessage(msg, idx) {
   if (msg.role === "user" && editingMessageIdx === idx)
     el.classList.add("editing");
 
-  const time = new Date(msg.timestamp).toLocaleTimeString();
-
+  // --- Inline-редактор для user ---
   if (msg.role === "user" && editingMessageIdx === idx) {
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.textContent = `Вы · ${time} · редактирование`;
-    el.appendChild(meta);
-
     const wrap = document.createElement("div");
     wrap.className = "msg-edit-wrap";
 
@@ -395,12 +452,12 @@ function renderMessage(msg, idx) {
     saveBtn.onclick = () => saveEditedMessage(idx, ta.value);
     actions.appendChild(saveBtn);
 
-    const cancelBtn = document.createElement("button");
-    cancelBtn.className = "msg-action-btn";
-    cancelBtn.textContent = "❌ Отмена";
-    cancelBtn.title = "Esc";
-    cancelBtn.onclick = () => cancelEditMessage();
-    actions.appendChild(cancelBtn);
+    const cancelBtnEl = document.createElement("button");
+    cancelBtnEl.className = "msg-action-btn";
+    cancelBtnEl.textContent = "❌ Отмена";
+    cancelBtnEl.title = "Esc";
+    cancelBtnEl.onclick = () => cancelEditMessage();
+    actions.appendChild(cancelBtnEl);
 
     wrap.appendChild(actions);
     el.appendChild(wrap);
@@ -409,6 +466,7 @@ function renderMessage(msg, idx) {
     return el;
   }
 
+  // meta скрыта CSS-ом, но оставляем в DOM
   const meta = document.createElement("div");
   meta.className = "meta";
   const who = msg.role === "user" ? "Вы" : "AI";
@@ -418,10 +476,10 @@ function renderMessage(msg, idx) {
   if (msg.provider) extras.push(msg.provider);
   if (msg.reasoning) extras.push("🧠");
   if (msg.isSummary) extras.push("📦 summary");
-  meta.textContent = `${who} · ${time}${extras.length ? " · " + extras.join(" · ") : ""}`;
+  meta.textContent = `${who}${extras.length ? " · " + extras.join(" · ") : ""}`;
   el.appendChild(meta);
 
-  // ★ Показ размышлений — уважает настройку IDE
+  // --- Thinking block (💭 Размышления) ---
   const showReasoning = !(
     window.ideSettings && window.ideSettings.showReasoning === false
   );
@@ -438,6 +496,7 @@ function renderMessage(msg, idx) {
     el.appendChild(details);
   }
 
+  // --- Основной контент ---
   const body = document.createElement("div");
   body.className = "content";
   if (msg.role === "user" || msg.isError) {
@@ -451,8 +510,10 @@ function renderMessage(msg, idx) {
         } catch {}
       }
     });
+    enhanceCodeBlocks(body);
   }
 
+  // --- Progress log (🛠 Шаги) ---
   if (hasLogs) {
     const logWrap = document.createElement("details");
     logWrap.className = "progress-log-details";
@@ -462,8 +523,8 @@ function renderMessage(msg, idx) {
     summary.className = "progress-log-summary";
     const stepCount = msg.progressLog.length;
     summary.textContent = msg.isPending
-      ? `⚙ Выполняется... (${stepCount} этапов)`
-      : `⚙ История этапов (${stepCount})`;
+      ? `🛠 Выполняется… (${stepCount} шагов)`
+      : `🛠 История шагов (${stepCount})`;
     logWrap.appendChild(summary);
 
     const listWrap = document.createElement("div");
@@ -475,7 +536,7 @@ function renderMessage(msg, idx) {
     if (!showAll && msg.progressLog.length > 5) {
       const hiddenInfo = document.createElement("div");
       hiddenInfo.className = "progress-item hidden-info";
-      hiddenInfo.innerHTML = `<span>… скрыто ${msg.progressLog.length - 5} предыдущих этапов</span>`;
+      hiddenInfo.innerHTML = `<span>… скрыто ${msg.progressLog.length - 5} предыдущих шагов</span>`;
       listWrap.appendChild(hiddenInfo);
     }
 
@@ -509,13 +570,15 @@ function renderMessage(msg, idx) {
 
   el.appendChild(body);
 
+  // --- Файлы ---
   if (msg.filesUsed && msg.filesUsed.length) {
     const fu = document.createElement("div");
     fu.className = "files-used";
-    fu.textContent = "Использованы: " + msg.filesUsed.join(", ");
+    fu.textContent = "📁 " + msg.filesUsed.join(", ");
     el.appendChild(fu);
   }
 
+  // --- Кнопки действий ---
   if (msg.role === "user" && !msg.isPending && idx >= 0) {
     const actions = document.createElement("div");
     actions.className = "msg-actions";
@@ -563,16 +626,7 @@ function renderMessage(msg, idx) {
   ) {
     const actions = document.createElement("div");
     actions.className = "msg-actions";
-    const regenBtn = document.createElement("button");
-    regenBtn.className = "msg-action-btn";
-    regenBtn.textContent = "↻ Регенерировать";
-    regenBtn.onclick = () => regenerateMessage(idx);
-    actions.appendChild(regenBtn);
-    const contBtn = document.createElement("button");
-    contBtn.className = "msg-action-btn";
-    contBtn.textContent = "⏵ Продолжить";
-    contBtn.onclick = () => continueMessage(idx);
-    actions.appendChild(contBtn);
+
     const copyBtn = document.createElement("button");
     copyBtn.className = "msg-action-btn";
     copyBtn.textContent = "📋 Копировать";
@@ -584,6 +638,19 @@ function renderMessage(msg, idx) {
       } catch {}
     };
     actions.appendChild(copyBtn);
+
+    const regenBtn = document.createElement("button");
+    regenBtn.className = "msg-action-btn";
+    regenBtn.textContent = "↻ Регенерировать";
+    regenBtn.onclick = () => regenerateMessage(idx);
+    actions.appendChild(regenBtn);
+
+    const contBtn = document.createElement("button");
+    contBtn.className = "msg-action-btn";
+    contBtn.textContent = "⏵ Продолжить";
+    contBtn.onclick = () => continueMessage(idx);
+    actions.appendChild(contBtn);
+
     el.appendChild(actions);
   }
   return el;
