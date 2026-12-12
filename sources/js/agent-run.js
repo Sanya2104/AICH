@@ -105,6 +105,7 @@ async function runAgent(task, preferredProvider) {
     let sameContentNudgeUsed = false;
     const retryByKey = {};
     const recentKeys = [];
+    // ★ Теперь хранит "path:offset" вместо просто "path"
     const fileReadCount = {};
 
     while (!finished) {
@@ -140,12 +141,13 @@ async function runAgent(task, preferredProvider) {
         }
       }
 
-      const repeatedFiles = Object.entries(fileReadCount).filter(
-        ([_, c]) => c >= 3,
+      // ★ Лимит 5, и по ключу path:offset (разные части одного файла — это нормально)
+      const repeatedFragments = Object.entries(fileReadCount).filter(
+        ([_, c]) => c >= 5,
       );
-      if (repeatedFiles.length && writesPerformed === 0) {
-        const [file, count] = repeatedFiles[0];
-        stopReason = `Файл "${file}" прочитан ${count} раз(а), но ни одного изменения.`;
+      if (repeatedFragments.length && writesPerformed === 0) {
+        const [fragment, count] = repeatedFragments[0];
+        stopReason = `Фрагмент "${fragment}" прочитан ${count} раз(а), но ни одного изменения.`;
         break;
       }
 
@@ -188,7 +190,7 @@ async function runAgent(task, preferredProvider) {
         history: trimmedHistory,
         preferredProvider,
         thinking: getThinking(),
-        task, // ★ Передаем исходную задачу
+        task,
       });
 
       if (!res.ok || !res.data || !res.data.action) {
@@ -256,7 +258,6 @@ async function runAgent(task, preferredProvider) {
         const emptyMessage = !String(toolAction.message || "").trim();
         const lowerMsg = String(toolAction.message || "").toLowerCase();
 
-        // ★ Расширенный фильтр отказов
         const isRefusal =
           lowerMsg.includes("не могу") ||
           lowerMsg.includes("пришлите") ||
@@ -304,8 +305,9 @@ async function runAgent(task, preferredProvider) {
       }
 
       if (toolAction.action === "read_file" && toolAction.path) {
-        fileReadCount[toolAction.path] =
-          (fileReadCount[toolAction.path] || 0) + 1;
+        // ★ Считаем по ключу path:offset (разные части одного файла не суммируются)
+        const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
+        fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
       }
 
       updateAgentLog(
