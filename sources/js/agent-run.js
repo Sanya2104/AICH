@@ -97,7 +97,7 @@ async function runAgent(task, preferredProvider) {
     let step = 0;
     let finished = false;
     let writesPerformed = 0;
-    let nudgeUsed = false;
+    let nudgeCount = 0;
     let emptyDoneNudged = false;
     let idleStreak = 0;
     let consecutiveErrors = 0;
@@ -122,10 +122,10 @@ async function runAgent(task, preferredProvider) {
       }
 
       if (idleStreak >= AGENT_IDLE_LIMIT) {
-        if (!nudgeUsed) {
-          nudgeUsed = true;
+        if (nudgeCount < 3) {
+          nudgeCount++;
           updateAgentLog(
-            `⚠ ${idleStreak} шагов без изменений. Даю последний шанс.`,
+            `⚠ ${idleStreak} шагов без изменений. Пинок ${nudgeCount}/3.`,
           );
           history.push({
             role: "user",
@@ -153,10 +153,12 @@ async function runAgent(task, preferredProvider) {
         const tail = recentKeys.slice(-AGENT_LOOP_WINDOW);
         if (tail.every((k) => k === tail[0])) {
           const isReadSameFile = tail[0].startsWith("read_file:");
-          if (isReadSameFile && !nudgeUsed) {
-            nudgeUsed = true;
+          if (isReadSameFile && nudgeCount < 3) {
+            nudgeCount++;
             const file = tail[0].split(":")[1];
-            updateAgentLog(`⚠ Зацикливание на read_file("${file}").`);
+            updateAgentLog(
+              `⚠ Зацикливание на read_file("${file}"). Пинок ${nudgeCount}/3.`,
+            );
             history.push({
               role: "user",
               content: `🚨 Ты несколько раз подряд читаешь "${file}". НЕ ЧИТАЙ СНОВА.`,
@@ -186,6 +188,7 @@ async function runAgent(task, preferredProvider) {
         history: trimmedHistory,
         preferredProvider,
         thinking: getThinking(),
+        task, // ★ Передаем исходную задачу
       });
 
       if (!res.ok || !res.data || !res.data.action) {
@@ -208,13 +211,14 @@ async function runAgent(task, preferredProvider) {
           break;
         }
 
-        if (isInvalidJson && !nudgeUsed) {
-          nudgeUsed = true;
-          updateAgentLog("⚠ Модель ответила текстом. Требую JSON.");
+        if (isInvalidJson && nudgeCount < 3) {
+          nudgeCount++;
+          updateAgentLog(
+            `⚠ Модель ответила текстом. Требую JSON. Пинок ${nudgeCount}/3.`,
+          );
           history.push({
             role: "user",
-            content:
-              '🚨 Ты ответил обычным текстом. Ты ОБЯЗАН вернуть JSON-объект. Начни с вызова: {"action":"list_dir","path":"."}',
+            content: `🚨 Ты ответил обычным текстом. Ты ОБЯЗАН вернуть JSON-объект. Начни с вызова: {"action":"list_dir","path":"."}. Твоя задача: "${task}"`,
           });
           if (step > 0) step--;
           continue;
@@ -251,27 +255,30 @@ async function runAgent(task, preferredProvider) {
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
         const lowerMsg = String(toolAction.message || "").toLowerCase();
+
+        // ★ Расширенный фильтр отказов
         const isRefusal =
           lowerMsg.includes("не могу") ||
           lowerMsg.includes("пришлите") ||
           lowerMsg.includes("нет доступа") ||
           lowerMsg.includes("разрешите") ||
           lowerMsg.includes("can't") ||
-          lowerMsg.includes("cannot");
+          lowerMsg.includes("cannot") ||
+          lowerMsg.includes("не указана задача") ||
+          lowerMsg.includes("нет описания") ||
+          lowerMsg.includes("уточните") ||
+          lowerMsg.includes("не описана");
 
-        if (isRefusal && !nudgeUsed) {
-          nudgeUsed = true;
-          updateAgentLog(
-            "⚠ Модель отказалась использовать инструменты. Требую действие.",
-          );
+        if (isRefusal && nudgeCount < 3) {
+          nudgeCount++;
+          updateAgentLog(`⚠ Модель отказалась. Пинок ${nudgeCount}/3.`);
           history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
           });
           history.push({
             role: "user",
-            content:
-              '🚨 У тебя ЕСТЬ доступ к файлам. НЕ ГОВОРИ \'я не могу\' или \'пришлите файлы\'. Ты должен ВЫЗВАТЬ ИНСТРУМЕНТ. Верни JSON: {"action":"list_dir","path":"."}',
+            content: `🚨 У тебя ЕСТЬ доступ к файлам. ЗАДАЧА: "${task}". НЕ ГОВОРИ 'я не могу' или 'уточните'. ВЫЗОВИ ИНСТРУМЕНТ: {"action":"list_dir","path":"."}`,
           });
           continue;
         }
@@ -390,7 +397,7 @@ async function runAgent(task, preferredProvider) {
           history.push({ role: "user", content: resultText });
           if (!sameContentNudgeUsed) {
             sameContentNudgeUsed = true;
-            nudgeUsed = true;
+            nudgeCount++;
             updateAgentLog("⚠ Файл перезаписан теми же данными.");
             history.push({
               role: "user",

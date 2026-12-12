@@ -124,9 +124,6 @@ export function extractAction(text) {
   }
 
   console.warn("extractAction fallback, текст:", text.slice(0, 200));
-
-  // ★ ФИКС: Если модель не выдала JSON, это ошибка, а не done.
-  // Это заставит runAgent отправить запрос на повтор с требованием JSON.
   throw new Error(
     "Модель вернула текст вместо JSON-действия. Ответ модели: " +
       text.trim().slice(0, 300),
@@ -140,11 +137,22 @@ export async function agentStep(
   signal = null,
   options = {},
 ) {
+  const task = options.task || "";
   const trimmed = history.slice(-AGENT_HISTORY_KEEP);
+
   const messages = [
     { role: "system", content: AGENT_SYSTEM_PROMPT },
     ...trimmed,
   ];
+
+  // ★ ПРИНУДИТЕЛЬНОЕ НАПОМИНАНИЕ О ЗАДАЧЕ В САМОМ КОНЦЕ КОНТЕКСТА
+  if (task) {
+    messages.push({
+      role: "user",
+      content: `🚨 КРИТИЧЕСКОЕ НАПОМИНАНИЕ: Твоя задача — "${task}". Если ты уже прочитал нужные файлы, СЕЙЧАС ЖЕ используй apply_patch или write_file. НЕ ОТВЕЧАЙ, ЧТО ЗАДАЧИ НЕТ. ВЫПОЛНЯЙ ЕЁ.`,
+    });
+  }
+
   const r = await callAIChat(messages, signal, preferredProvider, options);
 
   if (!r || !r.content || !r.content.trim()) {
