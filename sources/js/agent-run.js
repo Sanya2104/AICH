@@ -124,9 +124,12 @@ async function runAgent(task, preferredProvider) {
   try {
     const autoApprove = getAutoApprove();
     const HARD_LIMIT = getAgentHardLimit();
+    // ★ ФИКС ТАЙМАУТА: 25 сек на шаг, но не более 30 минут.
+    //    Раньше было 6 сек/шаг (макс 8 мин), что обрывало нормальную работу
+    //    агента на медленных бесплатных провайдерах.
     const TIME_BUDGET_MS = Math.max(
-      180_000,
-      Math.min(480_000, HARD_LIMIT * 6000),
+      300_000,
+      Math.min(1_800_000, HARD_LIMIT * 25_000),
     );
     const MAX_RETRY_PER_ACTION = 3;
     const MAX_CONSECUTIVE_ERRORS = 6;
@@ -401,9 +404,6 @@ async function runAgent(task, preferredProvider) {
         break;
       }
 
-      // ★ ФИКС: здесь НЕ добавляем в readFragments — только счётчики для nudge.
-      //   Добавление произойдёт ниже, ПОСЛЕ успешного agent-execute.
-      //   Иначе сервер doReadFile считает fragKey «уже прочитанным» на ПЕРВОМ вызове.
       if (toolAction.action === "read_file" && toolAction.path) {
         const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
         fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
@@ -527,8 +527,6 @@ async function runAgent(task, preferredProvider) {
           totalReads = 0;
           readFragments.clear();
         } else if (toolAction.action === "read_file" && toolAction.path) {
-          // ★ ФИКС: запоминаем успешно прочитанный фрагмент. Теперь сервер
-          //   заблокирует только ПОВТОРНОЕ чтение того же path:offset.
           const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
           readFragments.add(fragKey);
         }
@@ -546,7 +544,6 @@ async function runAgent(task, preferredProvider) {
         retryByKey[retryKey] = (retryByKey[retryKey] || 0) + 1;
         consecutiveErrors++;
 
-        // ★ Снимаем блокировку перечитывания при провале apply_patch
         if (
           toolAction.action === "apply_patch" &&
           toolAction.path &&
@@ -558,7 +555,6 @@ async function runAgent(task, preferredProvider) {
           for (const key of [...readFragments]) {
             if (key.startsWith(prefix)) readFragments.delete(key);
           }
-          // Сбрасываем счётчик чтения этого файла, чтобы не упираться в лимит
           const filePrefix = toolAction.path + ":";
           for (const key of Object.keys(fileReadCount)) {
             if (key.startsWith(filePrefix)) {
