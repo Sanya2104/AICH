@@ -168,6 +168,7 @@
   gap: 2px;
 }
 .rail-btn {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -205,6 +206,27 @@
 }
 .rail-spacer {
   flex: 1;
+}
+
+/* ★ Бейдж количества изменённых файлов (Git) — нейтральный серый. */
+.rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 3px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  background: #5a5a5a;
+  color: #e8e8e8;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  font-family: "Segoe UI", sans-serif;
+  box-sizing: border-box;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px #1e1e1e;
 }
 
 /* ============ Рабочая область ============ */
@@ -249,7 +271,8 @@
 #section-agent {
   flex-direction: row;
 }
-#section-agent.layout-single .agent-sessions {
+#section-agent.layout-single .agent-sessions,
+#section-agent.layout-single .resizer {
   display: none !important;
 }
 #section-agent.layout-single .agent-chat {
@@ -266,7 +289,7 @@
   flex-direction: column;
 }
 
-/* Git — сайдбар + diff */
+/* Git — сайдбар + diff (всегда hsplit) */
 #section-git {
   flex-direction: row;
 }

@@ -56,11 +56,14 @@ export async function loadAiIgnoreMatcher(root) {
     if (anchored) p = p.slice(1);
     const hasSlash = p.includes("/");
     const escaped = p.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+
+    // ★ ФИКС №8: корректная обработка **
     const withGlobs = escaped
-      .replace(/\*\*/g, "<<DOUBLE_STAR>>")
+      .replace(/\*\//g, "(?:[^/]+/)*") // **/ -> любой уровень каталогов
+      .replace(/\*\*/g, ".*") // оставшиеся **
       .replace(/\*/g, "[^/]*")
-      .replace(/<<DOUBLE_STAR>>/g, ".*")
       .replace(/\?/g, "[^/]");
+
     let pattern;
     if (anchored || hasSlash) {
       pattern = new RegExp("^" + withGlobs + (isDir ? "(?:/.*)?$" : "$"));
@@ -121,23 +124,47 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
       results.push(
         ...(await walkDir(full, root, depth + 1, counter, isIgnored, visited)),
       );
-    } else if (entry.isFile() || entry.isSymbolicLink()) {
+    } else if (entry.isSymbolicLink()) {
+      // ★ ФИКС №10: обработка symlink'ов
+      const realStat = await stat(full).catch(() => null);
+      if (!realStat) continue;
+
+      if (realStat.isDirectory()) {
+        if (entry.name.startsWith(".")) continue;
+        if (IGNORE_DIRS.has(entry.name)) continue;
+        results.push(
+          ...(await walkDir(
+            full,
+            root,
+            depth + 1,
+            counter,
+            isIgnored,
+            visited,
+          )),
+        );
+      } else if (realStat.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (!CODE_EXTENSIONS.has(ext)) continue;
+        if (realStat.size > MAX_READ_BYTES) continue;
+        const realFile = await realpath(full).catch(() => null);
+        if (!realFile) continue;
+        if (
+          !realFile.startsWith(rootResolved + path.sep) &&
+          realFile !== rootResolved
+        ) {
+          continue;
+        }
+        if (counter.count >= MAX_FILES) break;
+        results.push({ path: rel, size: realStat.size });
+        counter.count++;
+      }
+    } else if (entry.isFile()) {
       const ext = path.extname(entry.name).toLowerCase();
       if (!CODE_EXTENSIONS.has(ext)) continue;
       try {
         const s = await stat(full);
         if (!s.isFile()) continue;
         if (s.size > MAX_READ_BYTES) continue;
-        if (entry.isSymbolicLink()) {
-          const realFile = await realpath(full).catch(() => null);
-          if (!realFile) continue;
-          if (
-            !realFile.startsWith(rootResolved + path.sep) &&
-            realFile !== rootResolved
-          ) {
-            continue;
-          }
-        }
         if (counter.count >= MAX_FILES) break;
         results.push({ path: rel, size: s.size });
         counter.count++;
@@ -177,6 +204,20 @@ export async function readFileInRoot(root, relPath) {
   if (s.size > MAX_READ_BYTES)
     throw new Error(`Файл слишком большой: ${(s.size / 1024).toFixed(1)} KB`);
   return await readFile(fullPath, "utf-8");
+}
+
+export async function writeFileInRoot(root, relPath, content) {
+  const fullPath = resolveInsideRoot(root, relPath);
+  const data = String(content ?? "");
+  // ★ ФИКС №2: проверка размера в байтах, а не в символах.
+  const byteLen = Buffer.byteLength(data, "utf-8");
+  if (byteLen > MAX_SAVE_BYTES) {
+    throw new Error(
+      `Содержимое слишком большое: ${(byteLen / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+    );
+  }
+  await writeFile(fullPath, data, "utf-8");
+  return { saved: true, path: relPath, size: byteLen };
 }
 
 // ─── Изображения (просмотрщик) ───
@@ -221,13 +262,20 @@ export async function readImageInRoot(root, relPath) {
 }
 
 // ─── Абсолютные пути (Открыть файл…, внешние вкладки) ───
-// ★ Используется ТОЛЬКО через диалог выбора файла. Не даёт читать
-//   файлы вне корня — пользователь сам выбирает конкретный файл.
+// ★ ФИКС №1: whitelist абсолютных путей, полученных через pickFile.
+const allowedAbsolutePaths = new Set();
+
+export function registerAllowedPath(p) {
+  if (p) allowedAbsolutePaths.add(path.resolve(p));
+}
 
 export async function readFileAbsolute(absPath) {
   const p = String(absPath || "").trim();
   if (!p) throw new Error("Пустой путь");
   const full = path.resolve(p);
+  if (!allowedAbsolutePaths.has(full)) {
+    throw new Error("Доступ запрещён. Файл не был выбран через диалог.");
+  }
   const ext = path.extname(full).toLowerCase();
   if (BINARY_EXTENSIONS.has(ext)) {
     throw new Error(`Файл — бинарный (${ext}), не читается как текст.`);
@@ -243,6 +291,9 @@ export async function readImageAbsolute(absPath) {
   const p = String(absPath || "").trim();
   if (!p) throw new Error("Пустой путь");
   const full = path.resolve(p);
+  if (!allowedAbsolutePaths.has(full)) {
+    throw new Error("Доступ запрещён. Файл не был выбран через диалог.");
+  }
   const ext = path.extname(full).toLowerCase();
   const mime = IMAGE_MIME[ext];
   if (!mime) {
@@ -267,14 +318,18 @@ export async function writeFileAbsolute(absPath, content) {
   const p = String(absPath || "").trim();
   if (!p) throw new Error("Пустой путь");
   const full = path.resolve(p);
+  if (!allowedAbsolutePaths.has(full)) {
+    throw new Error("Доступ запрещён. Файл не был выбран через диалог.");
+  }
   const data = String(content ?? "");
-  if (data.length > MAX_SAVE_BYTES) {
+  const byteLen = Buffer.byteLength(data, "utf-8");
+  if (byteLen > MAX_SAVE_BYTES) {
     throw new Error(
-      `Содержимое слишком большое: ${(data.length / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+      `Содержимое слишком большое: ${(byteLen / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
     );
   }
   await writeFile(full, data, "utf-8");
-  return { saved: true, path: full, size: data.length };
+  return { saved: true, path: full, size: byteLen };
 }
 
 // ─── Мутирующие операции для дерева ───
@@ -329,7 +384,16 @@ export async function fsCreateFileInRoot(root, relPath, content = "") {
   await assertNotRoot(root, full);
   await assertParentExists(full);
   await assertNotExists(full, "Файл");
-  await writeFile(full, String(content ?? ""), "utf-8");
+  // ★ ФИКС №9: атомарное создание через flag: 'wx' (защита от TOCTOU).
+  try {
+    await writeFile(full, String(content ?? ""), {
+      encoding: "utf-8",
+      flag: "wx",
+    });
+  } catch (e) {
+    if (e.code === "EEXIST") throw new Error("Файл уже существует");
+    throw e;
+  }
   return { created: relPath, kind: "file" };
 }
 

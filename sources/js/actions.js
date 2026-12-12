@@ -166,6 +166,13 @@ async function loadRoot(root, opts = {}) {
   } catch (e) {
     console.warn("watch-project:", e);
   }
+
+  // ★ Фоновое обновление Git-бейджа (кол-во изменённых файлов с коммита).
+  //   Не блокирует UI: если git не установлен или это не репозиторий —
+  //   просто тихо скроет кружок.
+  if (typeof refreshGit === "function") {
+    refreshGit().catch(() => {});
+  }
 }
 
 async function saveAllOpenFiles() {
@@ -236,6 +243,11 @@ async function saveAllOpenFiles() {
       projectProgressEl.title = "";
     }
   }, 2500);
+
+  // ★ Обновляем Git-бейдж после массового сохранения (изменения на диске).
+  if (saved > 0 && typeof refreshGit === "function") {
+    refreshGit().catch(() => {});
+  }
 }
 
 async function closeProject() {
@@ -278,6 +290,7 @@ async function closeProject() {
   if (selfEditIndicator) selfEditIndicator.style.display = "none";
   if (restartBtn) restartBtn.style.display = "none";
 
+  // ★ clearGitView сам сбросит и бейдж.
   if (typeof clearGitView === "function") clearGitView();
 
   saveState();

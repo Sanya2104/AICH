@@ -1,18 +1,37 @@
 // sources/js/sidebar.js
-// Проводник проекта: дерево файлов, ресайзер, expand/collapse,
-// контекстное меню, ручное и автоматическое обновление дерева с диска.
+// Проводник проекта: дерево файлов, ресайзеры панелей (Проект / Git / ИИ),
+// expand/collapse, контекстное меню, ручное и автоматическое обновление дерева.
 
-function setupSidebarResizer() {
-  if (!projectResizerEl || !projectSidebarEl) return;
-  let dragging = false,
-    startX = 0,
-    startWidth = 0;
+// ============ Универсальный ресайзер панели ============
 
-  projectResizerEl.addEventListener("mousedown", (e) => {
+/**
+ * Общая логика ресайза горизонтальной панели.
+ * @param {HTMLElement} resizerEl — «ручка» перетаскивания
+ * @param {HTMLElement} panelEl   — панель, ширину которой меняем
+ * @param {object} opts
+ * @param {number} [opts.minWidth=180]
+ * @param {number} [opts.maxWidth=600]
+ * @param {(w:number)=>void} [opts.onResizeEnd] — вызывается по окончанию (с финальной шириной)
+ * @param {()=>void} [opts.afterResize] — любые пост-действия (напр. requestMeasure для CM)
+ */
+function setupResizer(resizerEl, panelEl, opts = {}) {
+  if (!resizerEl || !panelEl) return;
+  const minWidth = opts.minWidth || 180;
+  const maxWidth = opts.maxWidth || 600;
+  const onResizeEnd =
+    typeof opts.onResizeEnd === "function" ? opts.onResizeEnd : () => {};
+  const afterResize =
+    typeof opts.afterResize === "function" ? opts.afterResize : null;
+
+  let dragging = false;
+  let startX = 0;
+  let startWidth = 0;
+
+  resizerEl.addEventListener("mousedown", (e) => {
     if (e.button !== 0) return;
     dragging = true;
     startX = e.clientX;
-    startWidth = projectSidebarEl.offsetWidth;
+    startWidth = panelEl.offsetWidth;
     document.body.classList.add("resizing");
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
@@ -23,10 +42,10 @@ function setupSidebarResizer() {
     if (!dragging) return;
     const delta = e.clientX - startX;
     const maxByWindow = Math.floor(window.innerWidth * 0.6);
-    const maxAllowed = Math.min(600, maxByWindow);
+    const maxAllowed = Math.min(maxWidth, maxByWindow);
     let newWidth = startWidth + delta;
-    newWidth = Math.max(220, Math.min(maxAllowed, newWidth));
-    projectSidebarEl.style.width = newWidth + "px";
+    newWidth = Math.max(minWidth, Math.min(maxAllowed, newWidth));
+    panelEl.style.width = newWidth + "px";
   });
 
   document.addEventListener("mouseup", () => {
@@ -35,19 +54,62 @@ function setupSidebarResizer() {
     document.body.classList.remove("resizing");
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
-    if (typeof currentLayout === "undefined" || currentLayout !== "vsplit") {
-      savedSidebarWidth = projectSidebarEl.offsetWidth;
-    }
-    if (typeof window.cm !== "undefined" && window.cm?.instance) {
-      setTimeout(() => {
-        try {
-          window.cm.instance.requestMeasure();
-        } catch {}
-      }, 60);
-    }
-    saveState();
+    onResizeEnd(panelEl.offsetWidth);
+    if (afterResize) afterResize();
   });
 }
+
+// ============ Три конкретных ресайзера ============
+
+function setupSidebarResizer() {
+  setupResizer(projectResizerEl, projectSidebarEl, {
+    minWidth: 220,
+    maxWidth: 600,
+    onResizeEnd: (w) => {
+      savedSidebarWidth = w;
+      saveState();
+    },
+    afterResize: () => {
+      if (typeof window.cm !== "undefined" && window.cm?.instance) {
+        setTimeout(() => {
+          try {
+            window.cm.instance.requestMeasure();
+          } catch {}
+        }, 60);
+      }
+    },
+  });
+}
+
+function setupGitResizer() {
+  const resizer = document.getElementById("gitResizer");
+  const panel = document.getElementById("gitSidebar");
+  if (!resizer || !panel) return;
+  setupResizer(resizer, panel, {
+    minWidth: 220,
+    maxWidth: 500,
+    onResizeEnd: (w) => {
+      savedGitSidebarWidth = w;
+      saveState();
+    },
+  });
+}
+
+function setupAgentResizer() {
+  const resizer = document.getElementById("agentResizer");
+  const panel = document.getElementById("agentSessions");
+  if (!resizer || !panel) return;
+  setupResizer(resizer, panel, {
+    minWidth: 180,
+    maxWidth: 400,
+    onResizeEnd: (w) => {
+      savedAgentSessionsWidth = w;
+      saveState();
+    },
+  });
+}
+
+// ============ Дерево файлов ============
 
 function buildTree(files) {
   const root = { children: new Map() };
@@ -673,6 +735,12 @@ async function refreshFromDisk(changedPaths) {
       renderFileList();
     } catch {}
   }
+
+  // ★ Обновляем Git-бейдж (кол-во изменённых файлов с коммита).
+  //   Вызывается на любые изменения ФС через watcher.
+  if (currentRoot && typeof refreshGit === "function") {
+    refreshGit().catch(() => {});
+  }
 }
 
 async function manualRefreshTree() {
@@ -709,3 +777,7 @@ if (fileListEl) {
   fileListEl.addEventListener("scroll", hideTreeContextMenu, { passive: true });
   window.addEventListener("blur", hideTreeContextMenu);
 }
+
+window.setupSidebarResizer = setupSidebarResizer;
+window.setupGitResizer = setupGitResizer;
+window.setupAgentResizer = setupAgentResizer;

@@ -6,6 +6,8 @@ initLayout();
 renderChat();
 updateContextUI();
 setupSidebarResizer();
+setupGitResizer();
+setupAgentResizer();
 updateTokenCounter();
 renderTabBar();
 renderSessionsList();

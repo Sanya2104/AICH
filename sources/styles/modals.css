@@ -36,6 +36,9 @@
   outline: none;
   border-color: #0e639c;
 }
+#replaceQuery {
+  flex: 0.8; /* Чуть уже, чем основное поле */
+}
 .search-controls label {
   display: flex;
   align-items: center;
@@ -44,6 +47,7 @@
   color: #aaa;
   cursor: pointer;
   user-select: none;
+  white-space: nowrap;
 }
 .search-controls label input {
   accent-color: #0e639c;
@@ -56,9 +60,28 @@
   border-radius: 3px;
   cursor: pointer;
   font-size: 12px;
+  flex-shrink: 0;
 }
 .btn-search:hover:not(:disabled) {
   background: #1177bb;
+}
+.btn-replace-all {
+  padding: 6px 16px;
+  background: #8b1a1a;
+  color: #fff;
+  border: none;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.btn-replace-all:hover:not(:disabled) {
+  background: #b02525;
+}
+.btn-replace-all:disabled {
+  background: #333;
+  color: #666;
+  cursor: not-allowed;
 }
 .search-status {
   padding: 6px 12px;
@@ -78,9 +101,49 @@
   overflow-y: auto;
   background: #2d2d2d;
 }
-.search-result-item {
+.search-result-file-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   padding: 6px 12px;
-  border-bottom: 1px solid #252525;
+  background: #252526;
+  border-bottom: 1px solid #333;
+  border-top: 1px solid #333;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  color: #6a9955;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+.search-result-file-header .search-result-path {
+  font-weight: 600;
+  color: #6a9955;
+}
+.search-result-file-header .search-result-line {
+  color: #888;
+  margin-left: 6px;
+  font-size: 11px;
+}
+.search-result-replace-btn {
+  padding: 3px 10px;
+  font-size: 11px;
+  background: #333;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  cursor: pointer;
+  font-family: "Segoe UI", sans-serif;
+  transition: background 0.12s ease;
+}
+.search-result-replace-btn:hover {
+  background: #094771;
+  color: #fff;
+  border-color: #0e639c;
+}
+.search-result-item {
+  padding: 6px 12px 6px 24px;
+  border-bottom: 1px solid #2a2a2a;
   cursor: pointer;
   font-family: "Consolas", monospace;
   font-size: 12px;
@@ -88,13 +151,8 @@
 .search-result-item:hover {
   background: #2a2d2e;
 }
-.search-result-path {
-  color: #6a9955;
-  font-size: 11px;
-}
 .search-result-line {
   color: #888;
-  margin-left: 6px;
   font-size: 10px;
 }
 .search-result-preview {

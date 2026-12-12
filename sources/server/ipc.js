@@ -8,7 +8,7 @@ import { mkdir, writeFile, stat } from "node:fs/promises";
 import { exec, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
-import { AI_PROVIDERS, MAX_SAVE_BYTES } from "./config.js";
+import { AI_PROVIDERS, MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import {
   isProviderAvailable,
   providerCooldowns,
@@ -23,6 +23,7 @@ import {
   readImageAbsolute,
   writeFileAbsolute,
   resolveInsideRoot,
+  registerAllowedPath,
   fsMkdirInRoot,
   fsCreateFileInRoot,
   fsRenameInRoot,
@@ -30,14 +31,17 @@ import {
   fsCopyInRoot,
 } from "./fs.js";
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
-import { searchInProject } from "./search.js";
+import { searchInProject, replaceInFile, replaceInProject } from "./search.js";
 import { getGitStatus, getGitDiff } from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 
 const execAsync = promisify(exec);
 
-let currentAnalysis = null;
+// ★ ФИКС №4: Map для параллельных задач.
+const activeJobs = new Map();
+// ★ ФИКС №11: счётчик активных IPC-запросов (анти-DoS).
+let activeIpcCount = 0;
 
 // ─── Диалог выбора папки ───
 
@@ -51,11 +55,16 @@ $res = $d.ShowDialog()
 if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }
 `;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
-  const { stdout } = await execAsync(
-    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
-    { windowsHide: true },
-  );
-  return stdout.trim();
+  // ★ ФИКС №7: try/catch
+  try {
+    const { stdout } = await execAsync(
+      `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+      { windowsHide: true },
+    );
+    return stdout.trim();
+  } catch (e) {
+    throw new Error("Не удалось запустить PowerShell: " + e.message);
+  }
 }
 
 async function pickFolderMac() {
@@ -107,11 +116,16 @@ $res = $f.ShowDialog()
 if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName }
 `;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
-  const { stdout } = await execAsync(
-    `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
-    { windowsHide: true },
-  );
-  return stdout.trim();
+  // ★ ФИКС №7: try/catch
+  try {
+    const { stdout } = await execAsync(
+      `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+      { windowsHide: true },
+    );
+    return stdout.trim();
+  } catch (e) {
+    throw new Error("Не удалось запустить PowerShell: " + e.message);
+  }
 }
 
 async function pickFileMac() {
@@ -148,6 +162,8 @@ async function pickFile() {
   else if (os === "darwin") file = await pickFileMac();
   else file = await pickFileLinux();
   if (!file) throw new Error("Файл не выбран");
+  // ★ ФИКС №1: регистрируем путь в whitelist.
+  registerAllowedPath(file);
   return file;
 }
 
@@ -169,19 +185,33 @@ async function validateRoot(rawRoot) {
 
 async function processIpcMessage(req, webview, appRoot) {
   const { id, action, payload } = req;
+
+  // ★ ФИКС №11: защита от флуда
+  if (activeIpcCount >= MAX_CONCURRENT_IPC) {
+    try {
+      webview.evaluateScript(
+        `window.onIpcResponse && window.onIpcResponse(${id}, false, ${JSON.stringify("Слишком много параллельных запросов. Подождите.")})`,
+      );
+    } catch {}
+    return;
+  }
+  activeIpcCount++;
+
+  // ★ ФИКС №5: null вместо undefined
   const reply = (ok, data) => {
     try {
       webview.evaluateScript(
-        `window.onIpcResponse && window.onIpcResponse(${id}, ${ok}, ${JSON.stringify(data)})`,
+        `window.onIpcResponse && window.onIpcResponse(${id}, ${ok}, ${JSON.stringify(data ?? null)})`,
       );
     } catch (e) {
       console.error("[IPC] reply failed:", e.message);
     }
   };
+  // ★ ФИКС №5: null вместо undefined
   const progress = (phase, msg) => {
     try {
       webview.evaluateScript(
-        `window.onIpcProgress && window.onIpcProgress(${id}, ${JSON.stringify(phase)}, ${JSON.stringify(msg)})`,
+        `window.onIpcProgress && window.onIpcProgress(${id}, ${JSON.stringify(phase ?? null)}, ${JSON.stringify(msg ?? null)})`,
       );
     } catch {}
   };
@@ -200,12 +230,18 @@ async function processIpcMessage(req, webview, appRoot) {
         result = await listFiles(root);
         break;
       }
-      case "read-file":
-        result = await readFileInRoot(payload.root, payload.path);
+      case "read-file": {
+        // ★ ФИКС №3: validateRoot
+        const root = await validateRoot(payload.root);
+        result = await readFileInRoot(root, payload.path);
         break;
-      case "read-image":
-        result = await readImageInRoot(payload.root, payload.path);
+      }
+      case "read-image": {
+        // ★ ФИКС №3: validateRoot
+        const root = await validateRoot(payload.root);
+        result = await readImageInRoot(root, payload.path);
         break;
+      }
       case "read-absolute-file":
         result = await readFileAbsolute(payload.path);
         break;
@@ -216,18 +252,22 @@ async function processIpcMessage(req, webview, appRoot) {
         result = await writeFileAbsolute(payload.path, payload.content);
         break;
       case "save-file": {
+        // ★ ФИКС №3: validateRoot
+        const root = await validateRoot(payload.root);
         const relPath = payload.path;
         if (!relPath) throw new Error("Не указан путь для save-file");
-        const fullPath = resolveInsideRoot(payload.root, relPath);
+        const fullPath = resolveInsideRoot(root, relPath);
         await mkdir(path.dirname(fullPath), { recursive: true });
         const content = String(payload.content ?? "");
-        if (content.length > MAX_SAVE_BYTES) {
+        // ★ ФИКС №2: проверка размера в байтах
+        const byteLen = Buffer.byteLength(content, "utf-8");
+        if (byteLen > MAX_SAVE_BYTES) {
           throw new Error(
-            `Содержимое слишком большое: ${(content.length / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+            `Содержимое слишком большое: ${(byteLen / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
           );
         }
         await writeFile(fullPath, content, "utf-8");
-        result = { saved: true, path: relPath, size: content.length };
+        result = { saved: true, path: relPath, size: byteLen };
         break;
       }
       case "fs-mkdir": {
@@ -269,13 +309,39 @@ async function processIpcMessage(req, webview, appRoot) {
         stopProjectWatcher();
         result = { watching: false };
         break;
-      case "search-in-project":
+      case "search-in-project": {
+        // ★ ФИКС №3: validateRoot
+        const root = await validateRoot(payload.root);
         result = await searchInProject(
-          payload.root,
+          root,
           payload.query,
           payload.options || {},
         );
         break;
+      }
+      case "replace-in-file": {
+        // ★ ФИКС №3: validateRoot
+        const root = await validateRoot(payload.root);
+        result = await replaceInFile(
+          root,
+          payload.path,
+          payload.query,
+          payload.replacement,
+          payload.options || {},
+        );
+        break;
+      }
+      case "replace-in-project": {
+        // ★ ФИКС №3: validateRoot
+        const root = await validateRoot(payload.root);
+        result = await replaceInProject(
+          root,
+          payload.query,
+          payload.replacement,
+          payload.options || {},
+        );
+        break;
+      }
       case "summarize-chat":
         result = await summarizeChat(
           payload.messages || [],
@@ -301,17 +367,25 @@ async function processIpcMessage(req, webview, appRoot) {
               cwd: process.cwd(),
               windowsHide: false,
             });
+            // ★ ФИКС №6: надёжное завершение
+            child.on("spawn", () => {
+              setTimeout(() => process.exit(0), 200);
+            });
+            child.on("error", (e) => {
+              console.error("Restart spawn failed:", e);
+              setTimeout(() => process.exit(0), 1000);
+            });
             child.unref();
           } catch (e) {
             console.error("Restart spawn failed:", e);
+            setTimeout(() => process.exit(0), 1000);
           }
-          setTimeout(() => process.exit(0), 200);
         }, 300);
         return;
       }
       case "ask-ai": {
-        const job = { controller: new AbortController(), cancelled: false };
-        currentAnalysis = job;
+        const job = { controller: new AbortController() };
+        activeJobs.set(id, job);
         try {
           result = await askAI(
             payload.prompt,
@@ -322,13 +396,13 @@ async function processIpcMessage(req, webview, appRoot) {
             { thinking: !!payload.thinking },
           );
         } finally {
-          if (currentAnalysis === job) currentAnalysis = null;
+          activeJobs.delete(id);
         }
         break;
       }
       case "analyze-project": {
-        const job = { controller: new AbortController(), cancelled: false };
-        currentAnalysis = job;
+        const job = { controller: new AbortController() };
+        activeJobs.set(id, job);
         try {
           result = await analyzeProject(
             payload.root,
@@ -339,13 +413,13 @@ async function processIpcMessage(req, webview, appRoot) {
             { thinking: !!payload.thinking },
           );
         } finally {
-          if (currentAnalysis === job) currentAnalysis = null;
+          activeJobs.delete(id);
         }
         break;
       }
       case "analyze-project-full": {
-        const job = { controller: new AbortController(), cancelled: false };
-        currentAnalysis = job;
+        const job = { controller: new AbortController() };
+        activeJobs.set(id, job);
         try {
           result = await analyzeProjectFull(
             payload.root,
@@ -356,24 +430,24 @@ async function processIpcMessage(req, webview, appRoot) {
             { thinking: !!payload.thinking },
           );
         } finally {
-          if (currentAnalysis === job) currentAnalysis = null;
+          activeJobs.delete(id);
         }
         break;
       }
       case "cancel-analysis":
         console.log("[IPC] cancel-analysis received");
-        if (currentAnalysis) {
-          currentAnalysis.cancelled = true;
+        for (const job of activeJobs.values()) {
           try {
-            currentAnalysis.controller.abort();
+            job.controller.abort();
           } catch {}
         }
+        activeJobs.clear();
         result = { cancelled: true };
         break;
       case "agent-step": {
         console.log("[IPC] agent-step START");
-        const job = { controller: new AbortController(), cancelled: false };
-        currentAnalysis = job;
+        const job = { controller: new AbortController() };
+        activeJobs.set(id, job);
         try {
           result = await agentStep(
             payload.root,
@@ -387,13 +461,13 @@ async function processIpcMessage(req, webview, appRoot) {
           console.error("[IPC] agent-step ERROR:", e.message);
           throw e;
         } finally {
-          if (currentAnalysis === job) currentAnalysis = null;
+          activeJobs.delete(id);
         }
         break;
       }
       case "agent-execute": {
-        const job = { controller: new AbortController(), cancelled: false };
-        currentAnalysis = job;
+        const job = { controller: new AbortController() };
+        activeJobs.set(id, job);
         try {
           result = await agentExecute(
             payload.root,
@@ -402,7 +476,7 @@ async function processIpcMessage(req, webview, appRoot) {
             job.controller.signal,
           );
         } finally {
-          if (currentAnalysis === job) currentAnalysis = null;
+          activeJobs.delete(id);
         }
         break;
       }
@@ -429,6 +503,8 @@ async function processIpcMessage(req, webview, appRoot) {
     reply(true, result);
   } catch (e) {
     reply(false, String(e.message || e));
+  } finally {
+    activeIpcCount--;
   }
 }
 

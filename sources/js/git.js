@@ -1,10 +1,30 @@
 // sources/js/git.js
 // Раздел Git: список изменённых файлов + diff.
 // Требует IPC: git-status, git-diff.
+// ★ Бейдж на кнопке Git в рельсе показывает количество изменённых файлов.
 
 let gitStatusCache = null; // { isRepo, branch, files, gitAvailable }
 let gitSelectedPath = null;
 let gitLoading = false;
+
+// ★ Обновляет бейдж на кнопке Git в левом рельсе.
+//   Показывается только когда проект — git-репозиторий И есть изменения.
+function updateGitBadge() {
+  const badge = document.getElementById("gitRailBadge");
+  if (!badge) return;
+  const count =
+    gitStatusCache &&
+    gitStatusCache.isRepo &&
+    Array.isArray(gitStatusCache.files)
+      ? gitStatusCache.files.length
+      : 0;
+  if (count > 0) {
+    badge.textContent = count > 99 ? "99+" : String(count);
+    badge.style.display = "";
+  } else {
+    badge.style.display = "none";
+  }
+}
 
 function clearGitView() {
   gitStatusCache = null;
@@ -20,6 +40,7 @@ function clearGitView() {
     diffContentEl.innerHTML =
       '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
   }
+  updateGitBadge();
 }
 
 async function refreshGit() {
@@ -31,10 +52,12 @@ async function refreshGit() {
 
   if (!filesEl) return;
   if (!currentRoot) {
+    gitStatusCache = null;
     if (branchEl) branchEl.textContent = "🌿 —";
     filesEl.innerHTML = '<div class="git-empty">Проект не открыт.</div>';
     if (diffContentEl) diffContentEl.innerHTML = "";
     if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+    updateGitBadge();
     return;
   }
 
@@ -100,6 +123,8 @@ async function refreshGit() {
     filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
   } finally {
     gitLoading = false;
+    // ★ Обновляем бейдж после любого исхода — чтобы отразить текущий кеш.
+    updateGitBadge();
   }
 }
 
@@ -303,3 +328,4 @@ function renderGitDiff(container, diffText) {
 
 window.refreshGit = refreshGit;
 window.clearGitView = clearGitView;
+window.updateGitBadge = updateGitBadge;

@@ -123,12 +123,16 @@ const xmlPreviewPanel = document.getElementById("xmlPreviewPanel");
 const mdPreviewBtn = document.getElementById("mdPreviewBtn");
 const mdPreviewPanel = document.getElementById("mdPreviewPanel");
 
-// Поиск
+// Поиск (секция)
 const searchQuery = document.getElementById("searchQuery");
+const replaceQuery = document.getElementById("replaceQuery");
 const searchCase = document.getElementById("searchCase");
 const searchRegex = document.getElementById("searchRegex");
+const searchWholeWord = document.getElementById("searchWholeWord");
 const searchStatus = document.getElementById("searchStatus");
+const replaceStatus = document.getElementById("replaceStatus");
 const searchResults = document.getElementById("searchResults");
+const replaceAllBtn = document.getElementById("replaceAllBtn");
 
 // Git
 const gitBranchEl = document.getElementById("gitBranch");
@@ -160,7 +164,10 @@ let agentRunning = false;
 let selfEdit = false;
 let currentSessionId = "";
 let settingsPanelOpen = false;
+// ★ Ширины панелей (сохраняются в state, восстанавливаются при старте).
 let savedSidebarWidth = null;
+let savedGitSidebarWidth = null;
+let savedAgentSessionsWidth = null;
 
 const SELF_CRITICAL_BASENAMES = new Set([
   "index.js",
@@ -275,6 +282,25 @@ function langFor(p) {
   if (ext === ".sh" || ext === ".bash") return "bash";
   if (ext === ".ps1") return "powershell";
   return null;
+}
+
+// ★ Общие HTML-escape утилиты.
+//   Используются в chat.js (renderMarkdown), editor-preview-xml.js,
+//   editor-preview-md.js — вынесены сюда, чтобы не зависеть от порядка
+//   подключения preview-файлов.
+function xmlEscapeAttr(s) {
+  return String(s)
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function xmlEscapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
 }
 
 // ============ Звук ============
@@ -412,7 +438,10 @@ function saveState() {
       agentMaxSteps: getAgentHardLimit(),
       currentSessionId,
       settingsPanelOpen,
+      // ★ Ширины панелей.
       sidebarWidth: savedSidebarWidth,
+      gitSidebarWidth: savedGitSidebarWidth,
+      agentSessionsWidth: savedAgentSessionsWidth,
       // ★ XML/MD-preview: открыта ли панель.
       xmlPreviewOpen: !!xmlPreviewOpen,
       mdPreviewOpen: !!mdPreviewOpen,
@@ -499,11 +528,26 @@ async function restoreSession() {
 
   if (!saved) return;
 
-  // Ширина сайдбара.
+  // ★ Ширины панелей (Проект / Git / ИИ).
   if (Number.isFinite(saved.sidebarWidth) && saved.sidebarWidth > 0) {
     const w = Math.max(220, Math.min(600, saved.sidebarWidth));
     savedSidebarWidth = w;
     if (projectSidebarEl) projectSidebarEl.style.width = w + "px";
+  }
+  if (Number.isFinite(saved.gitSidebarWidth) && saved.gitSidebarWidth > 0) {
+    const w = Math.max(220, Math.min(500, saved.gitSidebarWidth));
+    savedGitSidebarWidth = w;
+    const el = document.getElementById("gitSidebar");
+    if (el) el.style.width = w + "px";
+  }
+  if (
+    Number.isFinite(saved.agentSessionsWidth) &&
+    saved.agentSessionsWidth > 0
+  ) {
+    const w = Math.max(180, Math.min(400, saved.agentSessionsWidth));
+    savedAgentSessionsWidth = w;
+    const el = document.getElementById("agentSessions");
+    if (el) el.style.width = w + "px";
   }
 
   if (

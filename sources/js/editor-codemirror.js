@@ -209,6 +209,25 @@ function getLanguageForPath(path) {
   }
 }
 
+// ─── Локализация панели поиска (Ctrl+F) ───
+const cmPhrases = EditorState.phrases.of({
+  Find: "Найти",
+  Replace: "Заменить",
+  next: "Следующее",
+  previous: "Предыдущее",
+  all: "Все",
+  "match case": "Учёт регистра",
+  regexp: "Regex",
+  "by word": "Слово целиком",
+  replace: "Заменить",
+  "replace all": "Заменить всё",
+  close: "Закрыть",
+  "current match": "Текущее",
+  "replaced $ matches": "Заменено: $",
+  "replaced match on line $": "Заменено в строке $",
+  "on line": "в строке",
+});
+
 // ─── Палитра VS Code Dark+ с усиленной яркостью ───
 // ★ База — оригинальные цвета dark_plus.json, но насыщенность поднята
 //   на ~20–30%, чтобы на тёмном IDE-фоне (#1e1e1e) не выглядело блекло.
@@ -318,25 +337,26 @@ const vsCodeTheme = EditorView.theme(
 
     // ★ Панель поиска (Ctrl+F) — под стиль IDE.
     ".cm-panels": {
-      backgroundColor: "#252526",
+      backgroundColor: "#1e1e1e",
       color: "#ccc",
       borderTop: "1px solid #333",
       borderBottom: "1px solid #333",
+      fontFamily: '"Segoe UI", sans-serif',
     },
     ".cm-panels.cm-panels-top": {
       borderBottom: "1px solid #333",
     },
     ".cm-panels input, .cm-panels textarea": {
-      backgroundColor: "#1e1e1e",
+      backgroundColor: "#252526",
       color: "#eee",
       border: "1px solid #444",
       borderRadius: "3px",
-      padding: "2px 6px",
-      fontFamily: '"Consolas", monospace',
+      padding: "4px 8px",
+      fontFamily: '"Segoe UI", sans-serif',
       fontSize: "12px",
+      outline: "none",
     },
     ".cm-panels input:focus, .cm-panels textarea:focus": {
-      outline: "none",
       borderColor: "#0e639c",
     },
     ".cm-panels button": {
@@ -344,7 +364,7 @@ const vsCodeTheme = EditorView.theme(
       color: "#ccc",
       border: "1px solid #444",
       borderRadius: "3px",
-      padding: "2px 8px",
+      padding: "4px 10px",
       cursor: "pointer",
       fontFamily: '"Segoe UI", sans-serif',
       fontSize: "12px",
@@ -355,7 +375,82 @@ const vsCodeTheme = EditorView.theme(
     },
     ".cm-panels label": {
       color: "#ccc",
+      fontSize: "12px",
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "4px",
     },
+    ".cm-panels input[type=checkbox]": {
+      accentColor: "#0e639c",
+      cursor: "pointer",
+    },
+
+    // ★ Панель поиска: гибкий layout в одну/две строки.
+    ".cm-search": {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: "8px",
+      alignItems: "center",
+      padding: "8px 12px",
+    },
+    ".cm-search br": {
+      display: "none",
+    },
+    ".cm-search .cm-textfield": {
+      backgroundColor: "#1e1e1e",
+      color: "#eee",
+      border: "1px solid #444",
+      borderRadius: "4px",
+      padding: "4px 8px",
+      fontSize: "12px",
+      fontFamily: '"Segoe UI", sans-serif',
+      outline: "none",
+      minWidth: "200px",
+    },
+    ".cm-search .cm-textfield:focus": {
+      borderColor: "#0e639c",
+    },
+    ".cm-search .cm-button": {
+      backgroundImage: "none",
+      backgroundColor: "#333",
+      color: "#ccc",
+      border: "1px solid #444",
+      borderRadius: "4px",
+      padding: "4px 10px",
+      cursor: "pointer",
+      fontSize: "12px",
+      fontFamily: '"Segoe UI", sans-serif',
+    },
+    ".cm-search .cm-button:hover": {
+      backgroundColor: "#444",
+      color: "#fff",
+    },
+    ".cm-search label": {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: "4px",
+      fontSize: "12px",
+      color: "#aaa",
+      cursor: "pointer",
+      userSelect: "none",
+    },
+    ".cm-search input[type=checkbox]": {
+      accentColor: "#0e639c",
+      margin: 0,
+      cursor: "pointer",
+    },
+    ".cm-search button[name=close]": {
+      backgroundColor: "transparent",
+      border: "none",
+      color: "#888",
+      fontSize: "16px",
+      padding: "0 4px",
+      marginLeft: "auto",
+    },
+    ".cm-search button[name=close]:hover": {
+      color: "#fff",
+    },
+
     ".cm-searchMatch": {
       backgroundColor: "#5a431a",
       outline: "1px solid #ffd966",
@@ -406,6 +501,8 @@ function createEditor(host, opts = {}) {
       crosshairCursor(),
       highlightActiveLine(),
       highlightSelectionMatches(),
+      // ★ Локализация панели поиска.
+      cmPhrases,
       keymap.of([
         ...closeBracketsKeymap,
         ...defaultKeymap,
@@ -537,5 +634,5 @@ window.cm = {
 })();
 
 console.log(
-  "[CM6] Loaded with syntax highlighting for ~15 languages + smali, VS Code Dark+ (bright) theme",
+  "[CM6] Loaded with syntax highlighting for ~15 languages + smali, VS Code Dark+ (bright) theme, RU search panel",
 );

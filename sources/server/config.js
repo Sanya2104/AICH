@@ -127,6 +127,9 @@ export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
 //   качеством фото и памятью WebView2 (base64 раздувает на ~33%).
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
+// ★ ФИКС №11: лимит одновременных IPC-запросов (анти-DoS).
+export const MAX_CONCURRENT_IPC = 100;
+
 export const THINKING_INSTRUCTION =
   "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
   "<thinking>...</thinking> — там перечисли шаги анализа, рассмотри варианты, отметь ключевые детали. " +
