@@ -1,6 +1,11 @@
 // sources/js/send.js
 // Единая точка отправки запроса в AI + обёртки.
 
+function _disabledProvidersArray() {
+  const arr = window.ideSettings?.disabledProviders;
+  return Array.isArray(arr) ? arr.slice() : [];
+}
+
 async function runChatRequest(opts) {
   const {
     mode,
@@ -68,6 +73,8 @@ async function runChatRequest(opts) {
     };
   }
 
+  const disabledProviders = _disabledProvidersArray();
+
   try {
     if (mode === "ask") {
       res = await window.ipcCall(ipcAction, {
@@ -76,6 +83,7 @@ async function runChatRequest(opts) {
         filePath,
         preferredProvider,
         thinking,
+        disabledProviders,
       });
     } else {
       res = await window.ipcCall(ipcAction, {
@@ -83,6 +91,7 @@ async function runChatRequest(opts) {
         prompt,
         preferredProvider,
         thinking,
+        disabledProviders,
       });
     }
   } catch (e) {
@@ -215,7 +224,8 @@ async function runProjectAnalysis(mode) {
   const prompt = text || defaultPrompts[mode];
 
   if (mode === "full") {
-    if (!confirm("Полный анализ: до 1–2 минут. Запустить?")) return;
+    const ok = await showConfirm("Полный анализ: до 1–2 минут. Запустить?");
+    if (!ok) return;
   }
 
   const userLabel =

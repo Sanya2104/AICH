@@ -220,7 +220,11 @@ let progressStartedAt = 0;
 // ============ Helpers ============
 function getPreferredProvider() {
   const v = modelSelectEl.value;
-  return v === "auto" ? null : v;
+  if (v === "auto") return null;
+  // ★ Если выбранная модель выключена в настройках — считаем, что выбран auto
+  const arr = window.ideSettings?.disabledProviders;
+  if (Array.isArray(arr) && arr.includes(v)) return null;
+  return v;
 }
 function getThinking() {
   return thinkModeEl.checked;

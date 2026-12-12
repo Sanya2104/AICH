@@ -140,6 +140,13 @@ async function refreshProvidersStatus() {
     if (!res.ok) return;
     if (!Array.isArray(res.data)) return;
 
+    // ★ Множество отключённых моделей (для скрытия в списке и панели статуса)
+    const disabled = new Set(
+      Array.isArray(window.ideSettings?.disabledProviders)
+        ? window.ideSettings.disabledProviders
+        : [],
+    );
+
     for (const p of res.data) {
       if (!p || typeof p.id !== "string") continue;
 
@@ -147,7 +154,10 @@ async function refreshProvidersStatus() {
       if (!opt) continue;
       const baseName = opt.textContent.split(" (")[0];
 
-      if (p.available) {
+      if (disabled.has(p.id)) {
+        // Опция уже скрыта через applyProviderVisibility; текст не трогаем
+        opt.textContent = baseName;
+      } else if (p.available) {
         opt.textContent = baseName;
       } else {
         const cooldown =
@@ -165,13 +175,22 @@ function renderAgentStatusList(providers) {
   const listEl = document.getElementById("agentStatusList");
   if (!listEl) return;
 
-  if (!providers || providers.length === 0) {
-    listEl.innerHTML = '<div class="agent-empty">Нет данных</div>';
+  // ★ Скрываем отключённые модели из панели «Статус ИИ»
+  const disabled = new Set(
+    Array.isArray(window.ideSettings?.disabledProviders)
+      ? window.ideSettings.disabledProviders
+      : [],
+  );
+  const filtered = (providers || []).filter((p) => !disabled.has(p.id));
+
+  if (!filtered.length) {
+    listEl.innerHTML =
+      '<div class="agent-empty">Все модели отключены в настройках</div>';
     return;
   }
 
   listEl.innerHTML = "";
-  for (const p of providers) {
+  for (const p of filtered) {
     const item = document.createElement("div");
     item.className = "agent-status-item";
 

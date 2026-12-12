@@ -95,6 +95,11 @@ function buildPriorAgentContext() {
   );
 }
 
+function _disabledProvidersArray() {
+  const arr = window.ideSettings?.disabledProviders;
+  return Array.isArray(arr) ? arr.slice() : [];
+}
+
 async function runAgent(task, preferredProvider) {
   addMessage("user", task);
   chatInputEl.value = "";
@@ -173,6 +178,7 @@ async function runAgent(task, preferredProvider) {
     const recentKeys = [];
     const fileReadCount = {};
     const readFragments = new Set();
+    const disabledProviders = _disabledProvidersArray();
 
     while (!finished) {
       if (step >= HARD_LIMIT) {
@@ -275,6 +281,7 @@ async function runAgent(task, preferredProvider) {
         preferredProvider,
         thinking: getThinking(),
         task,
+        disabledProviders,
       });
 
       if (!res.ok || !res.data || !res.data.action) {

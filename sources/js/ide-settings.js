@@ -18,9 +18,24 @@ const DEFAULT_IDE_SETTINGS = {
   // ИИ
   agentMaxSteps: 40,
   showReasoning: true,
+  // ★ Список id провайдеров, которые пользователь выключил
+  disabledProviders: [],
 };
 
 window.ideSettings = { ...DEFAULT_IDE_SETTINGS };
+
+// ★ Список всех моделей на фронте. Должен совпадать с AI_PROVIDERS на бэкенде
+// (по id). Имена — для отображения в настройках.
+const IDE_MODEL_LIST = [
+  { id: "kilo-auto", name: "Kilo Auto" },
+  { id: "pollinations-openai", name: "Pollinations" },
+  { id: "airforce-gpt4o-mini", name: "Airforce GPT-4o-mini" },
+  { id: "ovh-gpt-oss", name: "OVHcloud gpt-oss" },
+  { id: "llm7-default", name: "LLM7 default" },
+  { id: "blockrun", name: "BlockRun" },
+  { id: "vireonix", name: "Vireonix" },
+  { id: "ch-at", name: "ch.at" },
+];
 
 let _ideSettingsRendered = false;
 let _ideSettingsActiveSection = "main";
@@ -36,6 +51,10 @@ function loadIdeSettings() {
   } catch (e) {
     console.warn("loadIdeSettings:", e);
   }
+  // Гарантируем, что disabledProviders — массив
+  if (!Array.isArray(window.ideSettings.disabledProviders)) {
+    window.ideSettings.disabledProviders = [];
+  }
   const el = document.getElementById("agentMaxSteps");
   if (el && window.ideSettings.agentMaxSteps) {
     el.value = String(window.ideSettings.agentMaxSteps);
@@ -50,12 +69,50 @@ function saveIdeSettings() {
   }
 }
 
+function getDisabledProviders() {
+  const arr = window.ideSettings?.disabledProviders;
+  return new Set(Array.isArray(arr) ? arr : []);
+}
+
+function getDisabledProvidersArray() {
+  const arr = window.ideSettings?.disabledProviders;
+  return Array.isArray(arr) ? arr.slice() : [];
+}
+
+// ★ Скрывает/показывает опции в #modelSelect в соответствии с настройками.
+// Если выбранная модель оказалась выключенной — переключаем на "auto".
+function applyProviderVisibility() {
+  if (!modelSelectEl) return;
+  const disabled = getDisabledProviders();
+  let changed = false;
+  for (const opt of modelSelectEl.options) {
+    if (opt.value === "auto") continue;
+    if (disabled.has(opt.value)) {
+      opt.style.display = "none";
+      opt.disabled = true;
+    } else {
+      opt.style.display = "";
+      opt.disabled = false;
+    }
+  }
+  if (modelSelectEl.value !== "auto" && disabled.has(modelSelectEl.value)) {
+    modelSelectEl.value = "auto";
+    changed = true;
+  }
+  if (changed && typeof saveState === "function") {
+    try {
+      saveState();
+    } catch {}
+  }
+}
+
 function applyIdeSettings() {
   const stepsEl = document.getElementById("agentMaxSteps");
   if (stepsEl && window.ideSettings.agentMaxSteps) {
     stepsEl.value = String(window.ideSettings.agentMaxSteps);
   }
   applyEditorSettingsToCM();
+  applyProviderVisibility();
 }
 
 function applyEditorSettingsToCM() {
@@ -201,12 +258,76 @@ function renderEditorSettings(root) {
   root.appendChild(wrap);
 }
 
+function _escapeText(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function renderAISettings(root) {
   const wrap = document.createElement("div");
   wrap.className = "ide-settings-form";
 
   wrap.appendChild(makeHeader("ИИ", "Настройки агента и моделей"));
 
+  // ─── ★ Блок «Модели ИИ» ───
+  const modelsGroup = document.createElement("div");
+  modelsGroup.className = "ide-settings-group";
+
+  const disabled = getDisabledProviders();
+  const enabledCount = IDE_MODEL_LIST.length - disabled.size;
+
+  const modelsH = document.createElement("h3");
+  modelsH.textContent = `Модели ИИ — включено ${enabledCount} из ${IDE_MODEL_LIST.length}`;
+  modelsGroup.appendChild(modelsH);
+
+  for (const m of IDE_MODEL_LIST) {
+    const row = document.createElement("div");
+    row.className = "ide-settings-row";
+
+    const left = document.createElement("div");
+    left.className = "ide-settings-row-label";
+    left.innerHTML =
+      `<span class="ide-settings-row-title">${_escapeText(m.name)}</span>` +
+      `<span class="ide-settings-row-hint">${_escapeText(m.id)}</span>`;
+
+    const right = document.createElement("div");
+    right.className = "ide-settings-row-control";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !disabled.has(m.id);
+    cb.title = "Включить / отключить модель";
+    cb.onchange = () => {
+      const cur = new Set(window.ideSettings.disabledProviders || []);
+      if (cb.checked) cur.delete(m.id);
+      else cur.add(m.id);
+      window.ideSettings.disabledProviders = [...cur];
+      saveIdeSettings();
+      applyProviderVisibility();
+      // Обновить счётчик в заголовке
+      const newCount = IDE_MODEL_LIST.length - cur.size;
+      modelsH.textContent = `Модели ИИ — включено ${newCount} из ${IDE_MODEL_LIST.length}`;
+      // Обновить панель «Статус ИИ» в разделе агента
+      if (typeof refreshProvidersStatus === "function") {
+        try {
+          refreshProvidersStatus();
+        } catch {}
+      }
+    };
+
+    right.appendChild(cb);
+    row.appendChild(left);
+    row.appendChild(right);
+    modelsGroup.appendChild(row);
+  }
+
+  wrap.appendChild(modelsGroup);
+
+  // ─── Блок «Агент» ───
   wrap.appendChild(
     makeGroup("Агент", [
       makeNumberRow("agentMaxSteps", "Лимит шагов агента", "5–100", 5, 100, 5),
@@ -354,3 +475,6 @@ window.saveIdeSettings = saveIdeSettings;
 window.applyIdeSettings = applyIdeSettings;
 window.ensureIdeSettingsRendered = ensureIdeSettingsRendered;
 window.switchIdeSettingsTab = switchIdeSettingsTab;
+window.getDisabledProviders = getDisabledProviders;
+window.getDisabledProvidersArray = getDisabledProvidersArray;
+window.applyProviderVisibility = applyProviderVisibility;

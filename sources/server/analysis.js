@@ -97,6 +97,7 @@ export async function analyzeProject(
         buildPlanPrompt([1, 0.6, 0.3][i]),
         signal,
         preferredProvider,
+        { disabledProviders: options.disabledProviders },
       );
       pickedPaths = parseFilePaths(
         r.content,
@@ -166,7 +167,7 @@ export async function analyzeProject(
         buildFinalPrompt(context),
         signal,
         preferredProvider,
-        { thinking },
+        { thinking, disabledProviders: options.disabledProviders },
       );
       answer = r.content;
       reasoning = r.reasoning;
@@ -203,7 +204,13 @@ function makeBatches(files) {
   return batches;
 }
 
-async function mapBatch(batch, userPrompt, signal, preferredProvider) {
+async function mapBatch(
+  batch,
+  userPrompt,
+  signal,
+  preferredProvider,
+  options = {},
+) {
   let context = "";
   const filesRead = [];
   for (const p of batch.paths) {
@@ -222,7 +229,9 @@ async function mapBatch(batch, userPrompt, signal, preferredProvider) {
   const prompt = `Задача: ${userPrompt}\n\nПроведи аудит этих файлов. Найди: синтаксические ошибки, баги, проблемы архитектуры, дублирование, потенциальные уязвимости (SQL-инъекции, XSS, path traversal), утечки памяти/ресурсов, отсутствие обработки ошибок.\n\nФормат: путь:строка → проблема (кратко). Если файл чистый — не упоминай. Уложись в ${FULL_ANALYSIS_FINDING_MAX_CHARS} символов.\n\nФайлы:\n${context}`;
 
   try {
-    const r = await callAI(SYSTEM_PROMPT, prompt, signal, preferredProvider);
+    const r = await callAI(SYSTEM_PROMPT, prompt, signal, preferredProvider, {
+      disabledProviders: options.disabledProviders,
+    });
     const trimmed = (r.content || "").trim();
     if (/^NOTHING$/i.test(trimmed)) return { findings: "", filesRead };
     return {
@@ -244,6 +253,7 @@ async function mapBatch(batch, userPrompt, signal, preferredProvider) {
             userPrompt,
             signal,
             preferredProvider,
+            options,
           );
           results.push(r);
         } catch (e2) {
@@ -309,7 +319,13 @@ export async function analyzeProjectFull(
       );
 
       try {
-        const r = await mapBatch(batch, userPrompt, signal, preferredProvider);
+        const r = await mapBatch(
+          batch,
+          userPrompt,
+          signal,
+          preferredProvider,
+          options,
+        );
         results[i] = r;
         processed += r.filesRead.length;
       } catch (e) {
@@ -372,7 +388,11 @@ export async function analyzeProjectFull(
       finalPrompt,
       signal,
       preferredProvider,
-      { thinking, max_tokens: 4096 },
+      {
+        thinking,
+        max_tokens: 4096,
+        disabledProviders: options.disabledProviders,
+      },
     );
     answer = r.content;
     reasoning = r.reasoning;

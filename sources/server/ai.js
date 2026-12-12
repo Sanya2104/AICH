@@ -133,10 +133,22 @@ export async function callAIWithFallback(
   signal = null,
   options = {},
 ) {
-  const { thinking = false } = options;
+  const { thinking = false, disabledProviders = [] } = options;
+  const disabledSet = new Set(
+    Array.isArray(disabledProviders) ? disabledProviders : [],
+  );
+
+  // ★ Отфильтровываем выключенные пользователем модели ещё до сортировки
+  const activeProviders = AI_PROVIDERS.filter((p) => !disabledSet.has(p.id));
+  if (!activeProviders.length) {
+    throw new Error(
+      "Все AI-модели отключены в настройках. Включите хотя бы одну модель в разделе Настройки → ИИ.",
+    );
+  }
+
   let finalMessages = thinking ? applyThinkingPrompt(messages) : messages;
 
-  const ordered = [...AI_PROVIDERS].sort((a, b) => {
+  const ordered = [...activeProviders].sort((a, b) => {
     if (preferredProviderId) {
       if (a.id === preferredProviderId) return -1;
       if (b.id === preferredProviderId) return 1;
@@ -350,7 +362,11 @@ export async function askAI(
   return await tryOnce(SINGLE_FILE_CHARS);
 }
 
-export async function summarizeChat(messages, preferredProvider = null) {
+export async function summarizeChat(
+  messages,
+  preferredProvider = null,
+  options = {},
+) {
   if (!Array.isArray(messages) || !messages.length) return "";
   const history = messages
     .filter((m) => m.role === "user" || m.role === "assistant")
@@ -368,7 +384,7 @@ export async function summarizeChat(messages, preferredProvider = null) {
     prompt,
     null,
     preferredProvider,
-    { max_tokens: 2048 },
+    { max_tokens: 2048, ...options },
   );
   return r.content;
 }

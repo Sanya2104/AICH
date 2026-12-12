@@ -330,6 +330,7 @@ async function processIpcMessage(req, webview, appRoot) {
         result = await summarizeChat(
           payload.messages || [],
           payload.preferredProvider || null,
+          { disabledProviders: payload.disabledProviders || [] },
         );
         break;
       case "is-self-edit": {
@@ -376,7 +377,10 @@ async function processIpcMessage(req, webview, appRoot) {
             payload.filePath,
             job.controller.signal,
             payload.preferredProvider || null,
-            { thinking: !!payload.thinking },
+            {
+              thinking: !!payload.thinking,
+              disabledProviders: payload.disabledProviders || [],
+            },
           );
         } finally {
           activeJobs.delete(id);
@@ -394,7 +398,10 @@ async function processIpcMessage(req, webview, appRoot) {
             progress,
             job.controller.signal,
             payload.preferredProvider || null,
-            { thinking: !!payload.thinking },
+            {
+              thinking: !!payload.thinking,
+              disabledProviders: payload.disabledProviders || [],
+            },
           );
         } finally {
           activeJobs.delete(id);
@@ -412,7 +419,10 @@ async function processIpcMessage(req, webview, appRoot) {
             progress,
             job.controller.signal,
             payload.preferredProvider || null,
-            { thinking: !!payload.thinking },
+            {
+              thinking: !!payload.thinking,
+              disabledProviders: payload.disabledProviders || [],
+            },
           );
         } finally {
           activeJobs.delete(id);
@@ -439,7 +449,11 @@ async function processIpcMessage(req, webview, appRoot) {
             payload.history,
             payload.preferredProvider || null,
             job.controller.signal,
-            { thinking: !!payload.thinking, task: payload.task },
+            {
+              thinking: !!payload.thinking,
+              task: payload.task,
+              disabledProviders: payload.disabledProviders || [],
+            },
           );
           console.log("[IPC] agent-step OK");
         } catch (e) {

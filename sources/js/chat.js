@@ -19,6 +19,11 @@ function setBusy(isBusy) {
   updateSelectionButton();
 }
 
+function _disabledProvidersArray() {
+  const arr = window.ideSettings?.disabledProviders;
+  return Array.isArray(arr) ? arr.slice() : [];
+}
+
 function startProgressTimer(prefix) {
   stopProgressTimer();
   progressStartedAt = Date.now();
@@ -692,6 +697,7 @@ async function regenerateMessage(idx) {
   replaceMessageAt(idx, msg);
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
+  const disabledProviders = _disabledProvidersArray();
   try {
     let res;
     const mode = ctx.mode || "ask";
@@ -702,6 +708,7 @@ async function regenerateMessage(idx) {
         filePath: ctx.filePath || "",
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
+        disabledProviders,
       });
     } else if (mode === "analyze-project") {
       res = await window.ipcCall("analyze-project", {
@@ -709,6 +716,7 @@ async function regenerateMessage(idx) {
         prompt: ctx.prompt,
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
+        disabledProviders,
       });
     } else if (mode === "analyze-project-full") {
       res = await window.ipcCall("analyze-project-full", {
@@ -716,6 +724,7 @@ async function regenerateMessage(idx) {
         prompt: ctx.prompt,
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
+        disabledProviders,
       });
     } else {
       res = { ok: false, data: "Неизвестный режим: " + mode };
@@ -785,6 +794,7 @@ async function summarizeHistory() {
     const res = await window.ipcCall("summarize-chat", {
       messages: toSummarize.map((m) => ({ role: m.role, content: m.content })),
       preferredProvider: getPreferredProvider(),
+      disabledProviders: _disabledProvidersArray(),
     });
     if (!res.ok) {
       showAlert("Ошибка: " + res.data);
