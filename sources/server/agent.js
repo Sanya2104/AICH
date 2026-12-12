@@ -138,18 +138,26 @@ export async function agentStep(
   options = {},
 ) {
   const task = options.task || "";
-  const trimmed = history.slice(-AGENT_HISTORY_KEEP);
+
+  // ★ Защищаем history[0] (там задача + контекст) от вытеснения
+  let trimmed;
+  if (history.length <= AGENT_HISTORY_KEEP) {
+    trimmed = history;
+  } else {
+    // Сохраняем первый элемент + последние (AGENT_HISTORY_KEEP - 1)
+    trimmed = [history[0], ...history.slice(-(AGENT_HISTORY_KEEP - 1))];
+  }
 
   const messages = [
     { role: "system", content: AGENT_SYSTEM_PROMPT },
     ...trimmed,
   ];
 
-  // ★ ПРИНУДИТЕЛЬНОЕ НАПОМИНАНИЕ О ЗАДАЧЕ В САМОМ КОНЦЕ КОНТЕКСТА
+  // ★ Принудительное напоминание о задаче в самом конце контекста
   if (task) {
     messages.push({
       role: "user",
-      content: `🚨 КРИТИЧЕСКОЕ НАПОМИНАНИЕ: Твоя задача — "${task}". Если ты уже прочитал нужные файлы, СЕЙЧАС ЖЕ используй apply_patch или write_file. НЕ ОТВЕЧАЙ, ЧТО ЗАДАЧИ НЕТ. ВЫПОЛНЯЙ ЕЁ.`,
+      content: `🚨 КРИТИЧЕСКОЕ НАПОМИНАНИЕ: Твоя задача — "${task}". Смотри в блок "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" в самом первом сообщении. НЕ ПЕРЕЧИТЫВАЙ уже прочитанные файлы. ВЫПОЛНЯЙ задачу: используй apply_patch или write_file.`,
     });
   }
 

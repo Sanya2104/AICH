@@ -37,6 +37,69 @@ function trimHistoryForModel(history, maxChars) {
   return result;
 }
 
+// ★ Строит краткую сводку из предыдущей работы в этой сессии
+function buildPriorAgentContext() {
+  if (!chatHistory.length) return "";
+
+  const recent = chatHistory.slice(0, -1).slice(-20);
+  const filesRead = new Set();
+  const filesModified = new Set();
+  const recentActions = [];
+
+  for (const msg of recent) {
+    if (
+      msg.kind === "agent-action" &&
+      msg.status === "done" &&
+      msg.toolAction
+    ) {
+      const t = msg.toolAction;
+      if (t.action === "read_file" && t.path) {
+        const key = t.offset ? `${t.path}@${t.offset}` : t.path;
+        filesRead.add(key);
+      } else if (t.action === "write_file" && t.path) {
+        filesModified.add(t.path);
+        recentActions.push(
+          `write_file ${t.path} (${String(t.content || "").length} симв.)`,
+        );
+      } else if (t.action === "apply_patch" && t.path) {
+        filesModified.add(t.path);
+        recentActions.push(
+          `apply_patch ${t.path} (${(t.patches || []).length} патчей)`,
+        );
+      }
+    }
+  }
+
+  const lines = [];
+  if (filesRead.size) {
+    const arr = [...filesRead];
+    const shown = arr.slice(0, 15).join(", ");
+    const more = arr.length > 15 ? ` … и ещё ${arr.length - 15}` : "";
+    lines.push(`📖 УЖЕ ПРОЧИТАНО: ${shown}${more}`);
+  }
+  if (filesModified.size) {
+    const arr = [...filesModified];
+    const shown = arr.slice(0, 15).join(", ");
+    const more = arr.length > 15 ? ` … и ещё ${arr.length - 15}` : "";
+    lines.push(`✏️ УЖЕ ИЗМЕНЕНО: ${shown}${more}`);
+  }
+  if (recentActions.length) {
+    const shown = recentActions.slice(-5).join("; ");
+    lines.push(`🛠 Последние действия: ${shown}`);
+  }
+
+  if (!lines.length) return "";
+
+  return (
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" +
+    "📋 КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ В ЭТОЙ СЕССИИ:\n" +
+    lines.join("\n") +
+    "\n\n⚠️ НЕ ПЕРЕЧИТЫВАЙ файлы из списка выше. НЕ ИССЛЕДУЙ проект заново. " +
+    "Сразу переходи к действиям по новой задаче.\n" +
+    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
+  );
+}
+
 async function runAgent(task, preferredProvider) {
   addMessage("user", task);
   chatInputEl.value = "";
@@ -73,6 +136,8 @@ async function runAgent(task, preferredProvider) {
     const MAX_RETRY_PER_ACTION = 3;
     const MAX_CONSECUTIVE_ERRORS = 6;
     const MAX_STEP_RETRIES = 2;
+    // ★ Увеличили лимит чтения фрагмента до 10 (было 5)
+    const MAX_FRAGMENT_READS = 10;
 
     const startedAt = Date.now();
     const fileMap = currentFiles
@@ -83,10 +148,13 @@ async function runAgent(task, preferredProvider) {
       ? `\n\nФайлы проекта (${currentFiles.length}${currentFiles.length > 60 ? ", первые 60" : ""}):\n${fileMap}`
       : '\n\n(Проект пуст — начни с list_dir("."))';
 
+    const priorContext = buildPriorAgentContext();
+
     const history = [
       {
         role: "user",
         content:
+          priorContext +
           "Задача: " +
           task +
           fileMapBlock +
@@ -105,7 +173,7 @@ async function runAgent(task, preferredProvider) {
     let sameContentNudgeUsed = false;
     const retryByKey = {};
     const recentKeys = [];
-    // ★ Теперь хранит "path:offset" вместо просто "path"
+    // ★ Теперь хранит "path:offset"
     const fileReadCount = {};
 
     while (!finished) {
@@ -141,9 +209,9 @@ async function runAgent(task, preferredProvider) {
         }
       }
 
-      // ★ Лимит 5, и по ключу path:offset (разные части одного файла — это нормально)
+      // ★ Ключ с offset, лимит 10
       const repeatedFragments = Object.entries(fileReadCount).filter(
-        ([_, c]) => c >= 5,
+        ([_, c]) => c >= MAX_FRAGMENT_READS,
       );
       if (repeatedFragments.length && writesPerformed === 0) {
         const [fragment, count] = repeatedFragments[0];
@@ -305,7 +373,7 @@ async function runAgent(task, preferredProvider) {
       }
 
       if (toolAction.action === "read_file" && toolAction.path) {
-        // ★ Считаем по ключу path:offset (разные части одного файла не суммируются)
+        // ★ Ключ path:offset — разные фрагменты одного файла не суммируются
         const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
         fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
       }
