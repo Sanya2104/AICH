@@ -139,12 +139,10 @@ export async function agentStep(
 ) {
   const task = options.task || "";
 
-  // ★ Защищаем history[0] (там задача + контекст) от вытеснения
   let trimmed;
   if (history.length <= AGENT_HISTORY_KEEP) {
     trimmed = history;
   } else {
-    // Сохраняем первый элемент + последние (AGENT_HISTORY_KEEP - 1)
     trimmed = [history[0], ...history.slice(-(AGENT_HISTORY_KEEP - 1))];
   }
 
@@ -153,11 +151,10 @@ export async function agentStep(
     ...trimmed,
   ];
 
-  // ★ Принудительное напоминание о задаче в самом конце контекста
   if (task) {
     messages.push({
       role: "user",
-      content: `🚨 КРИТИЧЕСКОЕ НАПОМИНАНИЕ: Твоя задача — "${task}". Смотри в блок "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" в самом первом сообщении. НЕ ПЕРЕЧИТЫВАЙ уже прочитанные файлы. ВЫПОЛНЯЙ задачу: используй apply_patch или write_file.`,
+      content: `🚨 КРИТИЧЕСКОЕ НАПОМИНАНИЕ: Твоя задача — "${task}". Смотри в блок "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" в самом первом сообщении. Если файл там есть — НЕ ПЕРЕЧИТЫВАЙ его. ВЫПОЛНЯЙ задачу: используй apply_patch или write_file.`,
     });
   }
 
@@ -169,6 +166,58 @@ export async function agentStep(
 
   const action = extractAction(r.content);
   return { action, raw: r.content, reasoning: r.reasoning || "" };
+}
+
+// ★ Ищет ближайший фрагмент в файле по первым строкам search.
+//   Возвращает реальный текст файла, чтобы модель могла скорректировать search.
+function findClosestSnippet(content, search, contextLines = 20) {
+  const lines = content.split("\n");
+  const searchLines = search
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 5);
+  if (!searchLines.length) return null;
+
+  let foundIdx = -1;
+  // Пробуем первые 3 значимых строки search
+  for (const sl of searchLines.slice(0, 3)) {
+    const needle = sl.slice(0, 40);
+    if (needle.length < 5) continue;
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i].includes(needle)) {
+        foundIdx = i;
+        break;
+      }
+    }
+    if (foundIdx >= 0) break;
+  }
+
+  // Если не нашли по строке — ищем по первому слову
+  if (foundIdx < 0) {
+    const firstWord = searchLines[0].split(/\s+/)[0];
+    if (firstWord && firstWord.length >= 4) {
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i].includes(firstWord)) {
+          foundIdx = i;
+          break;
+        }
+      }
+    }
+  }
+
+  if (foundIdx < 0) return null;
+
+  const start = Math.max(0, foundIdx - 5);
+  const end = Math.min(lines.length, foundIdx + contextLines);
+  return {
+    text: lines
+      .slice(start, end)
+      .map((l, j) => `${String(start + j + 1).padStart(4)}: ${l}`)
+      .join("\n"),
+    startLine: start + 1,
+    endLine: end,
+    foundLine: foundIdx + 1,
+  };
 }
 
 function tryApplyPatch(currentContent, search, replace) {
@@ -215,18 +264,26 @@ function tryApplyPatch(currentContent, search, replace) {
   return { ok: false, error: `фрагмент не найден.` };
 }
 
-async function doReadFile(root, toolAction) {
+async function doReadFile(root, toolAction, readFragments) {
+  const offset = Math.max(0, parseInt(toolAction.offset, 10) || 0);
+  const fragKey = `${toolAction.path}:${offset}`;
+
+  if (Array.isArray(readFragments) && readFragments.includes(fragKey)) {
+    throw new Error(
+      `Фрагмент "${fragKey}" уже прочитан в этом сеансе. НЕ ПЕРЕЧИТЫВАЙ. Используй apply_patch или write_file.`,
+    );
+  }
+
   try {
     const content = await readFileInRoot(root, toolAction.path);
     const totalLen = content.length;
-    const requestedOffset = Math.max(0, parseInt(toolAction.offset, 10) || 0);
     const limit = Math.max(
       1000,
       parseInt(toolAction.limit, 10) || AGENT_TOOL_RESULT_MAX,
     );
 
     if (totalLen <= AGENT_TOOL_RESULT_MAX) {
-      const text = `Файл ${toolAction.path} (${totalLen} симв., прочитан ЦЕЛИКОМ${requestedOffset > 0 ? ` — offset=${requestedOffset} проигнорирован` : ""}):\n${content}\n\n✓ Файл прочитан полностью. НЕ ВЫЗЫВАЙ read_file для него снова. Переходи к анализу или действию.`;
+      const text = `Файл ${toolAction.path} (${totalLen} симв., прочитан ЦЕЛИКОМ${offset > 0 ? ` — offset=${offset} проигнорирован` : ""}):\n${content}\n\n✓ Файл прочитан полностью. НЕ ВЫЗЫВАЙ read_file для него снова. Переходи к анализу или действию.`;
       return {
         text,
         meta: {
@@ -238,19 +295,19 @@ async function doReadFile(root, toolAction) {
       };
     }
 
-    let offset = requestedOffset;
-    if (offset >= totalLen) {
-      offset = Math.max(0, totalLen - limit);
+    let realOffset = offset;
+    if (realOffset >= totalLen) {
+      realOffset = Math.max(0, totalLen - limit);
     }
-    const sliced = content.slice(offset, offset + limit);
-    const isTruncated = offset + limit < totalLen;
+    const sliced = content.slice(realOffset, realOffset + limit);
+    const isTruncated = realOffset + limit < totalLen;
     const totalParts = Math.ceil(totalLen / limit);
-    const currentPart = Math.floor(offset / limit) + 1;
+    const currentPart = Math.floor(realOffset / limit) + 1;
 
     let text = `Файл ${toolAction.path} [ЧАСТЬ ${currentPart}/${totalParts}, всего ${totalLen} симв.]:\n${sliced}`;
     if (isTruncated) {
-      text += `\n\n⚠️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ (символы ${offset}–${Math.min(offset + limit, totalLen)} из ${totalLen}).`;
-      text += `\n→ Продолжение: read_file с "offset": ${offset + limit}.`;
+      text += `\n\n⚠️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ (символы ${realOffset}–${Math.min(realOffset + limit, totalLen)} из ${totalLen}).`;
+      text += `\n→ Продолжение: read_file с "offset": ${realOffset + limit}.`;
     } else {
       text += `\n\n✓ Это последняя часть. Файл прочитан полностью.`;
     }
@@ -453,22 +510,33 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
     const replace = String(p?.replace ?? "");
     const result = tryApplyPatch(newContent, search, replace);
     if (!result.ok) {
-      const isSmallFile = currentContent.length < 15000;
       const preview = search.slice(0, 100).replace(/\n/g, "⏎");
-      const hint = isSmallFile
-        ? `\n\n💡 ВАРИАНТЫ (выбери ОДИН):\n` +
-          `  1. Прочитай файл заново: {"action":"read_file","path":"${relPath}"} — увидишь точный текст, ` +
-          `скопируй search из реального вывода\n` +
-          `  2. Полная перезапись: {"action":"write_file","path":"${relPath}","content":"<весь файл с правкой>"} ` +
-          `— файл всего ${currentContent.length} символов, влезет целиком\n` +
-          `  3. Расширь search на 3-5 строк контекста, чтобы он был уникальным`
-        : `\n\n💡 ВАРИАНТЫ:\n` +
-          `  1. Расширь search на 3-5 строк контекста\n` +
-          `  2. Прочитай фрагмент: {"action":"read_file","path":"${relPath}","offset":0} ` +
-          `— увидишь точный текст в этом районе\n` +
-          `  3. Используй более длинный search с уникальными строками`;
+
+      // ★ Показываем реальный текст файла вокруг предполагаемого места
+      const closest = findClosestSnippet(newContent, search);
+      let snippetBlock = "";
+      if (closest) {
+        snippetBlock =
+          `\n\n💡 РЕАЛЬНЫЙ ТЕКСТ ФАЙЛА (строки ${closest.startLine}-${closest.endLine}):\n` +
+          "```\n" +
+          closest.text +
+          "\n```\n\n" +
+          `Проанализируй РЕАЛЬНЫЙ текст выше. Твой search НЕ СОВПАЛ с ним. ` +
+          `Сделай новый apply_patch с search, ТОЧНО скопированным из реального текста (учти все пробелы и переносы).`;
+      } else {
+        // Если не нашли — показываем хотя бы начало файла
+        const head = newContent.split("\n").slice(0, 60);
+        snippetBlock =
+          `\n\n💡 Не удалось найти похожее место. Начало файла (первые 60 строк):\n` +
+          "```\n" +
+          head.map((l, j) => `${String(j + 1).padStart(4)}: ${l}`).join("\n") +
+          "\n```\n\n" +
+          `Найди нужное место в этом фрагменте и сделай apply_patch с точным search. ` +
+          `Если нужного места нет в первых 60 строках — прочитай дальше: {"action":"read_file","path":"${relPath}","offset":6000}.`;
+      }
+
       throw new Error(
-        `Патч #${i + 1}: ${result.error}\nНачало search: "${preview}${search.length > 100 ? "…" : ""}"${hint}`,
+        `Патч #${i + 1}: ${result.error}\nНачало search: "${preview}${search.length > 100 ? "…" : ""}"${snippetBlock}`,
       );
     }
     newContent = result.content;
@@ -566,11 +634,18 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   };
 }
 
-export async function agentExecute(root, toolAction, appRoot, signal = null) {
+export async function agentExecute(
+  root,
+  toolAction,
+  appRoot,
+  signal = null,
+  history = null,
+  readFragments = null,
+) {
   const { action } = toolAction;
   switch (action) {
     case "read_file":
-      return await doReadFile(root, toolAction);
+      return await doReadFile(root, toolAction, readFragments);
     case "list_dir":
       return await doListDir(root, toolAction);
     case "grep":

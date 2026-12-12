@@ -37,11 +37,10 @@ function trimHistoryForModel(history, maxChars) {
   return result;
 }
 
-// ★ Строит краткую сводку из предыдущей работы в этой сессии
 function buildPriorAgentContext() {
   if (!chatHistory.length) return "";
 
-  const recent = chatHistory.slice(0, -1).slice(-20);
+  const recent = chatHistory.slice(0, -1).slice(-30);
   const filesRead = new Set();
   const filesModified = new Set();
   const recentActions = [];
@@ -58,14 +57,10 @@ function buildPriorAgentContext() {
         filesRead.add(key);
       } else if (t.action === "write_file" && t.path) {
         filesModified.add(t.path);
-        recentActions.push(
-          `write_file ${t.path} (${String(t.content || "").length} симв.)`,
-        );
+        recentActions.push(`write_file ${t.path}`);
       } else if (t.action === "apply_patch" && t.path) {
         filesModified.add(t.path);
-        recentActions.push(
-          `apply_patch ${t.path} (${(t.patches || []).length} патчей)`,
-        );
+        recentActions.push(`apply_patch ${t.path}`);
       }
     }
   }
@@ -94,8 +89,8 @@ function buildPriorAgentContext() {
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" +
     "📋 КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ В ЭТОЙ СЕССИИ:\n" +
     lines.join("\n") +
-    "\n\n⚠️ НЕ ПЕРЕЧИТЫВАЙ файлы из списка выше. НЕ ИССЛЕДУЙ проект заново. " +
-    "Сразу переходи к действиям по новой задаче.\n" +
+    "\n\n⚠️ ФАЙЛЫ ИЗ СПИСКА УЖЕ У ТЕБЯ В КОНТЕКСТЕ. НЕ ПЕРЕЧИТЫВАЙ ИХ. " +
+    "СРАЗУ ПЕРЕХОДИ К apply_patch ИЛИ write_file.\n" +
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
   );
 }
@@ -136,8 +131,9 @@ async function runAgent(task, preferredProvider) {
     const MAX_RETRY_PER_ACTION = 3;
     const MAX_CONSECUTIVE_ERRORS = 6;
     const MAX_STEP_RETRIES = 2;
-    // ★ Увеличили лимит чтения фрагмента до 10 (было 5)
-    const MAX_FRAGMENT_READS = 10;
+    const MAX_FRAGMENT_READS = 5;
+    const MAX_TOTAL_READS = 15;
+    const IDLE_LIMIT = 10;
 
     const startedAt = Date.now();
     const fileMap = currentFiles
@@ -171,10 +167,11 @@ async function runAgent(task, preferredProvider) {
     let consecutiveErrors = 0;
     let stepRetries = 0;
     let sameContentNudgeUsed = false;
+    let totalReads = 0;
     const retryByKey = {};
     const recentKeys = [];
-    // ★ Теперь хранит "path:offset"
     const fileReadCount = {};
+    const readFragments = new Set();
 
     while (!finished) {
       if (step >= HARD_LIMIT) {
@@ -190,7 +187,26 @@ async function runAgent(task, preferredProvider) {
         break;
       }
 
-      if (idleStreak >= AGENT_IDLE_LIMIT) {
+      if (totalReads >= MAX_TOTAL_READS && writesPerformed === 0) {
+        if (nudgeCount < 3) {
+          nudgeCount++;
+          updateAgentLog(
+            `⚠ Прочитано ${totalReads} фрагментов. Требую действие. Пинок ${nudgeCount}/3.`,
+          );
+          history.push({
+            role: "user",
+            content: `🚨 Ты прочитал уже ${totalReads} фрагментов и до сих пор НЕ СДЕЛАЛ НИ ОДНОГО ИЗМЕНЕНИЯ. ХВАТИТ ЧИТАТЬ. СЕЙЧАС ЖЕ используй apply_patch или write_file. Если задача требует только чтения — верни done с ответом.`,
+          });
+          totalReads = 0;
+          recentKeys.length = 0;
+          continue;
+        } else {
+          stopReason = `Агент прочитал ${totalReads} фрагментов, но ничего не изменил.`;
+          break;
+        }
+      }
+
+      if (idleStreak >= IDLE_LIMIT) {
         if (nudgeCount < 3) {
           nudgeCount++;
           updateAgentLog(
@@ -204,12 +220,11 @@ async function runAgent(task, preferredProvider) {
           recentKeys.length = 0;
           continue;
         } else {
-          stopReason = `Агент ${AGENT_IDLE_LIMIT} шагов ничего не менял.`;
+          stopReason = `Агент ${IDLE_LIMIT} шагов ничего не менял.`;
           break;
         }
       }
 
-      // ★ Ключ с offset, лимит 10
       const repeatedFragments = Object.entries(fileReadCount).filter(
         ([_, c]) => c >= MAX_FRAGMENT_READS,
       );
@@ -270,6 +285,7 @@ async function runAgent(task, preferredProvider) {
         const isInvalidJson = /Модель вернула текст вместо JSON-действия/.test(
           errMsg,
         );
+        const isDuplicateRead = /уже прочитан в этом сеансе/i.test(errMsg);
         const isProvidersDown =
           /Все AI-провайдеры недоступны|таймаут|402|429|413|503|502/i.test(
             errMsg,
@@ -279,6 +295,19 @@ async function runAgent(task, preferredProvider) {
           updateAgentLog("⏹ Остановлено пользователем.");
           finished = true;
           break;
+        }
+
+        if (isDuplicateRead && nudgeCount < 3) {
+          nudgeCount++;
+          updateAgentLog(
+            `⚠ Повторное чтение заблокировано. Пинок ${nudgeCount}/3.`,
+          );
+          history.push({
+            role: "user",
+            content: `🚨 Ты пытаешься прочитать фрагмент, который УЖЕ у тебя в контексте. НЕ ПЕРЕЧИТЫВАЙ. Сейчас же используй apply_patch или write_file с задачей: "${task}"`,
+          });
+          if (step > 0) step--;
+          continue;
         }
 
         if (isInvalidJson && nudgeCount < 3) {
@@ -373,9 +402,10 @@ async function runAgent(task, preferredProvider) {
       }
 
       if (toolAction.action === "read_file" && toolAction.path) {
-        // ★ Ключ path:offset — разные фрагменты одного файла не суммируются
         const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
         fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
+        totalReads++;
+        readFragments.add(fragKey);
       }
 
       updateAgentLog(
@@ -443,6 +473,12 @@ async function runAgent(task, preferredProvider) {
       const execRes = await window.ipcCall("agent-execute", {
         root: currentRoot,
         toolAction,
+        history: history.map((m) => ({
+          role: m.role,
+          content:
+            typeof m.content === "string" ? m.content.slice(0, 5000) : "",
+        })),
+        readFragments: Array.from(readFragments),
       });
       stopProgressTimer();
 
@@ -484,7 +520,11 @@ async function runAgent(task, preferredProvider) {
         updateCardStatus(toolAction, "done", execText.slice(0, 300), true);
         updateAgentLog(`✓ Шаг ${step}: Выполнено (${toolAction.action}).`);
 
-        if (isWriteAction(toolAction)) writesPerformed++;
+        if (isWriteAction(toolAction)) {
+          writesPerformed++;
+          totalReads = 0;
+          readFragments.clear();
+        }
         if (isCriticalSelfEdit(toolAction)) {
           projectProgressEl.textContent =
             "⚠ Изменён " + toolAction.path + " — требуется перезапуск (🔄)";
@@ -498,6 +538,28 @@ async function runAgent(task, preferredProvider) {
         const retryKey = `${toolAction.action}:${toolAction.path || ""}`;
         retryByKey[retryKey] = (retryByKey[retryKey] || 0) + 1;
         consecutiveErrors++;
+
+        // ★ Снимаем блокировку перечитывания при провале apply_patch
+        if (
+          toolAction.action === "apply_patch" &&
+          toolAction.path &&
+          /фрагмент не найден|search слишком короткий|встречается \d+ раз/i.test(
+            errText,
+          )
+        ) {
+          const prefix = toolAction.path + ":";
+          for (const key of [...readFragments]) {
+            if (key.startsWith(prefix)) readFragments.delete(key);
+          }
+          // Сбрасываем счётчик чтения этого файла, чтобы не упираться в лимит
+          const filePrefix = toolAction.path + ":";
+          for (const key of Object.keys(fileReadCount)) {
+            if (key.startsWith(filePrefix)) {
+              delete fileReadCount[key];
+            }
+          }
+          totalReads = Math.max(0, totalReads - 1);
+        }
 
         updateCardStatus(
           toolAction,
@@ -558,7 +620,7 @@ async function runAgent(task, preferredProvider) {
             });
             if (readRes.ok) {
               if (userHadChanges) {
-                // Не перезаписываем, только лог
+                // Не перезаписываем
               } else {
                 tab.content = readRes.data;
                 tab.isDirty = false;

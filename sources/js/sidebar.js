@@ -729,6 +729,9 @@ async function manualRefreshTree() {
 
 let _fileChangeDebounce = null;
 window.onFileChanged = function (paths) {
+  if (typeof refreshGitBadgeOnly === "function") {
+    refreshGitBadgeOnly().catch(() => {});
+  }
   if (_fileChangeDebounce) clearTimeout(_fileChangeDebounce);
   _fileChangeDebounce = setTimeout(() => {
     _fileChangeDebounce = null;

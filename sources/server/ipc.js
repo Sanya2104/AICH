@@ -438,7 +438,7 @@ async function processIpcMessage(req, webview, appRoot) {
             payload.history,
             payload.preferredProvider || null,
             job.controller.signal,
-            { thinking: !!payload.thinking, task: payload.task }, // ★ Передаем task
+            { thinking: !!payload.thinking, task: payload.task },
           );
           console.log("[IPC] agent-step OK");
         } catch (e) {
@@ -458,6 +458,8 @@ async function processIpcMessage(req, webview, appRoot) {
             payload.toolAction,
             appRoot,
             job.controller.signal,
+            payload.history,
+            payload.readFragments,
           );
         } finally {
           activeJobs.delete(id);
