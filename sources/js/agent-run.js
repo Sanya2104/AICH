@@ -418,12 +418,14 @@ async function runAgent(task, preferredProvider) {
         toolAction.path === getActiveFile() &&
         isDirty()
       ) {
-        if (
-          !autoApprove &&
-          !confirm(
+        const needSave = !autoApprove;
+        let proceed = true;
+        if (needSave) {
+          proceed = await showConfirm(
             `В файле ${getActiveFile()} есть несохранённые изменения. Сохранить и продолжить?`,
-          )
-        ) {
+          );
+        }
+        if (!proceed) {
           history.push({
             role: "user",
             content: "Пользователь отклонил действие.",
@@ -441,10 +443,11 @@ async function runAgent(task, preferredProvider) {
       }
 
       if (isCriticalSelfEdit(toolAction)) {
-        const canProceed = confirm(
+        const canProceed = await showConfirm(
           `⚠ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
             `• После применения потребуется перезапуск (🔄)\n\n` +
             `Режим «⚡ Авто» НЕ отключает это подтверждение.\n\nПродолжить?`,
+          { type: "error", title: "Изменение критичного файла" },
         );
         if (!canProceed) {
           history.push({

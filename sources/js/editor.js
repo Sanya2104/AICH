@@ -193,9 +193,10 @@ function clearContextUI() {
   updateTokenCounter();
 }
 
-function clearContext() {
+async function clearContext() {
   if (openTabs.some((t) => t.isDirty)) {
-    if (!confirm("Есть несохранённые изменения. Закрыть все?")) return;
+    const ok = await showConfirm("Есть несохранённые изменения. Закрыть все?");
+    if (!ok) return;
   }
   clearContextUI();
   renderFileList();
@@ -222,7 +223,7 @@ async function saveCurrentFile() {
           content: getEditorValue(),
         });
     if (!res.ok) {
-      alert("Ошибка: " + res.data);
+      showAlert("Ошибка: " + res.data);
       saveBtn.textContent = originalText;
       saveBtn.disabled = false;
       return;
@@ -241,7 +242,7 @@ async function saveCurrentFile() {
       refreshGitBadgeOnly().catch(() => {});
     }
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
     saveBtn.textContent = originalText;
     saveBtn.disabled = false;
   }

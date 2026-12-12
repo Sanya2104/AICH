@@ -26,9 +26,9 @@ function renderSessionsList() {
     const renameBtn = document.createElement("button");
     renameBtn.textContent = "✏️";
     renameBtn.title = "Переименовать";
-    renameBtn.onclick = (e) => {
+    renameBtn.onclick = async (e) => {
       e.stopPropagation();
-      const newName = prompt("Новое имя сессии:", s.name);
+      const newName = await showPrompt("Новое имя сессии:", s.name);
       if (newName && newName.trim()) renameSession(s.id, newName.trim());
     };
     actions.appendChild(renameBtn);
@@ -50,7 +50,7 @@ function renderSessionsList() {
 
 async function newChat() {
   if (busy) {
-    alert("Дождитесь завершения текущего запроса.");
+    showAlert("Дождитесь завершения текущего запроса.");
     return;
   }
   saveCurrentChat();
@@ -67,7 +67,7 @@ async function newChat() {
 function switchSession(id) {
   if (id === currentSessionId) return;
   if (busy) {
-    alert("Дождитесь завершения текущего запроса.");
+    showAlert("Дождитесь завершения текущего запроса.");
     return;
   }
   saveCurrentChat();
@@ -84,15 +84,16 @@ function switchSession(id) {
   saveState();
 }
 
-function deleteSession(id) {
+async function deleteSession(id) {
   const sessions = loadSessions();
   if (sessions.length <= 1) {
-    alert("Нельзя удалить последнюю сессию.");
+    showAlert("Нельзя удалить последнюю сессию.");
     return;
   }
   const s = sessions.find((x) => x.id === id);
   if (!s) return;
-  if (!confirm(`Удалить сессию "${s.name}"?`)) return;
+  const ok = await showConfirm(`Удалить сессию "${s.name}"?`);
+  if (!ok) return;
   const filtered = sessions.filter((x) => x.id !== id);
   saveSessions(filtered);
 

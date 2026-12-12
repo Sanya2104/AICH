@@ -94,6 +94,16 @@ function setupAgentResizer() {
   });
 }
 
+function setupIdeSettingsResizer() {
+  const resizer = document.getElementById("ideSettingsResizer");
+  const panel = document.getElementById("ideSettingsSidebar");
+  if (!resizer || !panel) return;
+  setupResizer(resizer, panel, {
+    minWidth: 180,
+    maxWidth: 320,
+  });
+}
+
 function buildTree(files) {
   const root = { children: new Map() };
   for (const file of files) {
@@ -280,11 +290,11 @@ function validateNewName(raw, oldName = "") {
   const s = String(raw || "").trim();
   if (!s) return null;
   if (s === "." || s === "..") {
-    alert("Имя не может быть '.' или '..'.");
+    showAlert("Имя не может быть '.' или '..'.");
     return null;
   }
   if (s.includes("/") || s.includes("\\")) {
-    alert("Имя не должно содержать '/' или '\\'.");
+    showAlert("Имя не должно содержать '/' или '\\'.");
     return null;
   }
   if (oldName && s === oldName) return null;
@@ -292,7 +302,9 @@ function validateNewName(raw, oldName = "") {
 }
 
 async function promptCreateFolder(parentPath) {
-  const name = validateNewName(prompt("Имя новой папки:"));
+  const raw = await showPrompt("Имя новой папки:");
+  if (raw === null) return;
+  const name = validateNewName(raw);
   if (!name) return;
   const newPath = joinPath(parentPath, name);
   try {
@@ -301,18 +313,20 @@ async function promptCreateFolder(parentPath) {
       path: newPath,
     });
     if (!res.ok) {
-      alert("Не удалось: " + res.data);
+      showAlert("Не удалось: " + res.data);
       return;
     }
     if (parentPath) expandedFolders.add(parentPath);
     await reloadFiles();
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
   }
 }
 
 async function promptCreateFile(parentPath) {
-  const name = validateNewName(prompt("Имя нового файла:"));
+  const raw = await showPrompt("Имя нового файла:");
+  if (raw === null) return;
+  const name = validateNewName(raw);
   if (!name) return;
   const newPath = joinPath(parentPath, name);
   try {
@@ -321,20 +335,22 @@ async function promptCreateFile(parentPath) {
       path: newPath,
     });
     if (!res.ok) {
-      alert("Не удалось: " + res.data);
+      showAlert("Не удалось: " + res.data);
       return;
     }
     if (parentPath) expandedFolders.add(parentPath);
     await reloadFiles();
     if (typeof openFile === "function") await openFile(newPath);
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
   }
 }
 
 async function promptRename(pathStr, kind) {
   const oldName = basename(pathStr);
-  const newName = validateNewName(prompt("Новое имя:", oldName), oldName);
+  const raw = await showPrompt("Новое имя:", oldName);
+  if (raw === null) return;
+  const newName = validateNewName(raw, oldName);
   if (!newName) return;
   const newPath = joinPath(dirname(pathStr), newName);
   try {
@@ -344,7 +360,7 @@ async function promptRename(pathStr, kind) {
       to: newPath,
     });
     if (!res.ok) {
-      alert("Не удалось: " + res.data);
+      showAlert("Не удалось: " + res.data);
       return;
     }
 
@@ -373,7 +389,7 @@ async function promptRename(pathStr, kind) {
     await reloadFiles();
     saveState();
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
   }
 }
 
@@ -390,7 +406,8 @@ async function doDelete(pathStr, kind) {
   if (dirtyCount > 0) {
     msg += `\n\n⚠ ${dirtyCount} открытых вкладок с несохранёнными изменениями будут закрыты без сохранения.`;
   }
-  if (!confirm(msg)) return;
+  const ok = await showConfirm(msg, { type: "error", title: "Удаление" });
+  if (!ok) return;
 
   try {
     const res = await window.ipcCall("fs-delete", {
@@ -398,7 +415,7 @@ async function doDelete(pathStr, kind) {
       path: pathStr,
     });
     if (!res.ok) {
-      alert("Не удалось: " + res.data);
+      showAlert("Не удалось: " + res.data);
       return;
     }
 
@@ -448,7 +465,7 @@ async function doDelete(pathStr, kind) {
     await reloadFiles();
     saveState();
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
   }
 }
 
@@ -469,11 +486,11 @@ async function doPaste(targetFolderPath) {
   const dstPath = joinPath(targetFolderPath, name);
 
   if (dstPath === srcPath) {
-    alert("Нельзя вставить туда же с тем же именем.");
+    showAlert("Нельзя вставить туда же с тем же именем.");
     return;
   }
   if (kind === "folder" && dstPath.startsWith(srcPath + "/")) {
-    alert("Нельзя вставить папку внутрь самой себя.");
+    showAlert("Нельзя вставить папку внутрь самой себя.");
     return;
   }
 
@@ -485,7 +502,7 @@ async function doPaste(targetFolderPath) {
         to: dstPath,
       });
       if (!res.ok) {
-        alert("Не удалось: " + res.data);
+        showAlert("Не удалось: " + res.data);
         return;
       }
       if (targetFolderPath) expandedFolders.add(targetFolderPath);
@@ -498,7 +515,7 @@ async function doPaste(targetFolderPath) {
         to: dstPath,
       });
       if (!res.ok) {
-        alert("Не удалось: " + res.data);
+        showAlert("Не удалось: " + res.data);
         return;
       }
       const prefix = srcPath + "/";
@@ -527,7 +544,7 @@ async function doPaste(targetFolderPath) {
       saveState();
     }
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
   }
 }
 
@@ -731,7 +748,6 @@ window.onFileChanged = function (paths) {
   if (typeof refreshGitBadgeOnly === "function") {
     refreshGitBadgeOnly().catch(() => {});
   }
-  // ★ NPM: перезагружаем команды, если изменился package.json
   if (paths && paths.some((p) => p === "package.json")) {
     if (typeof loadNpmScripts === "function") {
       loadNpmScripts().catch(() => {});
@@ -762,3 +778,4 @@ if (fileListEl) {
 window.setupSidebarResizer = setupSidebarResizer;
 window.setupGitResizer = setupGitResizer;
 window.setupAgentResizer = setupAgentResizer;
+window.setupIdeSettingsResizer = setupIdeSettingsResizer;

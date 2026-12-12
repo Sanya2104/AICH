@@ -107,12 +107,14 @@ function switchTab(index) {
   saveState();
 }
 
-function closeTab(index) {
+async function closeTab(index) {
   if (index < 0 || index >= openTabs.length) return;
   const tab = openTabs[index];
   if (tab.isDirty) {
-    if (!confirm(`В файле ${tab.path} есть несохранённые изменения. Закрыть?`))
-      return;
+    const ok = await showConfirm(
+      `В файле ${tab.path} есть несохранённые изменения. Закрыть?`,
+    );
+    if (!ok) return;
   }
   const wasActive = index === activeTabIndex;
   openTabs.splice(index, 1);
@@ -151,7 +153,7 @@ async function openFile(relPath, opts = {}) {
       path: relPath,
     });
     if (!res.ok) {
-      alert("Ошибка: " + res.data);
+      showAlert("Ошибка: " + res.data);
       return;
     }
     saveCurrentTabState();
@@ -187,7 +189,7 @@ async function openFile(relPath, opts = {}) {
     path: relPath,
   });
   if (!res.ok) {
-    alert("Ошибка: " + res.data);
+    showAlert("Ошибка: " + res.data);
     return;
   }
   saveCurrentTabState();

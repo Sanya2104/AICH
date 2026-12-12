@@ -4,11 +4,12 @@
 
 async function pickFolder() {
   if (openTabs.some((t) => t.isDirty)) {
-    if (!confirm("Есть несохранённые изменения. Сменить проект?")) return;
+    if (!(await showConfirm("Есть несохранённые изменения. Сменить проект?")))
+      return;
   }
   const res = await window.ipcCall("pick-folder");
   if (!res.ok) {
-    alert("Ошибка: " + res.data);
+    showAlert("Ошибка: " + res.data);
     return;
   }
   await loadRoot(res.data);
@@ -20,7 +21,7 @@ async function pickFile() {
   if (!res.ok) {
     const msg = String(res.data || "");
     if (/не выбран/i.test(msg)) return;
-    alert("Ошибка: " + msg);
+    showAlert("Ошибка: " + msg);
     return;
   }
   const absPath = String(res.data || "").trim();
@@ -69,7 +70,7 @@ async function openExternalFile(absPath, opts = {}) {
       path: absPath,
     });
     if (!res.ok) {
-      if (!opts.silent) alert("Ошибка: " + res.data);
+      if (!opts.silent) showAlert("Ошибка: " + res.data);
       return;
     }
     dataUrl = res.data.dataUrl;
@@ -79,7 +80,7 @@ async function openExternalFile(absPath, opts = {}) {
       path: absPath,
     });
     if (!res.ok) {
-      if (!opts.silent) alert("Ошибка: " + res.data);
+      if (!opts.silent) showAlert("Ошибка: " + res.data);
       return;
     }
     content = res.data;
@@ -141,7 +142,7 @@ async function loadRoot(root, opts = {}) {
   const res = await window.ipcCall("list-files", { root });
   if (!res.ok) {
     fileCountEl.textContent = "";
-    if (!silent) alert("Не удалось: " + res.data);
+    if (!silent) showAlert("Не удалось: " + res.data);
     currentRoot = "";
     rootPathEl.textContent = "";
     selfEdit = false;
@@ -166,7 +167,6 @@ async function loadRoot(root, opts = {}) {
     refreshGit().catch(() => {});
   }
 
-  // ★ NPM scripts: подгружаем команды package.json
   if (typeof loadNpmScripts === "function") {
     loadNpmScripts().catch(() => {});
   }
@@ -249,16 +249,18 @@ async function saveAllOpenFiles() {
 
 async function closeProject() {
   if (!currentRoot) {
-    alert("Проект не открыт.");
+    showAlert("Проект не открыт.");
     return;
   }
   const hasDirty = openTabs.some((t) => t.isDirty);
-  const question = hasDirty
-    ? "В проекте есть несохранённые изменения.\n\nЗакрыть проект без сохранения?"
-    : "Закрыть проект?";
-  if (!confirm(question)) return;
+  const confirmOnClose = window.ideSettings?.confirmOnClose !== false;
+  if (hasDirty && confirmOnClose) {
+    const ok = await showConfirm(
+      "В проекте есть несохранённые изменения.\n\nЗакрыть проект без сохранения?",
+    );
+    if (!ok) return;
+  }
 
-  // ★ Останавливаем активные npm-скрипты
   if (typeof stopAllNpmRuns === "function") stopAllNpmRuns();
 
   try {
@@ -298,7 +300,10 @@ async function closeProject() {
 
 async function closeApp() {
   if (openTabs.some((t) => t.isDirty)) {
-    if (!confirm("Есть несохранённые изменения. Выйти без сохранения?")) return;
+    const ok = await showConfirm(
+      "Есть несохранённые изменения. Выйти без сохранения?",
+    );
+    if (!ok) return;
   }
   try {
     await window.ipcCall("close-app");
@@ -306,11 +311,20 @@ async function closeApp() {
 }
 
 function showAbout() {
-  alert(
+  showAlert(
     "AICH — AI Code Helper\n" +
       "Версия 1.0\n\n" +
       "Десктопный AI-помощник для анализа и редактирования кода.\n" +
       "Работает на Windows через WebView2.\n\n" +
       "© Alex_Kuzmi444, 2026",
+    { title: "О программе", icon: "ℹ️", type: "info" },
   );
 }
+
+// ★ Автосохранение при потере фокуса (если включено в настройках)
+window.addEventListener("blur", () => {
+  if (!window.ideSettings?.autosaveOnBlur) return;
+  if (!currentRoot) return;
+  if (!openTabs.some((t) => t.isDirty)) return;
+  saveAllOpenFiles().catch(() => {});
+});

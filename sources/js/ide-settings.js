@@ -1,0 +1,356 @@
+// sources/js/ide-settings.js
+// Раздел «Настройки IDE»: меню слева, контент справа.
+// Хранит настройки в localStorage, применяет к редактору, звуку и т.д.
+
+const IDE_SETTINGS_KEY = "aich.ideSettings.v1";
+
+const DEFAULT_IDE_SETTINGS = {
+  // Основное
+  soundEnabled: true,
+  soundVolume: 0.08,
+  autosaveOnBlur: false,
+  confirmOnClose: true,
+  // Редактор
+  editorFontSize: 13,
+  editorTabSize: 2,
+  editorWordWrap: false,
+  editorLineNumbers: true,
+  // ИИ
+  agentMaxSteps: 40,
+  showReasoning: true,
+};
+
+window.ideSettings = { ...DEFAULT_IDE_SETTINGS };
+
+let _ideSettingsRendered = false;
+let _ideSettingsActiveSection = "main";
+
+function loadIdeSettings() {
+  try {
+    const raw = localStorage.getItem(IDE_SETTINGS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      window.ideSettings = { ...DEFAULT_IDE_SETTINGS, ...parsed };
+    }
+  } catch (e) {
+    console.warn("loadIdeSettings:", e);
+  }
+  const el = document.getElementById("agentMaxSteps");
+  if (el && window.ideSettings.agentMaxSteps) {
+    el.value = String(window.ideSettings.agentMaxSteps);
+  }
+}
+
+function saveIdeSettings() {
+  try {
+    localStorage.setItem(IDE_SETTINGS_KEY, JSON.stringify(window.ideSettings));
+  } catch (e) {
+    console.warn("saveIdeSettings:", e);
+  }
+}
+
+function applyIdeSettings() {
+  const stepsEl = document.getElementById("agentMaxSteps");
+  if (stepsEl && window.ideSettings.agentMaxSteps) {
+    stepsEl.value = String(window.ideSettings.agentMaxSteps);
+  }
+  applyEditorSettingsToCM();
+}
+
+function applyEditorSettingsToCM() {
+  if (!window.cm || !window.cm.instance) return;
+  try {
+    if (typeof window.cm.instance.setFontSize === "function") {
+      window.cm.instance.setFontSize(window.ideSettings.editorFontSize);
+    }
+    if (typeof window.cm.instance.setTabSize === "function") {
+      window.cm.instance.setTabSize(window.ideSettings.editorTabSize);
+    }
+    if (typeof window.cm.instance.setWordWrap === "function") {
+      window.cm.instance.setWordWrap(window.ideSettings.editorWordWrap);
+    }
+    if (typeof window.cm.instance.setLineNumbers === "function") {
+      window.cm.instance.setLineNumbers(window.ideSettings.editorLineNumbers);
+    }
+  } catch (e) {
+    console.warn("applyEditorSettingsToCM:", e);
+  }
+}
+window.applyEditorSettingsToCM = applyEditorSettingsToCM;
+
+// ─── UI ───
+
+const IDE_SETTINGS_SECTIONS = [
+  { id: "main", icon: "⚙", label: "Основное" },
+  { id: "editor", icon: "📝", label: "Редактор" },
+  { id: "ai", icon: "🤖", label: "ИИ" },
+];
+
+function ensureIdeSettingsRendered() {
+  if (_ideSettingsRendered) {
+    renderIdeSettingsContent(_ideSettingsActiveSection);
+    return;
+  }
+  _ideSettingsRendered = true;
+  renderIdeSettingsMenu();
+  renderIdeSettingsContent(_ideSettingsActiveSection);
+}
+
+function renderIdeSettingsMenu() {
+  const menuEl = document.getElementById("ideSettingsMenu");
+  if (!menuEl) return;
+  menuEl.innerHTML = "";
+  for (const sec of IDE_SETTINGS_SECTIONS) {
+    const btn = document.createElement("button");
+    btn.className =
+      "ide-settings-menu-item" +
+      (sec.id === _ideSettingsActiveSection ? " active" : "");
+    btn.dataset.sectionId = sec.id;
+    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon}</span><span class="ide-settings-menu-label">${sec.label}</span>`;
+    btn.onclick = () => switchIdeSettingsTab(sec.id);
+    menuEl.appendChild(btn);
+  }
+}
+
+function switchIdeSettingsTab(id) {
+  if (_ideSettingsActiveSection === id) return;
+  _ideSettingsActiveSection = id;
+  const menuEl = document.getElementById("ideSettingsMenu");
+  if (menuEl) {
+    menuEl.querySelectorAll(".ide-settings-menu-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.sectionId === id);
+    });
+  }
+  renderIdeSettingsContent(id);
+}
+
+function renderIdeSettingsContent(id) {
+  const contentEl = document.getElementById("ideSettingsContent");
+  if (!contentEl) return;
+  contentEl.innerHTML = "";
+  if (id === "main") renderMainSettings(contentEl);
+  else if (id === "editor") renderEditorSettings(contentEl);
+  else if (id === "ai") renderAISettings(contentEl);
+  else
+    contentEl.innerHTML =
+      '<div class="ide-settings-empty">Раздел не найден</div>';
+}
+
+function renderMainSettings(root) {
+  const wrap = document.createElement("div");
+  wrap.className = "ide-settings-form";
+
+  wrap.appendChild(makeHeader("Основное", "Общие настройки приложения"));
+
+  wrap.appendChild(
+    makeGroup("Поведение", [
+      makeToggleRow(
+        "soundEnabled",
+        "Звук уведомлений",
+        "Проигрывать короткий звук при завершении ответа ИИ",
+      ),
+      makeRangeRow(
+        "soundVolume",
+        "Громкость звука",
+        "От 0 до 100%",
+        0,
+        1,
+        0.01,
+        (v) => Math.round(v * 100) + "%",
+      ),
+      makeToggleRow(
+        "autosaveOnBlur",
+        "Автосохранение при потере фокуса",
+        "Сохранять все изменённые вкладки при переключении на другое окно",
+      ),
+      makeToggleRow(
+        "confirmOnClose",
+        "Подтверждать закрытие проекта",
+        "Спрашивать, если есть несохранённые изменения",
+      ),
+    ]),
+  );
+
+  root.appendChild(wrap);
+}
+
+function renderEditorSettings(root) {
+  const wrap = document.createElement("div");
+  wrap.className = "ide-settings-form";
+
+  wrap.appendChild(makeHeader("Редактор", "Настройки CodeMirror"));
+
+  wrap.appendChild(
+    makeGroup("Внешний вид", [
+      makeNumberRow("editorFontSize", "Размер шрифта", "10–24 px", 10, 24, 1),
+      makeNumberRow("editorTabSize", "Ширина таба", "1–8 пробелов", 1, 8, 1),
+      makeToggleRow(
+        "editorWordWrap",
+        "Переносить длинные строки",
+        "Включить word wrap",
+      ),
+      makeToggleRow(
+        "editorLineNumbers",
+        "Показывать номера строк",
+        "Гуттер слева от кода",
+      ),
+    ]),
+  );
+
+  root.appendChild(wrap);
+}
+
+function renderAISettings(root) {
+  const wrap = document.createElement("div");
+  wrap.className = "ide-settings-form";
+
+  wrap.appendChild(makeHeader("ИИ", "Настройки агента и моделей"));
+
+  wrap.appendChild(
+    makeGroup("Агент", [
+      makeNumberRow("agentMaxSteps", "Лимит шагов агента", "5–100", 5, 100, 5),
+      makeToggleRow(
+        "showReasoning",
+        "Показывать размышления",
+        "Блок «💭 Размышления» в сообщениях ассистента",
+      ),
+    ]),
+  );
+
+  root.appendChild(wrap);
+}
+
+// ─── Хелперы ───
+
+function makeHeader(title, subtitle) {
+  const el = document.createElement("div");
+  el.className = "ide-settings-header";
+  el.innerHTML = `<h2>${title}</h2>` + (subtitle ? `<p>${subtitle}</p>` : "");
+  return el;
+}
+
+function makeGroup(title, rows) {
+  const el = document.createElement("div");
+  el.className = "ide-settings-group";
+  const h = document.createElement("h3");
+  h.textContent = title;
+  el.appendChild(h);
+  for (const r of rows) el.appendChild(r);
+  return el;
+}
+
+function makeToggleRow(key, label, hint) {
+  const row = document.createElement("div");
+  row.className = "ide-settings-row";
+  const left = document.createElement("div");
+  left.className = "ide-settings-row-label";
+  left.innerHTML =
+    `<span class="ide-settings-row-title">${label}</span>` +
+    (hint ? `<span class="ide-settings-row-hint">${hint}</span>` : "");
+  const right = document.createElement("div");
+  right.className = "ide-settings-row-control";
+
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = !!window.ideSettings[key];
+  cb.onchange = () => {
+    window.ideSettings[key] = cb.checked;
+    saveIdeSettings();
+    applyIdeSettings();
+  };
+
+  right.appendChild(cb);
+  row.appendChild(left);
+  row.appendChild(right);
+  return row;
+}
+
+function makeNumberRow(key, label, hint, min, max, step) {
+  const row = document.createElement("div");
+  row.className = "ide-settings-row";
+  const left = document.createElement("div");
+  left.className = "ide-settings-row-label";
+  left.innerHTML =
+    `<span class="ide-settings-row-title">${label}</span>` +
+    (hint ? `<span class="ide-settings-row-hint">${hint}</span>` : "");
+  const right = document.createElement("div");
+  right.className = "ide-settings-row-control";
+
+  const inp = document.createElement("input");
+  inp.type = "number";
+  inp.min = String(min);
+  inp.max = String(max);
+  inp.step = String(step);
+  inp.value = String(window.ideSettings[key] ?? min);
+  inp.onchange = () => {
+    let v = parseInt(inp.value, 10);
+    if (!Number.isFinite(v)) v = min;
+    v = Math.max(min, Math.min(max, v));
+    inp.value = String(v);
+    window.ideSettings[key] = v;
+    saveIdeSettings();
+    applyIdeSettings();
+  };
+
+  right.appendChild(inp);
+  row.appendChild(left);
+  row.appendChild(right);
+  return row;
+}
+
+function makeRangeRow(key, label, hint, min, max, step, formatter) {
+  const row = document.createElement("div");
+  row.className = "ide-settings-row";
+  const left = document.createElement("div");
+  left.className = "ide-settings-row-label";
+  left.innerHTML =
+    `<span class="ide-settings-row-title">${label}</span>` +
+    (hint ? `<span class="ide-settings-row-hint">${hint}</span>` : "");
+  const right = document.createElement("div");
+  right.className = "ide-settings-row-control ide-settings-row-range";
+
+  const inp = document.createElement("input");
+  inp.type = "range";
+  inp.min = String(min);
+  inp.max = String(max);
+  inp.step = String(step);
+  inp.value = String(window.ideSettings[key] ?? min);
+
+  const val = document.createElement("span");
+  val.className = "ide-settings-range-value";
+  val.textContent = formatter ? formatter(Number(inp.value)) : inp.value;
+
+  inp.oninput = () => {
+    val.textContent = formatter ? formatter(Number(inp.value)) : inp.value;
+  };
+  inp.onchange = () => {
+    const v = Number(inp.value);
+    window.ideSettings[key] = v;
+    saveIdeSettings();
+    applyIdeSettings();
+  };
+
+  right.appendChild(inp);
+  right.appendChild(val);
+  row.appendChild(left);
+  row.appendChild(right);
+  return row;
+}
+
+// ─── Хук на switchSection ───
+
+(function hookSwitchSection() {
+  const orig = window.switchSection;
+  if (typeof orig !== "function") return;
+  window.switchSection = function (name, force) {
+    orig(name, force);
+    if (name === "settings") ensureIdeSettingsRendered();
+  };
+})();
+
+window.loadIdeSettings = loadIdeSettings;
+window.saveIdeSettings = saveIdeSettings;
+window.applyIdeSettings = applyIdeSettings;
+window.ensureIdeSettingsRendered = ensureIdeSettingsRendered;
+window.switchIdeSettingsTab = switchIdeSettingsTab;

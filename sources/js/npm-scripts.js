@@ -138,7 +138,7 @@ function clearNpmScripts() {
 async function runNpmScript(name) {
   if (!currentRoot || !name) return;
   if (npmCurrentRun) {
-    alert(
+    showAlert(
       "Уже выполняется другая команда. Дождитесь завершения или остановите её.",
     );
     return;
@@ -244,11 +244,14 @@ async function stopNpmRun() {
   }, 1000);
 }
 
-function closeNpmRunModal() {
+async function closeNpmRunModal() {
   const modal = document.getElementById("npmRunModal");
 
   if (npmCurrentRun) {
-    if (!confirm("Команда ещё выполняется. Остановить её и закрыть?")) return;
+    const ok = await showConfirm(
+      "Команда ещё выполняется. Остановить её и закрыть?",
+    );
+    if (!ok) return;
 
     // Мгновенно очищаем состояние и закрываем модалку
     npmCurrentRun = null;

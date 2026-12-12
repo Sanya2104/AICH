@@ -55,13 +55,16 @@ async function cancelAnalysis() {
 }
 
 async function restartApp() {
-  if (!confirm("Перезапустить AICH? Несохранённые вкладки пропадут.")) return;
+  const ok = await showConfirm(
+    "Перезапустить AICH? Несохранённые вкладки пропадут.",
+  );
+  if (!ok) return;
   try {
     restartBtn.disabled = true;
     restartBtn.textContent = "⏳ Перезапуск…";
     await window.ipcCall("restart-app");
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
     restartBtn.disabled = false;
     restartBtn.textContent = "🔄 Перезапустить";
   }
@@ -89,7 +92,7 @@ async function analyzeSelection() {
   if (isActiveTabImage()) return;
   const sel = getEditorSelection();
   if (!sel.text.trim()) {
-    alert("Выделите фрагмент.");
+    showAlert("Выделите фрагмент.");
     return;
   }
   const { startLine, endLine } = getEditorSelectionLineRange();
@@ -413,7 +416,11 @@ function renderMessage(msg, idx) {
   meta.textContent = `${who} · ${time}${extras.length ? " · " + extras.join(" · ") : ""}`;
   el.appendChild(meta);
 
-  if (msg.reasoning) {
+  // ★ Показ размышлений — уважает настройку IDE
+  const showReasoning = !(
+    window.ideSettings && window.ideSettings.showReasoning === false
+  );
+  if (msg.reasoning && showReasoning) {
     const details = document.createElement("details");
     details.className = "thinking-block";
     const summary = document.createElement("summary");
@@ -591,12 +598,10 @@ async function resendUserMessage(idx) {
 
   const hasFollowing = chatHistory.length > idx + 1;
   if (hasFollowing) {
-    if (
-      !confirm(
-        "Повторить запрос?\n\nВсе ответы после этого сообщения будут удалены из текущего чата, и запрос выполнится заново.",
-      )
-    )
-      return;
+    const ok = await showConfirm(
+      "Повторить запрос?\n\nВсе ответы после этого сообщения будут удалены из текущего чата, и запрос выполнится заново.",
+    );
+    if (!ok) return;
   }
 
   const ctx = msg.savedContext;
@@ -606,7 +611,6 @@ async function resendUserMessage(idx) {
   renderChat();
   saveState();
 
-  // ★ Если у сообщения был сохранён контекст (Полный/Быстрый/Кастомный), восстанавливаем его
   if (
     ctx &&
     (ctx.mode === "analyze-project" ||
@@ -626,7 +630,6 @@ async function resendUserMessage(idx) {
     return;
   }
 
-  // Фоллбэк для старых сообщений без контекста
   chatInputEl.value = text;
   resizeChatInput();
   chatInputEl.focus();
@@ -637,7 +640,7 @@ async function saveEditedMessage(idx, newText) {
   if (busy) return;
   const text = String(newText || "").trim();
   if (!text) {
-    alert("Текст не может быть пустым.");
+    showAlert("Текст не может быть пустым.");
     return;
   }
   const msg = chatHistory[idx];
@@ -655,12 +658,10 @@ async function saveEditedMessage(idx, newText) {
 
   const hasFollowing = chatHistory.length > idx + 1;
   if (hasFollowing) {
-    if (
-      !confirm(
-        "Сохранить изменения?\n\nВсе ответы после этого сообщения будут удалены, и запрос выполнится заново с новым текстом.",
-      )
-    )
-      return;
+    const ok = await showConfirm(
+      "Сохранить изменения?\n\nВсе ответы после этого сообщения будут удалены, и запрос выполнится заново с новым текстом.",
+    );
+    if (!ok) return;
   }
 
   chatHistory.splice(idx);
@@ -680,7 +681,7 @@ async function regenerateMessage(idx) {
   if (!msg || msg.role !== "assistant") return;
   const ctx = msg.savedContext;
   if (!ctx) {
-    alert("Контекст потерян.");
+    showAlert("Контекст потерян.");
     return;
   }
   msg.isPending = true;
@@ -763,7 +764,7 @@ async function continueMessage(idx) {
 async function summarizeHistory() {
   if (busy) return;
   if (chatHistory.length < SUMMARY_KEEP_LAST + 2) {
-    alert("Мало сообщений.");
+    showAlert("Мало сообщений.");
     return;
   }
   const keepFrom = chatHistory.length - SUMMARY_KEEP_LAST;
@@ -773,10 +774,11 @@ async function summarizeHistory() {
       (m) => (m.role === "user" || m.role === "assistant") && !m.isPending,
     );
   if (toSummarize.length < 2) {
-    alert("Нечего сжимать.");
+    showAlert("Нечего сжимать.");
     return;
   }
-  if (!confirm(`Сжать ${toSummarize.length} сообщений?`)) return;
+  const ok = await showConfirm(`Сжать ${toSummarize.length} сообщений?`);
+  if (!ok) return;
   setBusy(true);
   projectProgressEl.textContent = "Сжимаю…";
   try {
@@ -785,12 +787,12 @@ async function summarizeHistory() {
       preferredProvider: getPreferredProvider(),
     });
     if (!res.ok) {
-      alert("Ошибка: " + res.data);
+      showAlert("Ошибка: " + res.data);
       return;
     }
     const summaryText = String(res.data || "").trim();
     if (!summaryText) {
-      alert("Пустой ответ.");
+      showAlert("Пустой ответ.");
       return;
     }
     const summaryMsg = {
@@ -806,7 +808,7 @@ async function summarizeHistory() {
     renderChat();
     saveState();
   } catch (e) {
-    alert("Ошибка: " + (e.message || e));
+    showAlert("Ошибка: " + (e.message || e));
   } finally {
     setBusy(false);
     projectProgressEl.textContent = "";
@@ -814,13 +816,14 @@ async function summarizeHistory() {
   }
 }
 
-function clearChat() {
+async function clearChat() {
   if (agentRunning) {
-    alert("Дождитесь агента.");
+    showAlert("Дождитесь агента.");
     return;
   }
   if (!chatHistory.length) return;
-  if (!confirm("Очистить чат?")) return;
+  const ok = await showConfirm("Очистить чат?");
+  if (!ok) return;
   chatHistory.length = 0;
   editingMessageIdx = -1;
   renderChat();
@@ -910,7 +913,7 @@ function formatMessageForExport(msg, idx) {
 
 async function copyFullChatHistory() {
   if (!chatHistory.length) {
-    alert("Чат пуст — нечего копировать.");
+    showAlert("Чат пуст — нечего копировать.");
     return;
   }
 
@@ -987,6 +990,6 @@ async function copyFullChatHistory() {
       setTimeout(() => (btn.textContent = original), 1500);
     }
   } catch (e) {
-    alert("Не удалось скопировать или скачать: " + (e.message || e));
+    showAlert("Не удалось скопировать или скачать: " + (e.message || e));
   }
 }

@@ -1,6 +1,8 @@
 // sources/js/boot.js
 // Инициализация: каркас, рендер, восстановление сессии.
 
+if (typeof loadIdeSettings === "function") loadIdeSettings();
+
 initLayout();
 
 renderChat();
@@ -8,23 +10,29 @@ updateContextUI();
 setupSidebarResizer();
 setupGitResizer();
 setupAgentResizer();
+setupIdeSettingsResizer();
 updateTokenCounter();
 renderTabBar();
 renderSessionsList();
 
+if (typeof ensureIdeSettingsRendered === "function") {
+  ensureIdeSettingsRendered();
+}
+
 (async () => {
   try {
     await restoreSession();
-    // ★ ФИКС: принудительно переприменяем текущую секцию после восстановления.
-    //    Без force switchSection вернётся раньше времени (currentSection === name).
-    //    Это даёт автозагрузку Git/sessions и корректную раскладку.
+    // ★ Принудительно переприменяем текущую секцию после восстановления.
     switchSection(currentSection, true);
-    // ★ ФИКС: подсветка текущей сессии — currentSessionId уже точно установлен
+    // ★ Подсветка текущей сессии
     renderSessionsList();
-
-    // ★ ФИКС: принудительно подгружаем команды package.json после восстановления
+    // ★ Команды package.json
     if (typeof loadNpmScripts === "function") {
       loadNpmScripts().catch(() => {});
+    }
+    // ★ Применить настройки IDE к CM (если он уже готов)
+    if (typeof applyIdeSettings === "function") {
+      applyIdeSettings();
     }
   } catch (e) {
     console.warn("Restore:", e);

@@ -305,13 +305,20 @@ function xmlEscapeHtml(s) {
 
 // ============ Звук ============
 function playNotificationSound() {
+  const cfg = window.ideSettings || {};
+  if (cfg.soundEnabled === false) return;
+  const volume =
+    typeof cfg.soundVolume === "number"
+      ? Math.max(0, Math.min(1, cfg.soundVolume))
+      : 0.08;
+  if (volume <= 0) return;
   try {
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
     osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.setValueAtTime(volume, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
     osc.connect(gain);
     gain.connect(ctx.destination);

@@ -10,8 +10,9 @@
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=5" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=10" />
     <link rel="stylesheet" href="sources/styles/chat.css?v=5" />
-    <link rel="stylesheet" href="sources/styles/modals.css?v=5" />
+    <link rel="stylesheet" href="sources/styles/modals.css?v=7" />
     <link rel="stylesheet" href="sources/styles/git.css?v=5" />
+    <link rel="stylesheet" href="sources/styles/settings.css?v=1" />
 
     <script type="importmap">
       {
@@ -634,12 +635,17 @@
             id="section-settings"
             data-section="settings"
           >
-            <div class="ide-settings-panel">
-              <h2>⚙ Настройки IDE</h2>
-              <p class="ide-settings-placeholder">
-                Раздел в разработке. Здесь появятся настройки темы, шрифта,
-                поведения редактора и проводника.
-              </p>
+            <aside class="ide-settings-sidebar" id="ideSettingsSidebar">
+              <div class="ide-settings-sidebar-header">Настройки</div>
+              <div class="ide-settings-menu" id="ideSettingsMenu"></div>
+            </aside>
+            <div
+              class="resizer"
+              id="ideSettingsResizer"
+              title="Перетащите, чтобы изменить ширину"
+            ></div>
+            <div class="ide-settings-content" id="ideSettingsContent">
+              <div class="ide-settings-empty">Выберите раздел слева</div>
             </div>
           </section>
         </main>
@@ -709,6 +715,88 @@
     </div>
 
     <div
+      id="alertModal"
+      class="modal dialog-modal"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <span class="dialog-icon" id="alertModalIcon">ℹ️</span>
+          <span class="dialog-title" id="alertModalTitle">Уведомление</span>
+        </div>
+        <div class="dialog-body">
+          <div class="dialog-text" id="alertModalText"></div>
+        </div>
+        <div class="dialog-footer">
+          <button class="dialog-btn" id="alertModalCopy" type="button">
+            📋 Копировать
+          </button>
+          <button class="dialog-btn primary" id="alertModalOk" type="button">
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="confirmModal"
+      class="modal dialog-modal"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <span class="dialog-icon" id="confirmModalIcon">⚠️</span>
+          <span class="dialog-title" id="confirmModalTitle">Подтверждение</span>
+        </div>
+        <div class="dialog-body">
+          <div class="dialog-text" id="confirmModalText"></div>
+        </div>
+        <div class="dialog-footer">
+          <button class="dialog-btn" id="confirmModalCancel" type="button">
+            Отмена
+          </button>
+          <button class="dialog-btn primary" id="confirmModalOk" type="button">
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="promptModal"
+      class="modal dialog-modal"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div class="dialog-content">
+        <div class="dialog-header">
+          <span class="dialog-icon" id="promptModalIcon">✏️</span>
+          <span class="dialog-title" id="promptModalTitle">Ввод</span>
+        </div>
+        <div class="dialog-body">
+          <div class="dialog-text" id="promptModalText"></div>
+          <input
+            type="text"
+            class="dialog-input"
+            id="promptModalInput"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+        <div class="dialog-footer">
+          <button class="dialog-btn" id="promptModalCancel" type="button">
+            Отмена
+          </button>
+          <button class="dialog-btn primary" id="promptModalOk" type="button">
+            OK
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div
       id="treeContextMenu"
       class="tree-context-menu"
       style="display: none"
@@ -716,25 +804,27 @@
 
     <script src="sources/js/highlight.min.js?v=4"></script>
     <script src="sources/js/core.js?v=15"></script>
-    <script src="sources/js/editor.js?v=12"></script>
-    <script src="sources/js/editor-tabs.js?v=3"></script>
+    <script src="sources/js/dialogs.js?v=2"></script>
+    <script src="sources/js/editor.js?v=15"></script>
+    <script src="sources/js/editor-tabs.js?v=5"></script>
     <script src="sources/js/editor-preview-xml.js?v=2"></script>
     <script src="sources/js/editor-preview-md.js?v=1"></script>
-    <script src="sources/js/sidebar.js?v=11"></script>
-    <script src="sources/js/chat.js?v=10"></script>
+    <script src="sources/js/sidebar.js?v=14"></script>
+    <script src="sources/js/chat.js?v=13"></script>
     <script src="sources/js/agent-ui.js?v=6"></script>
-    <script src="sources/js/ui-panels.js?v=7"></script>
+    <script src="sources/js/ui-panels.js?v=9"></script>
     <script src="sources/js/git.js?v=7"></script>
-    <script src="sources/js/actions.js?v=11"></script>
-    <script src="sources/js/npm-scripts.js?v=2"></script>
-    <script src="sources/js/agent-run.js?v=17"></script>
+    <script src="sources/js/actions.js?v=14"></script>
+    <script src="sources/js/npm-scripts.js?v=4"></script>
+    <script src="sources/js/agent-run.js?v=18"></script>
     <script src="sources/js/send.js?v=6"></script>
     <script src="sources/js/palette.js?v=5"></script>
-    <script src="sources/js/sessions.js?v=5"></script>
+    <script src="sources/js/sessions.js?v=7"></script>
     <script src="sources/js/settings-panel.js?v=4"></script>
     <script src="sources/js/shortcuts.js?v=7"></script>
     <script src="sources/js/layout.js?v=6"></script>
-    <script src="sources/js/boot.js?v=6"></script>
-    <script type="module" src="sources/js/editor-codemirror.js?v=9"></script>
+    <script src="sources/js/ide-settings.js?v=1"></script>
+    <script src="sources/js/boot.js?v=7"></script>
+    <script type="module" src="sources/js/editor-codemirror.js?v=10"></script>
   </body>
 </html>

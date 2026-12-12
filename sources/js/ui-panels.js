@@ -153,7 +153,7 @@ let searchDebounceTimer = null;
 
 function openSearchModal() {
   if (!currentRoot) {
-    alert("Сначала откройте проект.");
+    showAlert("Сначала откройте проект.");
     return;
   }
   switchSection("search");
@@ -343,18 +343,16 @@ async function replaceInFile(path) {
   const replacement = replaceQuery.value;
   if (!query) return;
   if (query === replacement) {
-    alert("Строки поиска и замены совпадают.");
+    showAlert("Строки поиска и замены совпадают.");
     return;
   }
 
   const tab = openTabs.find((t) => t.root && t.path === path);
   if (tab && tab.isDirty) {
-    if (
-      !confirm(
-        `Файл ${path} имеет несохранённые изменения. Замена перезапишет его на диске. Продолжить?`,
-      )
-    )
-      return;
+    const ok = await showConfirm(
+      `Файл ${path} имеет несохранённые изменения. Замена перезапишет его на диске. Продолжить?`,
+    );
+    if (!ok) return;
   }
 
   const options = {
@@ -402,7 +400,7 @@ async function runReplaceAll() {
   const replacement = replaceQuery.value;
   if (!query) return;
   if (query === replacement) {
-    alert("Строки поиска и замены совпадают.");
+    showAlert("Строки поиска и замены совпадают.");
     return;
   }
 
@@ -417,7 +415,11 @@ async function runReplaceAll() {
   if (dirtyTabs.length > 0) {
     confirmMsg += `\n\n⚠ Внимание: ${dirtyTabs.length} открытых файлов имеют несохранённые изменения. Их правки могут быть перезаписаны.`;
   }
-  if (!confirm(confirmMsg)) return;
+  const ok = await showConfirm(confirmMsg, {
+    type: "warning",
+    title: "Заменить всё",
+  });
+  if (!ok) return;
 
   showReplaceStatus("Замена в проекте...", "#e8b543");
 
