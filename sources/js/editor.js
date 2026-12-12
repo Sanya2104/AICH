@@ -19,7 +19,6 @@ function getEditorSelection() {
   if (isCmActive()) return window.cm.instance.getSelection();
   const from = codeInput.selectionStart;
   const to = codeInput.selectionEnd;
-  // ★ ФИКС: приведение к единому контракту { text, from, to }
   return { text: codeInput.value.slice(from, to), from, to };
 }
 function getEditorSelectionLineRange() {
@@ -236,8 +235,10 @@ async function saveCurrentFile() {
       saveBtn.textContent = originalText;
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
-    if (!isExternal && typeof refreshGit === "function") {
-      refreshGit().catch(() => {});
+
+    // ★ Используем ЛЕГКОВЕСНОЕ обновление бейджа
+    if (!isExternal && typeof refreshGitBadgeOnly === "function") {
+      refreshGitBadgeOnly().catch(() => {});
     }
   } catch (e) {
     alert("Ошибка: " + (e.message || e));

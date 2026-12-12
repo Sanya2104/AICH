@@ -45,6 +45,27 @@ function clearGitView() {
   updateGitBadge();
 }
 
+// ★ Легковесное обновление только статуса и бейджа (без истории)
+async function refreshGitBadgeOnly() {
+  if (!currentRoot || gitLoading) return;
+  try {
+    const res = await window.ipcCall("git-status", { root: currentRoot });
+    if (res.ok && res.data) {
+      gitStatusCache = res.data;
+      updateGitBadge();
+      // Если сейчас открыт раздел Git — обновляем и список файлов
+      if (currentSection === "git" && gitStatusCache.isRepo) {
+        const branchEl = document.getElementById("gitBranch");
+        if (branchEl)
+          branchEl.textContent = "🌿 " + (gitStatusCache.branch || "—");
+        renderGitFiles();
+      }
+    }
+  } catch (e) {
+    console.warn("refreshGitBadgeOnly failed:", e);
+  }
+}
+
 async function refreshGit() {
   if (gitLoading) return;
   const branchEl = document.getElementById("gitBranch");
@@ -55,7 +76,6 @@ async function refreshGit() {
 
   if (!filesEl) return;
 
-  // ★ ФИКС: запоминаем контекст запроса
   const requestedRoot = currentRoot;
 
   if (!requestedRoot) {
@@ -77,7 +97,6 @@ async function refreshGit() {
 
     const res = await window.ipcCall("git-status", { root: requestedRoot });
 
-    // ★ ФИКС: игнорируем устаревший ответ
     if (currentRoot !== requestedRoot) return;
 
     if (!res.ok) {
@@ -89,7 +108,6 @@ async function refreshGit() {
       return;
     }
 
-    // ★ ФИКС: проверка структуры ответа
     if (!res.data || typeof res.data !== "object") {
       filesEl.innerHTML =
         '<div class="git-empty git-error">Некорректный ответ от git.</div>';
@@ -157,7 +175,6 @@ async function refreshGit() {
       gitSelectedPath = null;
     }
   } finally {
-    // ★ ФИКС: сбрасываем gitLoading только если это был наш запрос
     if (currentRoot === requestedRoot) {
       gitLoading = false;
       updateGitBadge();
@@ -172,7 +189,7 @@ async function loadGitHistory(root) {
   try {
     const res = await window.ipcCall("git-log", { root });
 
-    if (currentRoot !== root) return; // Устаревший ответ
+    if (currentRoot !== root) return;
 
     if (!res.ok) {
       historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка загрузки истории: ${escapeHtml(String(res.data))}</div>`;
@@ -297,7 +314,6 @@ function renderGitFiles() {
 
     const stat = document.createElement("span");
     stat.className = "git-file-stat";
-    // ★ ФИКС: безопасное приведение чисел
     const add = Number(f.additions) || 0;
     const del = Number(f.deletions) || 0;
     if (add || del) {
@@ -337,7 +353,6 @@ async function selectGitFile(path) {
       path: requestedPath,
     });
 
-    // ★ ФИКС: игнорируем устаревший ответ
     if (currentRoot !== requestedRoot || gitSelectedPath !== requestedPath)
       return;
 
@@ -462,6 +477,7 @@ function renderGitDiff(container, diffText) {
 })();
 
 window.refreshGit = refreshGit;
+window.refreshGitBadgeOnly = refreshGitBadgeOnly;
 window.clearGitView = clearGitView;
 window.updateGitBadge = updateGitBadge;
 window.toggleGitHistory = toggleGitHistory;

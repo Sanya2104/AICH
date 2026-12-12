@@ -348,7 +348,6 @@ async function promptRename(pathStr, kind) {
       return;
     }
 
-    // ★ ФИКС: проверка префикса пути
     const prefix = pathStr + "/";
     for (const tab of openTabs) {
       if (!tab.root) continue;
@@ -713,8 +712,9 @@ async function refreshFromDisk(changedPaths) {
     } catch {}
   }
 
-  if (currentRoot && typeof refreshGit === "function") {
-    refreshGit().catch(() => {});
+  // ★ Используем ЛЕГКОВЕСНОЕ обновление бейджа (без истории)
+  if (currentRoot && typeof refreshGitBadgeOnly === "function") {
+    refreshGitBadgeOnly().catch(() => {});
   }
 }
 
