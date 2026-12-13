@@ -188,7 +188,14 @@ export async function analyzeProject(
   }
   if (!answer) throw new Error("Не удалось получить ответ");
   progress("done", "Готово");
-  return { answer, reasoning, provider, providerName, model, filesUsed: usedFiles };
+  return {
+    answer,
+    reasoning,
+    provider,
+    providerName,
+    model,
+    filesUsed: usedFiles,
+  };
 }
 
 function makeBatches(files) {
@@ -416,7 +423,7 @@ export async function analyzeProjectFull(
     console.warn("Финальный запрос упал, используем fallback:", e.message);
 
     answer =
-      "⚠ **Не удалось сгенерировать красивый итоговый ответ из-за лимитов API.**\n\n" +
+      "⚠️ **Не удалось сгенерировать красивый итоговый ответ из-за лимитов API.**\n\n" +
       "Но аудит файлов прошел успешно! Вот список найденных проблем:\n\n" +
       combined;
     reasoning = "";

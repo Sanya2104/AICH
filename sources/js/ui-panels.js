@@ -413,7 +413,7 @@ async function runReplaceAll() {
   const dirtyTabs = openTabs.filter((t) => t.root && t.isDirty);
   let confirmMsg = `Заменить все вхождения "${query}" на "${replacement}" во всех файлах проекта?`;
   if (dirtyTabs.length > 0) {
-    confirmMsg += `\n\n⚠ Внимание: ${dirtyTabs.length} открытых файлов имеют несохранённые изменения. Их правки могут быть перезаписаны.`;
+    confirmMsg += `\n\n⚠️ Внимание: ${dirtyTabs.length} открытых файлов имеют несохранённые изменения. Их правки могут быть перезаписаны.`;
   }
   const ok = await showConfirm(confirmMsg, {
     type: "warning",

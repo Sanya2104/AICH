@@ -100,7 +100,7 @@ function renderAgentCard(msg) {
     ) {
       const warn = document.createElement("div");
       warn.className = "action-warning";
-      warn.textContent = "⚠ Критичный файл AICH — потребуется перезапуск";
+      warn.textContent = "⚠️ Критичный файл AICH — потребуется перезапуск";
       body.appendChild(warn);
     }
   }

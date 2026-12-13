@@ -1,6 +1,6 @@
 // sources/js/editor-preview-md.js
 // MD-preview: рендер Markdown (через renderMarkdown из chat.js) в отдельной панели.
-// Открывается/закрывается кнопкой «👁 Preview» для активного .md / .markdown.
+// Открывается/закрывается кнопкой «👓 Preview» для активного .md / .markdown.
 // xmlEscapeHtml берётся из core.js — файл не зависит от XML-preview.
 
 // ============ Состояние ============

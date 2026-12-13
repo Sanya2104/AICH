@@ -8,7 +8,7 @@
 const DIALOG_ICONS = {
   info: "ℹ️",
   error: "❌",
-  warning: "⚠️",
+  warning: "⚠️️",
   success: "✅",
   question: "❓",
   prompt: "✏️",
@@ -48,7 +48,7 @@ function _detectAlertType(msg) {
     /\b(ошибка|error|failed|не удалось|не получилось)\b/i.test(s.slice(0, 80))
   )
     return "error";
-  if (/^(Внимание|⚠|Warning|WARNING)/i.test(s)) return "warning";
+  if (/^(Внимание|⚠️|Warning|WARNING)/i.test(s)) return "warning";
   if (/^(Готово|Успешно|Сохранено|✓|✅)/i.test(s)) return "success";
   return "info";
 }

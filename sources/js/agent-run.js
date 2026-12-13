@@ -89,7 +89,7 @@ function buildPriorAgentContext() {
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" +
     "📋 КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ В ЭТОЙ СЕССИИ:\n" +
     lines.join("\n") +
-    "\n\n⚠️ ФАЙЛЫ ИЗ СПИСКА УЖЕ У ТЕБЯ В КОНТЕКСТЕ. НЕ ПЕРЕЧИТЫВАЙ ИХ. " +
+    "\n\n⚠️️ ФАЙЛЫ ИЗ СПИСКА УЖЕ У ТЕБЯ В КОНТЕКСТЕ. НЕ ПЕРЕЧИТЫВАЙ ИХ. " +
     "СРАЗУ ПЕРЕХОДИ К apply_patch ИЛИ write_file.\n" +
     "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
   );
@@ -166,7 +166,8 @@ async function runAgent(task, preferredProvider) {
       if (npmRes.ok && npmRes.data) {
         const d = npmRes.data;
         const lines = [];
-        if (d.packageManager) lines.push(`Пакетный менеджер: ${d.packageManager}`);
+        if (d.packageManager)
+          lines.push(`Пакетный менеджер: ${d.packageManager}`);
         const scripts = Array.isArray(d.scripts) ? d.scripts : [];
         if (scripts.length) {
           const pm = d.packageManager || "npm";
@@ -238,7 +239,7 @@ async function runAgent(task, preferredProvider) {
         if (nudgeCount < 3) {
           nudgeCount++;
           updateAgentLog(
-            `⚠ Прочитано ${totalReads} фрагментов. Требую действие. Пинок ${nudgeCount}/3.`,
+            `⚠️ Прочитано ${totalReads} фрагментов. Требую действие. Пинок ${nudgeCount}/3.`,
           );
           history.push({
             role: "user",
@@ -257,7 +258,7 @@ async function runAgent(task, preferredProvider) {
         if (nudgeCount < 3) {
           nudgeCount++;
           updateAgentLog(
-            `⚠ ${idleStreak} шагов без изменений. Пинок ${nudgeCount}/3.`,
+            `⚠️ ${idleStreak} шагов без изменений. Пинок ${nudgeCount}/3.`,
           );
           history.push({
             role: "user",
@@ -289,7 +290,7 @@ async function runAgent(task, preferredProvider) {
             nudgeCount++;
             const file = tail[0].split(":")[1];
             updateAgentLog(
-              `⚠ Зацикливание на read_file("${file}"). Пинок ${nudgeCount}/3.`,
+              `⚠️ Зацикливание на read_file("${file}"). Пинок ${nudgeCount}/3.`,
             );
             history.push({
               role: "user",
@@ -349,7 +350,7 @@ async function runAgent(task, preferredProvider) {
         if (isDuplicateRead && nudgeCount < 3) {
           nudgeCount++;
           updateAgentLog(
-            `⚠ Повторное чтение заблокировано. Пинок ${nudgeCount}/3.`,
+            `⚠️ Повторное чтение заблокировано. Пинок ${nudgeCount}/3.`,
           );
           history.push({
             role: "user",
@@ -362,7 +363,7 @@ async function runAgent(task, preferredProvider) {
         if (isInvalidJson && nudgeCount < 3) {
           nudgeCount++;
           updateAgentLog(
-            `⚠ Модель ответила текстом. Требую JSON. Пинок ${nudgeCount}/3.`,
+            `⚠️ Модель ответила текстом. Требую JSON. Пинок ${nudgeCount}/3.`,
           );
           history.push({
             role: "user",
@@ -375,7 +376,7 @@ async function runAgent(task, preferredProvider) {
         if (isProvidersDown && stepRetries < MAX_STEP_RETRIES) {
           stepRetries++;
           const wait = stepRetries === 1 ? 6000 : 12000;
-          updateAgentLog(`⚠ Провайдеры заняты. Жду ${wait / 1000}с...`);
+          updateAgentLog(`⚠️ Провайдеры заняты. Жду ${wait / 1000}с...`);
           await new Promise((r) => setTimeout(r, wait));
           if (step > 0) step--;
           continue;
@@ -422,7 +423,7 @@ async function runAgent(task, preferredProvider) {
 
         if (isRefusal && nudgeCount < 3) {
           nudgeCount++;
-          updateAgentLog(`⚠ Модель отказалась. Пинок ${nudgeCount}/3.`);
+          updateAgentLog(`⚠️ Модель отказалась. Пинок ${nudgeCount}/3.`);
           history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
@@ -436,7 +437,7 @@ async function runAgent(task, preferredProvider) {
 
         if (emptyMessage && !emptyDoneNudged) {
           emptyDoneNudged = true;
-          updateAgentLog("⚠ Агент вернул «готово» без описания.");
+          updateAgentLog("⚠️ Агент вернул «готово» без описания.");
           history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
@@ -481,7 +482,9 @@ async function runAgent(task, preferredProvider) {
           toolAction.action === "run_shell"
             ? `выполнить команду:\n\n$ ${String(toolAction.command || "")}`
             : `${toolAction.action === "write_file" ? "записать" : "изменить"} файл:\n\n${toolAction.path || ""}`;
-        updateAgentLog("⛔ Требуется разрешение пользователя (режим «Только чтение»)");
+        updateAgentLog(
+          "⛔ Требуется разрешение пользователя (режим «Только чтение»)",
+        );
         const ok = await showConfirm(
           `Включён режим «Только чтение».\n\n` +
             `Агент хочет ${what}\n\n` +
@@ -535,7 +538,7 @@ async function runAgent(task, preferredProvider) {
 
       if (isCriticalSelfEdit(toolAction)) {
         const canProceed = await showConfirm(
-          `⚠ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
+          `⚠️ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
             `• После применения потребуется перезапуск (🔄)\n\n` +
             `Режим «⚡ Без подтверждений» НЕ отключает это подтверждение.\n\nПродолжить?`,
           { type: "error", title: "Изменение критичного файла" },
@@ -599,14 +602,16 @@ async function runAgent(task, preferredProvider) {
           updateCardStatus(
             toolAction,
             "done",
-            "⚠ Перезаписано теми же данными (" + execMeta.newLength + " симв.)",
+            "⚠️ Перезаписано теми же данными (" +
+              execMeta.newLength +
+              " симв.)",
             false,
           );
           history.push({ role: "user", content: resultText });
           if (!sameContentNudgeUsed) {
             sameContentNudgeUsed = true;
             nudgeCount++;
-            updateAgentLog("⚠ Файл перезаписан теми же данными.");
+            updateAgentLog("⚠️ Файл перезаписан теми же данными.");
             history.push({
               role: "user",
               content: `🚨 Ты перезаписал файл ТЕМИ ЖЕ ДАННЫМИ (длина не изменилась: ${execMeta.newLength} симв.). Это НЕ считается обновлением. Перепиши файл с РЕАЛЬНЫМИ изменениями.`,
@@ -632,7 +637,7 @@ async function runAgent(task, preferredProvider) {
         }
         if (isCriticalSelfEdit(toolAction)) {
           projectProgressEl.textContent =
-            "⚠ Изменён " + toolAction.path + " — требуется перезапуск (🔄)";
+            "⚠️ Изменён " + toolAction.path + " — требуется перезапуск (🔄)";
         }
         history.push({ role: "user", content: resultText });
         consecutiveErrors = 0;
@@ -683,7 +688,7 @@ async function runAgent(task, preferredProvider) {
         const attempt = retryByKey[retryKey];
         let strategyHint = "";
         if (attempt === 1) {
-          strategyHint = `\n\n⚠ ПОПЫТКА ${attempt}/${MAX_RETRY_PER_ACTION}. Проанализируй ошибку и попробуй СНОВА.`;
+          strategyHint = `\n\n⚠️ ПОПЫТКА ${attempt}/${MAX_RETRY_PER_ACTION}. Проанализируй ошибку и попробуй СНОВА.`;
         } else if (attempt === 2) {
           let alternative = "";
           if (toolAction.action === "apply_patch") {
@@ -693,12 +698,14 @@ async function runAgent(task, preferredProvider) {
           } else if (toolAction.action === "read_file") {
             alternative = `\n\n🔄 СМЕНИ СТРАТЕГИЮ: read_file не работает. Используй list_dir или grep.`;
           }
-          strategyHint = `\n\n⚠ ПОПЫТКА ${attempt}/${MAX_RETRY_PER_ACTION}.${alternative}`;
+          strategyHint = `\n\n⚠️ ПОПЫТКА ${attempt}/${MAX_RETRY_PER_ACTION}.${alternative}`;
         } else {
           strategyHint = `\n\n🚨 ПОСЛЕДНЯЯ ПОПЫТКА (${attempt}/${MAX_RETRY_PER_ACTION}). Используй совершенно другой подход.`;
         }
 
-        updateAgentLog(`⚠ Ошибка "${toolAction.action}" (попытка ${attempt}).`);
+        updateAgentLog(
+          `⚠️ Ошибка "${toolAction.action}" (попытка ${attempt}).`,
+        );
         history.push({
           role: "user",
           content: `ОШИБКА ${toolAction.action}: ${errText}${strategyHint}`,

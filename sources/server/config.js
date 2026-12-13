@@ -389,6 +389,7 @@ export const AGENT_SYSTEM_PROMPT =
   '  {"action":"apply_patch","path":"...","patches":[{"search":"...","replace":"..."}]}\n' +
   '  {"action":"write_file","path":"...","content":"..."}\n' +
   '  {"action":"verify_syntax","path":"..."}\n' +
+  '  {"action":"selftest","only":"syntax,assets"}\n' +
   '  {"action":"done","message":"..."}\n\n' +
   "Детали действий:\n" +
   "- read_file — читает файл. Файлы до 8000 символов читаются ЦЕЛИКОМ. " +

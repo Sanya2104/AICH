@@ -294,8 +294,7 @@ async function doReadFile(root, toolAction, readFragments) {
       totalLen <= AGENT_TOOL_RESULT_MAX &&
       Array.isArray(readFragments) &&
       readFragments.some(
-        (k) =>
-          typeof k === "string" && k.startsWith(`${toolAction.path}:`),
+        (k) => typeof k === "string" && k.startsWith(`${toolAction.path}:`),
       )
     ) {
       throw new Error(
@@ -331,7 +330,7 @@ async function doReadFile(root, toolAction, readFragments) {
 
     let text = `Файл ${toolAction.path} [ЧАСТЬ ${currentPart}/${totalParts}, всего ${totalLen} симв.]:\n${sliced}`;
     if (isTruncated) {
-      text += `\n\n⚠️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ (символы ${realOffset}–${Math.min(realOffset + limit, totalLen)} из ${totalLen}).`;
+      text += `\n\n⚠️️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ (символы ${realOffset}–${Math.min(realOffset + limit, totalLen)} из ${totalLen}).`;
       text += `\n→ Продолжение: read_file с "offset": ${realOffset + limit}.`;
     } else {
       text += `\n\n✓ Это последняя часть. Файл прочитан полностью.`;
@@ -587,7 +586,7 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
   const isCritical =
     isSelfEdit && SELF_CRITICAL_FILES.has(path.basename(relPath));
   const restartNote = isCritical
-    ? " ⚠ Требуется перезапуск AICH (кнопка 🔄)."
+    ? " ⚠️ Требуется перезапуск AICH (кнопка 🔄)."
     : "";
   const text = `Файл ${relPath}: применено патчей ${applied.length} из ${patches.length}. Размер: ${currentContent.length} → ${newContent.length} (${delta >= 0 ? "+" : ""}${delta}).${restartNote}`;
   return {
@@ -643,7 +642,7 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   const isCritical =
     isSelfEdit && SELF_CRITICAL_FILES.has(path.basename(relPath));
   const restartNote = isCritical
-    ? " ⚠ Требуется перезапуск AICH (кнопка 🔄)."
+    ? " ⚠️ Требуется перезапуск AICH (кнопка 🔄)."
     : "";
   const text = `Файл ${relPath} ${oldContent !== null ? "перезаписан" : "создан"}. Символов: ${content.length}.${restartNote}`;
   return {
@@ -689,9 +688,7 @@ function doRunShell(root, toolAction, signal) {
     }
 
     const isWin = process.platform === "win32";
-    const shell = isWin
-      ? (process.env.ComSpec || "cmd.exe")
-      : "/bin/bash";
+    const shell = isWin ? process.env.ComSpec || "cmd.exe" : "/bin/bash";
     const args = isWin ? ["/c", command] : ["-c", command];
 
     let proc;
@@ -785,7 +782,7 @@ function doRunShell(root, toolAction, signal) {
         if (stderr) body += `\nSTDERR:\n${stderr}`;
         if (!stdout && !stderr) body += "\n(без вывода)";
         if (truncated)
-          body += `\n\n⚠ Вывод обрезан (${RUN_SHELL_OUTPUT_MAX} симв.).`;
+          body += `\n\n⚠️ Вывод обрезан (${RUN_SHELL_OUTPUT_MAX} симв.).`;
         const text = head + body;
         resolve({
           text,
@@ -799,6 +796,41 @@ function doRunShell(root, toolAction, signal) {
       });
     });
   });
+}
+
+// Самопроверка проекта без окна. Даёт агенту объективный сигнал «не сломал»:
+// синтаксис, ресурсы, DOM-контракт, CSS, fs, поиск, npm, git, парсинг действий.
+async function doSelftest(root, appRoot, toolAction) {
+  // Самопроверка проверяет сам AICH, а не открытый проект. Если открыт другой
+  // проект — подсказываем, как проверить его (npm test через run_shell).
+  if (appRoot && path.resolve(root) !== path.resolve(appRoot)) {
+    return {
+      text:
+        `Самопроверка AICH проверяет только сам редактор (${appRoot}).\n` +
+        `Открытый проект: ${root}.\n\n` +
+        `Для проверки проекта используй run_shell с его собственными тестами:\n` +
+        `  • npm test / npm run build / npm run lint — если есть в package.json\n` +
+        `  • node --check <файл> — синтаксис отдельного JS\n` +
+        `  • git diff --stat — что изменено`,
+      meta: { action: "selftest", skipped: true },
+    };
+  }
+  const { runSelftest, formatSelftest } = await import("./selftest.js");
+  const only = toolAction.only ? String(toolAction.only) : null;
+  const report = await runSelftest({ only });
+  const summary = report.ok
+    ? `Самопроверка пройдена: ${report.passed} проверок, 0 провалов.`
+    : `Самопроверка НЕ пройдена: ${report.failed} провалов из ${report.passed + report.failed}.`;
+  return {
+    text: summary + "\n\n" + formatSelftest(report),
+    meta: {
+      action: "selftest",
+      ok: report.ok,
+      passed: report.passed,
+      failed: report.failed,
+      failures: report.failures,
+    },
+  };
 }
 
 export async function agentExecute(
@@ -825,11 +857,13 @@ export async function agentExecute(
       return await doWriteFile(root, toolAction, appRoot, signal);
     case "run_shell":
       return await doRunShell(root, toolAction, signal);
+    case "selftest":
+      return await doSelftest(root, appRoot, toolAction);
     default:
       throw new Error(
         "Неизвестное действие: " +
           action +
-          ". Используй одну из форм: read_file, list_dir, grep, run_shell, apply_patch, write_file, verify_syntax, done.",
+          ". Используй одну из форм: read_file, list_dir, grep, run_shell, apply_patch, write_file, verify_syntax, selftest, done.",
       );
   }
 }

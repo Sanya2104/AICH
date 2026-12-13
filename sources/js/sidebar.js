@@ -404,7 +404,7 @@ async function doDelete(pathStr, kind) {
 
   let msg = `Удалить ${kind === "folder" ? "папку" : "файл"} "${pathStr}"?`;
   if (dirtyCount > 0) {
-    msg += `\n\n⚠ ${dirtyCount} открытых вкладок с несохранёнными изменениями будут закрыты без сохранения.`;
+    msg += `\n\n⚠️ ${dirtyCount} открытых вкладок с несохранёнными изменениями будут закрыты без сохранения.`;
   }
   const ok = await showConfirm(msg, { type: "error", title: "Удаление" });
   if (!ok) return;

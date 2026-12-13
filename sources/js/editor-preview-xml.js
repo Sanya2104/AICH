@@ -1040,7 +1040,7 @@ function renderXmlPreview() {
   if (res.kind === "layout") {
     if (infoEl) {
       const warnSuffix = res.warnings.length
-        ? ` · ⚠ ${res.warnings.length} упрощ.`
+        ? ` · ⚠️ ${res.warnings.length} упрощ.`
         : "";
       infoEl.textContent = `Layout · ${res.rootTag}${warnSuffix}`;
       infoEl.title = res.warnings.join("\n");

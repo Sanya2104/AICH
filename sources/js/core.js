@@ -275,7 +275,7 @@ function setAgentMode(mode) {
 // ★ UI: кастомный дропдаун режима агента + кнопка размышления
 const AGENT_MODE_LABELS = {
   off: "🤖 Агент выключен",
-  read: "👁 Только чтение",
+  read: "👓 Только чтение",
   ask: "✅ Запрашивать",
   auto: "⚡ Без подтверждений",
 };
@@ -284,11 +284,9 @@ function updateAgentModeUI() {
     agentModeSelectEl.dataset.mode = agentMode;
     const label = agentModeSelectEl.querySelector(".dd-label");
     if (label) label.textContent = AGENT_MODE_LABELS[agentMode] || agentMode;
-    agentModeSelectEl
-      .querySelectorAll(".dd-item")
-      .forEach((item) => {
-        item.classList.toggle("selected", item.dataset.value === agentMode);
-      });
+    agentModeSelectEl.querySelectorAll(".dd-item").forEach((item) => {
+      item.classList.toggle("selected", item.dataset.value === agentMode);
+    });
   }
   if (thinkToggleBtn) {
     thinkToggleBtn.classList.toggle("active", thinkingEnabled);
@@ -674,9 +672,7 @@ async function restoreSession() {
     const el = document.getElementById("agentMaxSteps");
     if (el) el.value = String(saved.agentMaxSteps);
   }
-  if (
-    ["off", "read", "ask", "auto"].includes(saved.agentMode)
-  ) {
+  if (["off", "read", "ask", "auto"].includes(saved.agentMode)) {
     setAgentMode(saved.agentMode);
   } else if (saved.agentMode === true) {
     // Миграция со старого булева флага (agentModeEl.checked)

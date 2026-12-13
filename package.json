@@ -5,7 +5,9 @@
   "main": "index.js",
   "type": "module",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "test": "node index.js --selftest",
+    "check": "node index.js --selftest=syntax,assets,dom-contract,css,config"
   },
   "keywords": [
     "ai",

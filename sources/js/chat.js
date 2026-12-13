@@ -150,7 +150,11 @@ function safeMarkdownUrl(url) {
   if (!u) return null;
   // Запрещаем кавычки/пробелы/управляющие символы: url уже прошёл escapeHtml,
   // но &quot; внутри href="..." браузер декодирует обратно в кавычку.
-  if (/[\s"'<>`\u0000-\u001f\u007f]/.test(u) || /&quot;|&#39;|&lt;|&gt;/i.test(u)) return null;
+  if (
+    /[\s"'<>`\u0000-\u001f\u007f]/.test(u) ||
+    /&quot;|&#39;|&lt;|&gt;/i.test(u)
+  )
+    return null;
   if (/^data:image\/(png|jpeg|jpg|gif|webp);/i.test(u)) return u;
   if (/^(https?:|mailto:)/i.test(u)) return u;
   if (u.startsWith("#")) return u;
@@ -515,7 +519,7 @@ function renderMessage(msg, idx) {
   if (msg.role === "assistant" && !msg.isPending) {
     meta.classList.add("meta-top");
     const parts = [];
-    if (msg.isError) parts.push("⚠ Ошибка");
+    if (msg.isError) parts.push("⚠️ Ошибка");
     else parts.push("🤖 AI");
     const modelLabel = msg.model || msg.providerName || msg.provider;
     if (modelLabel) parts.push(modelLabel);
