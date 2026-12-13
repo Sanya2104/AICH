@@ -227,6 +227,16 @@ async function processIpcMessage(req, webview, appRoot) {
         reply(true, { closing: true });
         setTimeout(() => process.exit(0), 300);
         return;
+      // ФИКС: регистрация разрешённого абсолютного пути без диалога.
+      //   Нужна при восстановлении внешних вкладок после рестарта,
+      //   иначе read-absolute-file вернёт «Доступ запрещён».
+      case "register-allowed-path": {
+        const p = String(payload.path || "").trim();
+        if (!p) throw new Error("Пустой путь");
+        registerAllowedPath(p);
+        result = { registered: true, path: path.resolve(p) };
+        break;
+      }
       case "list-files": {
         const root = await validateRoot(payload.root);
         result = await listFiles(root);

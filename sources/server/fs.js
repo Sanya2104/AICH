@@ -57,7 +57,7 @@ export async function loadAiIgnoreMatcher(root) {
     const hasSlash = p.includes("/");
     const escaped = p.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 
-    // ★ ФИКС №8: корректная обработка **
+    // ФИКС №8: корректная обработка **
     const withGlobs = escaped
       .replace(/\*\//g, "(?:[^/]+/)*") // **/ -> любой уровень каталогов
       .replace(/\*\*/g, ".*") // оставшиеся **
@@ -125,7 +125,7 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
         ...(await walkDir(full, root, depth + 1, counter, isIgnored, visited)),
       );
     } else if (entry.isSymbolicLink()) {
-      // ★ ФИКС №10: обработка symlink'ов
+      // ФИКС №10: обработка symlink'ов
       const realStat = await stat(full).catch(() => null);
       if (!realStat) continue;
 
@@ -209,7 +209,7 @@ export async function readFileInRoot(root, relPath) {
 export async function writeFileInRoot(root, relPath, content) {
   const fullPath = resolveInsideRoot(root, relPath);
   const data = String(content ?? "");
-  // ★ ФИКС №2: проверка размера в байтах, а не в символах.
+  // ФИКС №2: проверка размера в байтах, а не в символах.
   const byteLen = Buffer.byteLength(data, "utf-8");
   if (byteLen > MAX_SAVE_BYTES) {
     throw new Error(
@@ -262,7 +262,7 @@ export async function readImageInRoot(root, relPath) {
 }
 
 // ─── Абсолютные пути (Открыть файл…, внешние вкладки) ───
-// ★ ФИКС №1: whitelist абсолютных путей, полученных через pickFile.
+// ФИКС №1: whitelist абсолютных путей, полученных через pickFile.
 const allowedAbsolutePaths = new Set();
 
 export function registerAllowedPath(p) {
@@ -384,7 +384,7 @@ export async function fsCreateFileInRoot(root, relPath, content = "") {
   await assertNotRoot(root, full);
   await assertParentExists(full);
   await assertNotExists(full, "Файл");
-  // ★ ФИКС №9: атомарное создание через flag: 'wx' (защита от TOCTOU).
+  // ФИКС №9: атомарное создание через flag: 'wx' (защита от TOCTOU).
   try {
     await writeFile(full, String(content ?? ""), {
       encoding: "utf-8",

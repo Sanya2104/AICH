@@ -18,9 +18,9 @@ const DEFAULT_IDE_SETTINGS = {
   // ИИ
   agentMaxSteps: 40,
   showReasoning: true,
-  // ★ Список id провайдеров, которые пользователь выключил
+  // Список id провайдеров, которые пользователь выключил
   disabledProviders: [],
-  // ★ FreeLLMAPI (единый OpenAI-совместимый прокси)
+  // FreeLLMAPI (единый OpenAI-совместимый прокси)
   freeLlmApiEnabled: false,
   freeLlmApiBaseUrl: "",
   freeLlmApiKey: "",
@@ -28,7 +28,7 @@ const DEFAULT_IDE_SETTINGS = {
 
 window.ideSettings = { ...DEFAULT_IDE_SETTINGS };
 
-// ★ Список всех моделей на фронте. Должен совпадать с AI_PROVIDERS на бэкенде
+// Список всех моделей на фронте. Должен совпадать с AI_PROVIDERS на бэкенде
 // (по id). Имена — для отображения в настройках.
 const IDE_MODEL_LIST = [
   { id: "kilo-auto", name: "Kilo Auto" },
@@ -91,7 +91,7 @@ function getDisabledProvidersArray() {
   return Array.isArray(arr) ? arr.slice() : [];
 }
 
-// ★ Скрывает/показывает пункты в дропдауне #modelSelect (тулбар чата).
+// Скрывает/показывает пункты в дропдауне #modelSelect (тулбар чата).
 // FreeLLMAPI показывается только при настроенном прокси.
 // Если выбранная модель оказалась выключенной — переключаем на "auto".
 function applyProviderVisibility() {
@@ -287,7 +287,7 @@ function renderAISettings(root) {
 
   wrap.appendChild(makeHeader("ИИ", "Настройки агента и моделей"));
 
-  // ★ Выбор модели перенесён в тулбар чата (дропдаун #modelSelect)
+  // Выбор модели перенесён в тулбар чата (дропдаун #modelSelect)
   const providerGroup = document.createElement("div");
   providerGroup.className = "ide-settings-group";
 
@@ -303,7 +303,7 @@ function renderAISettings(root) {
 
   wrap.appendChild(providerGroup);
 
-  // ─── ★ Блок «Модели ИИ» ───
+  // ─── Блок «Модели ИИ» ───
   const modelsGroup = document.createElement("div");
   modelsGroup.className = "ide-settings-group";
 
@@ -365,12 +365,6 @@ function renderAISettings(root) {
 
   wrap.appendChild(modelsGroup);
 
-  // ★ Блок «Агент» удалён как дубль: лимит шагов жив в оверлее «⚙ Настройки ИИ»
-  // (единственный DOM-элемент #agentMaxSteps, его читает getAgentHardLimit),
-  // а показ размышлений больше не настраивается — блок 💭 показывается всегда,
-  // если модель вернула reasoning. Единственный переключатель «Размышление» —
-  // чип 🧠 под полем ввода.
-
   root.appendChild(wrap);
 }
 
@@ -382,6 +376,16 @@ function renderProxySettings(root) {
 
   const freeGroup = document.createElement("div");
   freeGroup.className = "ide-settings-group";
+
+  // Обновить статус на бэкенде после изменения прокси.
+  const refreshAfterProxyChange = () => {
+    applyProviderVisibility();
+    if (typeof refreshProvidersStatus === "function") {
+      try {
+        refreshProvidersStatus();
+      } catch {}
+    }
+  };
 
   // Включение
   const enableRow = document.createElement("div");
@@ -402,13 +406,7 @@ function renderProxySettings(root) {
   enableCb.onchange = () => {
     window.ideSettings.freeLlmApiEnabled = enableCb.checked;
     saveIdeSettings();
-    // ★ Показываем/скрываем пункт FreeLLMAPI в дропдауне модели (тулбар чата)
-    applyProviderVisibility();
-    if (typeof refreshProvidersStatus === "function") {
-      try {
-        refreshProvidersStatus();
-      } catch {}
-    }
+    refreshAfterProxyChange();
   };
   const enableSlider = document.createElement("span");
   enableSlider.className = "slider";
@@ -445,7 +443,7 @@ function renderProxySettings(root) {
   urlInput.onchange = () => {
     window.ideSettings.freeLlmApiBaseUrl = urlInput.value.trim();
     saveIdeSettings();
-    applyProviderVisibility();
+    refreshAfterProxyChange();
   };
   urlRight.appendChild(urlInput);
   urlRow.appendChild(urlLeft);
@@ -477,7 +475,7 @@ function renderProxySettings(root) {
   keyInput.onchange = () => {
     window.ideSettings.freeLlmApiKey = keyInput.value.trim();
     saveIdeSettings();
-    applyProviderVisibility();
+    refreshAfterProxyChange();
   };
   keyRight.appendChild(keyInput);
   keyRow.appendChild(keyLeft);
@@ -554,10 +552,15 @@ function makeNumberRow(key, label, hint, min, max, step) {
 
   const inp = document.createElement("input");
   inp.type = "number";
+  // id обязателен: getAgentHardLimit() (core.js) и applyIdeSettings()
+  // ищут поле по document.getElementById(key) — без него лимит всегда 40.
+  inp.id = key;
   inp.min = String(min);
   inp.max = String(max);
   inp.step = String(step);
-  inp.value = String(window.ideSettings[key] ?? min);
+  inp.value = String(
+    window.ideSettings[key] ?? (key === "agentMaxSteps" ? 40 : min),
+  );
   inp.onchange = () => {
     let v = parseInt(inp.value, 10);
     if (!Number.isFinite(v)) v = min;

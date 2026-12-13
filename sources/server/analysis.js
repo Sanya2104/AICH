@@ -158,7 +158,7 @@ export async function analyzeProject(
   let answer = null;
   let reasoning = "";
   let usedFiles = [];
-  // ★ Кто реально ответил — нужно для подписи модели в чате
+  // Кто реально ответил — нужно для подписи модели в чате
   let provider = "";
   let providerName = "";
   let model = "";
@@ -394,13 +394,13 @@ export async function analyzeProjectFull(
 
   let answer = null;
   let reasoning = "";
-  // ★ Кто реально ответил — нужно для подписи модели в чате
+  // Кто реально ответил — нужно для подписи модели в чате
   let provider = "";
   let providerName = "";
   let model = "";
 
   try {
-    // ★ УМЕНЬШИЛИ max_tokens до 4096 (для скорости)
+    // УМЕНЬШИЛИ max_tokens до 4096 (для скорости)
     const r = await callAI(
       SYSTEM_PROMPT,
       finalPrompt,

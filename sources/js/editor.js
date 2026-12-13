@@ -238,7 +238,7 @@ async function saveCurrentFile() {
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
 
-    // ★ Используем ЛЕГКОВЕСНОЕ обновление бейджа
+    // Используем ЛЕГКОВЕСНОЕ обновление бейджа
     if (!isExternal && typeof refreshGitBadgeOnly === "function") {
       refreshGitBadgeOnly().catch(() => {});
     }

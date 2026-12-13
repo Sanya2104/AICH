@@ -106,7 +106,7 @@ export async function runNpmScript(root, name, job, progress) {
       aborted = true;
       try {
         if (isWin) {
-          // ★ На Windows убиваем всё дерево процессов (cmd.exe + node)
+          // На Windows убиваем всё дерево процессов (cmd.exe + node)
           spawn("taskkill", ["/pid", proc.pid, "/T", "/F"], {
             windowsHide: true,
           });

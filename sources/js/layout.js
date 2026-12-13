@@ -73,7 +73,7 @@ function setLayout(mode) {
     sec.classList.add("layout-" + mode);
   }
 
-  // ★ ФИКС: проверка window.cm и requestMeasure
+  // ФИКС: проверка window.cm и requestMeasure
   if (
     typeof window !== "undefined" &&
     window.cm &&

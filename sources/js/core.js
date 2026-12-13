@@ -158,11 +158,11 @@ let msgId = 0;
 let expandedFolders = new Set();
 let busy = false;
 let agentRunning = false;
-// ★ Режим агента: "off" | "read" | "ask" | "auto"
+// Режим агента: "off" | "read" | "ask" | "auto"
 //   read — только чтение файлов; ask — каждое изменение подтверждается;
 //   auto — изменения выполняются сразу.
 let agentMode = "off";
-// ★ Размышление модели (кнопка-переключатель в тулбаре ввода)
+// Размышление модели (кнопка-переключатель в тулбаре ввода)
 let thinkingEnabled = false;
 let selfEdit = false;
 let currentSessionId = "";
@@ -179,18 +179,14 @@ const SELF_CRITICAL_BASENAMES = new Set([
 ]);
 
 const pending = new Map();
-const AGENT_BASE_STEPS = 15;
 const AGENT_HARD_LIMIT_DEFAULT = 40;
 const AGENT_HARD_LIMIT_MAX = 100;
 const AGENT_LOOP_WINDOW = 3;
-const AGENT_IDLE_LIMIT = 25;
-const AGENT_PROGRESS_WINDOW = 5;
 const AGENT_CONTEXT_CHARS_LIMIT = 40_000;
 const CHAT_INPUT_MAX_HEIGHT = 240;
 const PATCH_PREVIEW_CHARS = 1200;
 const TOKENS_WARN = 4000;
 const TOKENS_DANGER = 8000;
-const COLLAPSE_CODE_LINES = 15;
 const SUMMARY_KEEP_LAST = 6;
 
 const IPC_TIMEOUT_MS = 3_600_000;
@@ -216,7 +212,7 @@ let progressTimer = null;
 let progressStartedAt = 0;
 
 // ============ Helpers ============
-// ★ Выбор модели — кастомный дропдаун #modelSelect (data-model), в тулбаре чата
+// Выбор модели — кастомный дропдаун #modelSelect (data-model), в тулбаре чата
 function getModelSelect() {
   return document.getElementById("modelSelect");
 }
@@ -246,7 +242,7 @@ function applyModelUI() {
 function getPreferredProvider() {
   const v = getModel();
   if (v === "auto") return null;
-  // ★ Если выбранная модель выключена в настройках — считаем, что выбран auto
+  // Если выбранная модель выключена в настройках — считаем, что выбран auto
   const arr = window.ideSettings?.disabledProviders;
   if (Array.isArray(arr) && arr.includes(v)) return null;
   return v;
@@ -272,7 +268,7 @@ function setAgentMode(mode) {
   if (typeof updateAgentModeUI === "function") updateAgentModeUI();
   if (typeof updateChatAttachChip === "function") updateChatAttachChip();
 }
-// ★ UI: кастомный дропдаун режима агента + кнопка размышления
+// UI: кастомный дропдаун режима агента + кнопка размышления
 const AGENT_MODE_LABELS = {
   off: "🤖 Агент выключен",
   read: "👓 Только чтение",
@@ -297,13 +293,30 @@ function updateAgentModeUI() {
   }
 }
 function getAgentHardLimit() {
+  // 1) Живой DOM-элемент (#agentMaxSteps) — приоритет: если пользователь
+  //    открыл подтаб «ИИ» в Настройках IDE, значение в input самое
+  //    актуальное (change-событие могло ещё не отработать в localStorage).
   const el = document.getElementById("agentMaxSteps");
-  const val = el ? parseInt(el.value, 10) : NaN;
-  if (!Number.isFinite(val) || val < 5) return AGENT_HARD_LIMIT_DEFAULT;
-  return Math.min(val, AGENT_HARD_LIMIT_MAX);
+  if (el) {
+    const val = parseInt(el.value, 10);
+    if (Number.isFinite(val) && val >= 5) {
+      return Math.min(val, AGENT_HARD_LIMIT_MAX);
+    }
+  }
+  // 2) ИСПРАВЛЕНИЕ БАГА «лимит всегда 40»: DOM-элемента нет — читаем
+  //    сохранённое значение из IDE-настроек (localStorage aich.ideSettings.v1).
+  //    Раньше здесь всегда возвращался AGENT_HARD_LIMIT_DEFAULT (40),
+  //    игнорируя выбор пользователя. Это происходило, если пользователь
+  //    НЕ открывал подтаб «ИИ» в текущей сессии — а это 95% времени.
+  const saved = Number(window.ideSettings && window.ideSettings.agentMaxSteps);
+  if (Number.isFinite(saved) && saved >= 5) {
+    return Math.min(saved, AGENT_HARD_LIMIT_MAX);
+  }
+  // 3) Совсем нет данных — безопасный дефолт.
+  return AGENT_HARD_LIMIT_DEFAULT;
 }
 
-// ★ Конфиг FreeLLMAPI (используется во всех AI-запросах)
+// Конфиг FreeLLMAPI (используется во всех AI-запросах)
 function getFreeLlmApiConfig() {
   const s = window.ideSettings || {};
   if (!s.freeLlmApiEnabled) return null;
@@ -436,7 +449,7 @@ window.onIpcResponse = (id, ok, data) => {
 };
 
 window.onIpcProgress = (id, phase, msg) => {
-  // ★ npm-скрипты: отдельный канал вывода (в модалку #npmRunOutput).
+  // npm-скрипты: отдельный канал вывода (в модалку #npmRunOutput).
   if (phase === "npm-output") {
     if (typeof window._onNpmOutput === "function") {
       try {
@@ -669,6 +682,9 @@ async function restoreSession() {
     applyModelUI();
   }
   if (saved.agentMaxSteps) {
+    // Если поле ещё не создано (пользователь не открывал подтаб «ИИ»),
+    //    значение НЕ теряется — его всё равно прочитает getAgentHardLimit()
+    //    из window.ideSettings.agentMaxSteps.
     const el = document.getElementById("agentMaxSteps");
     if (el) el.value = String(saved.agentMaxSteps);
   }
@@ -714,8 +730,16 @@ async function restoreSession() {
   for (const t of wantedTabs) {
     if (!t || !t.path) continue;
     if (t.root === null) {
+      // ФИКС: восстанавливаем внешнюю вкладку через whitelist на сервере.
+      //   При рестарте whitelist пуст — read-absolute-file иначе упадёт с
+      //   «Доступ запрещён. Файл не был выбран через диалог».
       try {
         if (typeof openExternalFile === "function") {
+          try {
+            await window.ipcCall("register-allowed-path", { path: t.path });
+          } catch (e) {
+            console.warn("register-allowed-path:", e);
+          }
           await openExternalFile(t.path);
         }
       } catch (e) {

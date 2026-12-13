@@ -163,7 +163,7 @@ export async function callAIWithFallback(
     Array.isArray(disabledProviders) ? disabledProviders : [],
   );
 
-  // ★ Формируем список с учётом пользовательского FreeLLMAPI
+  // Формируем список с учётом пользовательского FreeLLMAPI
   const providers = buildProviderList(options);
 
   const activeProviders = providers.filter((p) => !disabledSet.has(p.id));

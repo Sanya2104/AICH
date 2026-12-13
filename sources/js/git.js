@@ -45,7 +45,7 @@ function clearGitView() {
   updateGitBadge();
 }
 
-// ★ Легковесное обновление только статуса и бейджа (без истории)
+// Легковесное обновление только статуса и бейджа (без истории)
 async function refreshGitBadgeOnly() {
   if (!currentRoot || gitLoading) return;
   try {

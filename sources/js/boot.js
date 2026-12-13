@@ -22,15 +22,15 @@ if (typeof ensureIdeSettingsRendered === "function") {
 (async () => {
   try {
     await restoreSession();
-    // ★ Принудительно переприменяем текущую секцию после восстановления.
+    // Принудительно переприменяем текущую секцию после восстановления.
     switchSection(currentSection, true);
-    // ★ Подсветка текущей сессии
+    // Подсветка текущей сессии
     renderSessionsList();
-    // ★ Команды package.json
+    // Команды package.json
     if (typeof loadNpmScripts === "function") {
       loadNpmScripts().catch(() => {});
     }
-    // ★ Применить настройки IDE к CM (если он уже готов)
+    // Применить настройки IDE к CM (если он уже готов)
     if (typeof applyIdeSettings === "function") {
       applyIdeSettings();
     }

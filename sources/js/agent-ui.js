@@ -192,7 +192,7 @@ function isWriteAction(toolAction) {
   );
 }
 
-// ★ Действия, которые МОГУТ изменить проект (включая команды-обёртки).
+// Действия, которые МОГУТ изменить проект (включая команды-обёртки).
 //   В режиме «Только чтение» они запрещены.
 function isMutatingAction(toolAction) {
   return isWriteAction(toolAction) || toolAction.action === "run_shell";

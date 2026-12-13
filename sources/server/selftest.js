@@ -103,11 +103,10 @@ class Report {
 
 function nodeCheck(file) {
   return new Promise((resolve) => {
-    const p = spawn(
-      process.execPath,
-      ["--check", file],
-      { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
-    );
+    const p = spawn(process.execPath, ["--check", file], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let err = "";
     p.stderr.on("data", (c) => (err += c.toString()));
     p.on("error", (e) => resolve({ ok: false, err: e.message }));
@@ -149,10 +148,14 @@ function collectCssFiles(dir, out = []) {
   return out;
 }
 
+// ФИКС: в режиме --selftest папка .data ещё не создана (её создаёт window.js
+// при запуске GUI). Создаём сами, иначе mkdtemp упадёт с ENOENT.
 async function makeSandbox() {
-  const dir = await fsp.mkdtemp(
-    path.join(APP_ROOT, ".data", "selftest-"),
-  );
+  const dataDir = path.join(APP_ROOT, ".data");
+  try {
+    await fsp.mkdir(dataDir, { recursive: true });
+  } catch {}
+  const dir = await fsp.mkdtemp(path.join(dataDir, "selftest-"));
   return dir;
 }
 
@@ -166,7 +169,10 @@ async function removeSandbox(dir) {
 
 async function checkSyntax(r) {
   const g = r.group("syntax");
-  const files = [path.join(APP_ROOT, "index.js"), ...collectJsFiles(path.join(APP_ROOT, "sources"))];
+  const files = [
+    path.join(APP_ROOT, "index.js"),
+    ...collectJsFiles(path.join(APP_ROOT, "sources")),
+  ];
   const bad = [];
   for (const f of files) {
     const res = await nodeCheck(f);
@@ -218,7 +224,11 @@ async function checkAssets(r) {
   // Баланс <script>/<style>
   const openScript = (html.match(/<script\b/g) || []).length;
   const closeScript = (html.match(/<\/script>/g) || []).length;
-  g.check("<script> сбалансированы", openScript === closeScript, `${openScript} vs ${closeScript}`);
+  g.check(
+    "<script> сбалансированы",
+    openScript === closeScript,
+    `${openScript} vs ${closeScript}`,
+  );
 }
 
 async function checkDomContract(r) {
@@ -233,9 +243,7 @@ async function checkDomContract(r) {
   const htmlIds = new Set();
   for (const m of html.matchAll(/\bid="([^"]+)"/g)) htmlIds.add(m[1]);
 
-  const jsFiles = [
-    ...collectJsFiles(path.join(APP_ROOT, "sources", "js")),
-  ];
+  const jsFiles = [...collectJsFiles(path.join(APP_ROOT, "sources", "js"))];
 
   // id, которые JS создаёт динамически — они легальны без записи в index.html.
   // Ищем: id="..." в строках-шаблонах, el.id = "...", makeNumberRow("id", ...),
@@ -249,10 +257,14 @@ async function checkDomContract(r) {
     for (const m of src.matchAll(/\.id\s*=\s*["'`]([A-Za-z][\w-]*)["'`]/g)) {
       dynamicIds.add(m[1]);
     }
-    for (const m of src.matchAll(/\b(?:makeNumberRow|makeRow|makeToggleRow)\(\s*"([A-Za-z][\w-]*)"/g)) {
+    for (const m of src.matchAll(
+      /\b(?:makeNumberRow|makeRow|makeToggleRow)\(\s*"([A-Za-z][\w-]*)"/g,
+    )) {
       dynamicIds.add(m[1]);
     }
-    for (const m of src.matchAll(/\bsetAttribute\(\s*"id"\s*,\s*"([A-Za-z][\w-]*)"/g)) {
+    for (const m of src.matchAll(
+      /\bsetAttribute\(\s*"id"\s*,\s*"([A-Za-z][\w-]*)"/g,
+    )) {
       dynamicIds.add(m[1]);
     }
   }
@@ -263,7 +275,9 @@ async function checkDomContract(r) {
     for (const m of src.matchAll(/getElementById\(\s*"([^"]+)"\s*\)/g)) {
       if (!usedIds.has(m[1])) usedIds.set(m[1], path.basename(f));
     }
-    for (const m of src.matchAll(/querySelector(?:All)?\(\s*"#([A-Za-z][\w-]*)"/g)) {
+    for (const m of src.matchAll(
+      /querySelector(?:All)?\(\s*"#([A-Za-z][\w-]*)"/g,
+    )) {
       if (!usedIds.has(m[1])) usedIds.set(m[1], path.basename(f));
     }
   }
@@ -286,14 +300,21 @@ async function checkCss(r) {
   for (const f of files) {
     const src = fs.readFileSync(f, "utf-8");
     // игнорируем содержимое url(...) и комментариев
-    const clean = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/url\([^)]*\)/g, "url()");
+    const clean = src
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/url\([^)]*\)/g, "url()");
     const open = (clean.match(/\{/g) || []).length;
     const close = (clean.match(/\}/g) || []).length;
     const name = path.relative(APP_ROOT, f);
-    if (open !== close) problems.push(`${name}: скобок ${open}/{ vs ${close}/}`);
+    if (open !== close)
+      problems.push(`${name}: скобок ${open}/{ vs ${close}/}`);
     if (!src.trim()) problems.push(`${name}: пустой файл`);
   }
-  g.check(`CSS (${files.length} файлов)`, problems.length === 0, problems.slice(0, 5).join(" | "));
+  g.check(
+    `CSS (${files.length} файлов)`,
+    problems.length === 0,
+    problems.slice(0, 5).join(" | "),
+  );
 }
 
 async function checkConfig(r) {
@@ -308,8 +329,10 @@ async function checkConfig(r) {
       else if (ids.has(p.id)) bad.push(`дубль id: ${p.id}`);
       else ids.add(p.id);
       if (!p.name) bad.push(`${p.id}: нет name`);
-      if (p.id !== "freellmapi" && !p.endpoint) bad.push(`${p.id}: нет endpoint`);
-      if (typeof p.priority !== "number") bad.push(`${p.id}: priority не число`);
+      if (p.id !== "freellmapi" && !p.endpoint)
+        bad.push(`${p.id}: нет endpoint`);
+      if (typeof p.priority !== "number")
+        bad.push(`${p.id}: priority не число`);
     }
     if (bad.length) return bad.slice(0, 5).join("; ");
     return true;
@@ -317,11 +340,16 @@ async function checkConfig(r) {
   g.throw("константы лимитов", () => {
     if (!(MAX_READ_BYTES > 0)) return "MAX_READ_BYTES не задан";
     if (!(MAX_SAVE_BYTES > 0)) return "MAX_SAVE_BYTES не задан";
-    if (!(IGNORE_DIRS instanceof Set) || !IGNORE_DIRS.size) return "IGNORE_DIRS пуст";
+    if (!(IGNORE_DIRS instanceof Set) || !IGNORE_DIRS.size)
+      return "IGNORE_DIRS пуст";
     return true;
   });
   g.throw("RUN_SHELL_BLOCKED_RE блокирует опасное", () => {
-    const dangerous = ["rm -rf /", "rm -rf / --no-preserve-root", ":(){ :|:& };:"];
+    const dangerous = [
+      "rm -rf /",
+      "rm -rf / --no-preserve-root",
+      ":(){ :|:& };:",
+    ];
     const leaked = dangerous.filter((c) => !RUN_SHELL_BLOCKED_RE.test(c));
     if (leaked.length) return "не блокируется: " + leaked.join(", ");
     return true;
@@ -334,7 +362,11 @@ async function checkFs(r) {
   try {
     await fsp.writeFile(path.join(sandbox, "a.txt"), "hello", "utf-8");
     await fsp.mkdir(path.join(sandbox, "sub"), { recursive: true });
-    await fsp.writeFile(path.join(sandbox, "sub", "b.js"), "const x=1;", "utf-8");
+    await fsp.writeFile(
+      path.join(sandbox, "sub", "b.js"),
+      "const x=1;",
+      "utf-8",
+    );
 
     const list = await listFiles(sandbox);
     const paths = list.map((f) => f.path).sort();
@@ -377,7 +409,10 @@ async function checkFs(r) {
         await fsCreateFileInRoot(sandbox, "new/c.txt", "c");
       } else throw e;
     });
-    g.check("создание файла с каталогом", fs.existsSync(path.join(sandbox, "new", "c.txt")));
+    g.check(
+      "создание файла с каталогом",
+      fs.existsSync(path.join(sandbox, "new", "c.txt")),
+    );
 
     let dupBlocked = false;
     try {
@@ -411,12 +446,19 @@ async function checkSearch(r) {
     );
 
     const re = await searchInProject(sandbox, "al..a", { useRegex: true });
-    g.check("поиск регулярным выражением", re.results.length === 2, `найдено ${re.results.length}`);
+    g.check(
+      "поиск регулярным выражением",
+      re.results.length === 2,
+      `найдено ${re.results.length}`,
+    );
 
     const rep = await replaceInFile(sandbox, "code.js", "alpha", "ALPHA");
     g.check("замена в файле", rep.count === 2, `count=${rep.count}`);
     const after = await readFileInRoot(sandbox, "code.js");
-    g.check("запись после замены", after.includes("ALPHA") && !after.includes("alpha"));
+    g.check(
+      "запись после замены",
+      after.includes("ALPHA") && !after.includes("alpha"),
+    );
 
     // Замена не должна ломать $-последовательности в не-regex режиме
     await replaceInFile(sandbox, "code.js", "ALPHA", "$&1");
@@ -444,7 +486,7 @@ async function checkNpm(r) {
   g.check(
     "есть скрипт test (самопроверка)",
     info.scripts.some((s) => s.name === "test"),
-    "добавьте \"test\" в package.json",
+    'добавьте "test" в package.json',
   );
 }
 
@@ -476,7 +518,9 @@ async function checkAgent(r) {
     return true;
   });
   g.throw("извлечение действия из markdown-обёртки", () => {
-    const a = extractAction('Вот результат:\n```json\n{"action":"done","message":"ok"}\n```\nГотово.');
+    const a = extractAction(
+      'Вот результат:\n```json\n{"action":"done","message":"ok"}\n```\nГотово.',
+    );
     if (!a || a.action !== "done") return "не распознал done в ```json";
     return true;
   });
@@ -514,9 +558,16 @@ async function checkBoot(r) {
       bad.push(`${m}: ${e.message}`);
     }
   }
-  g.check("импорт server-модулей без WebView", bad.length === 0, bad.slice(0, 3).join(" | "));
+  g.check(
+    "импорт server-модулей без WebView",
+    bad.length === 0,
+    bad.slice(0, 3).join(" | "),
+  );
   // agentMaxSteps живёт в настройках IDE и создаётся динамически — проверим, что рендер-функция на месте
-  g.check("динамический рендер настроек ИИ", fs.existsSync(path.join(APP_ROOT, "sources", "js", "ide-settings.js")));
+  g.check(
+    "динамический рендер настроек ИИ",
+    fs.existsSync(path.join(APP_ROOT, "sources", "js", "ide-settings.js")),
+  );
 }
 
 // ─── Публичный API ─────────────────────────────────────────────────────────

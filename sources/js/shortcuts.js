@@ -15,7 +15,7 @@ chatInputEl.addEventListener("keydown", (e) => {
 });
 
 // ============ Toggles ============
-// ★ Кастомные дропдауны тулбара: режим агента и модель ИИ
+// Кастомные дропдауны тулбара: режим агента и модель ИИ
 function initToolbarDropdown(rootId, onSelect) {
   const root = document.getElementById(rootId);
   if (!root) return;
@@ -59,8 +59,12 @@ if (thinkToggleBtn) {
   });
 }
 updateAgentModeUI();
-const agentMaxStepsEl = document.getElementById("agentMaxSteps");
-if (agentMaxStepsEl) agentMaxStepsEl.addEventListener("change", saveState);
+
+// ФИКС: #agentMaxSteps создаётся динамически в ide-settings.js — на момент
+// выполнения shortcuts.js его ещё нет. Используем event delegation.
+document.addEventListener("change", (e) => {
+  if (e.target && e.target.id === "agentMaxSteps") saveState();
+});
 
 // ============ Editor textarea (fallback) ============
 codeInput.addEventListener("input", () => {
@@ -166,7 +170,7 @@ window.addEventListener("beforeunload", saveState);
 // ============ Providers status ============
 async function refreshProvidersStatus() {
   try {
-    // ★ Передаём текущий конфиг FreeLLMAPI, чтобы бэкенд знал о нём
+    // Передаём текущий конфиг FreeLLMAPI, чтобы бэкенд знал о нём
     const freeLlmApi =
       typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
     const res = await window.ipcCall("providers-status", { freeLlmApi });
@@ -174,7 +178,7 @@ async function refreshProvidersStatus() {
     if (!res.ok) return;
     if (!Array.isArray(res.data)) return;
 
-    // ★ Множество отключённых моделей (для скрытия в списке и панели статуса)
+    // Множество отключённых моделей (для скрытия в списке и панели статуса)
     const disabled = new Set(
       Array.isArray(window.ideSettings?.disabledProviders)
         ? window.ideSettings.disabledProviders
@@ -213,7 +217,7 @@ function renderAgentStatusList(providers) {
   const listEl = document.getElementById("agentStatusList");
   if (!listEl) return;
 
-  // ★ Скрываем отключённые модели из панели «Статус ИИ»
+  // Скрываем отключённые модели из панели «Статус ИИ»
   const disabled = new Set(
     Array.isArray(window.ideSettings?.disabledProviders)
       ? window.ideSettings.disabledProviders
@@ -266,6 +270,9 @@ function toggleAgentStatus() {
 
 window.toggleAgentStatus = toggleAgentStatus;
 
-// Запускаем поллинг каждые 1 секунду для более оперативного отображения
-setInterval(refreshProvidersStatus, 1000);
+// Запускаем поллинг каждые 1 секунду для более оперативного отображения.
+// ФИКС: пропускаем тик, если окно скрыто — не дёргаем IPC зря.
+setInterval(() => {
+  if (!document.hidden) refreshProvidersStatus();
+}, 1000);
 setTimeout(refreshProvidersStatus, 500);

@@ -21,7 +21,7 @@ async function gitRun(root, args) {
   });
 }
 
-// ★ ФИКС №24: отдельно проверяем наличие git в PATH.
+// ФИКС №24: отдельно проверяем наличие git в PATH.
 //    Иначе «git не установлен» маскируется под «не репозиторий».
 let _gitAvailabilityCache = null;
 async function checkGitAvailable() {
@@ -118,7 +118,7 @@ async function applyNumstat(root, files) {
 export async function getGitStatus(root) {
   if (!root) throw new Error("Не указан корень проекта");
 
-  // ★ ФИКС №24: различаем «git не установлен» и «не репозиторий».
+  // ФИКС №24: различаем «git не установлен» и «не репозиторий».
   const gitAvailable = await checkGitAvailable();
   if (!gitAvailable) {
     return {

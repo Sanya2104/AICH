@@ -66,8 +66,10 @@ function xmlResolveColor(raw) {
     if (l.includes("colorsurfacevariant")) return "#E7E0EC";
     if (l.includes("colorprimary")) return "#6750A4";
     if (l.includes("coloronprimary")) return "#FFFFFF";
-    // ★ ФИКС: исправлена опечатка (было coloron表面)
-    if (l.includes("coloronbackground") || l.includes("coloronbackground"))
+    // ФИКС: было дублирование `coloronbackground || coloronbackground` —
+    //   второй вариант должен быть `coloronsurface` (по аналогии с
+    //   Material-палитрой, onSurface = #1C1B1F).
+    if (l.includes("coloronbackground") || l.includes("coloronsurface"))
       return "#1C1B1F";
     const stdMap = {
       "color/white": "#FFFFFF",
@@ -207,7 +209,7 @@ function xmlParseVector(xmlString) {
         const d = xmlGetAttr(child, "pathData") || "";
         if (!d) continue;
         const attrs = [`d="${xmlEscapeAttr(d)}"`];
-        // ★ ФИКС: валидация цветов перед вставкой в SVG
+        // ФИКС: валидация цветов перед вставкой в SVG
         const fill = xmlSafeColor(
           xmlResolveColor(xmlGetAttr(child, "fillColor")),
         );
@@ -245,7 +247,7 @@ function xmlParseVector(xmlString) {
         walk(child);
         svgParts.push(`</g>`);
       } else if (child.nodeName === "clip-path") {
-        // ★ ФИКС: для сложных clip-path в SVG нужен <clipPath>, но для превью
+        // ФИКС: для сложных clip-path в SVG нужен <clipPath>, но для превью
         //    пропускаем, чтобы не ломать рендер.
         continue;
       } else {
@@ -306,7 +308,7 @@ function isLinearLike(tag) {
 }
 
 function isFrameLike(tag) {
-  // ★ ФИКС: поддержка пакетных префиксов (android.widget.FrameLayout)
+  // ФИКС: поддержка пакетных префиксов (android.widget.FrameLayout)
   return /FrameLayout$/.test(tag.split(".").pop());
 }
 

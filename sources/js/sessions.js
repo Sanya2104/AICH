@@ -97,7 +97,7 @@ async function deleteSession(id) {
   const filtered = sessions.filter((x) => x.id !== id);
   saveSessions(filtered);
 
-  // ★ ФИКС: проверка наличия filtered[0]
+  // ФИКС: проверка наличия filtered[0]
   if (id === currentSessionId) {
     if (filtered.length > 0) {
       currentSessionId = filtered[0].id;

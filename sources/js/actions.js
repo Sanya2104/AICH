@@ -321,7 +321,7 @@ function showAbout() {
   );
 }
 
-// ★ Автосохранение при потере фокуса (если включено в настройках)
+// Автосохранение при потере фокуса (если включено в настройках)
 window.addEventListener("blur", () => {
   if (!window.ideSettings?.autosaveOnBlur) return;
   if (!currentRoot) return;

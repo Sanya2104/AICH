@@ -179,7 +179,7 @@ export async function agentStep(
   };
 }
 
-// ★ Ищет ближайший фрагмент в файле по первым строкам search.
+// Ищет ближайший фрагмент в файле по первым строкам search.
 //   Возвращает реальный текст файла, чтобы модель могла скорректировать search.
 function findClosestSnippet(content, search, contextLines = 20) {
   const lines = content.split("\n");
@@ -289,7 +289,7 @@ async function doReadFile(root, toolAction, readFragments) {
     const content = await readFileInRoot(root, toolAction.path);
     const totalLen = content.length;
 
-    // ★ Маленький файл уже читался целиком с другим offset — не отдавать дубликат.
+    // Маленький файл уже читался целиком с другим offset — не отдавать дубликат.
     if (
       totalLen <= AGENT_TOOL_RESULT_MAX &&
       Array.isArray(readFragments) &&
@@ -536,7 +536,7 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
     if (!result.ok) {
       const preview = search.slice(0, 100).replace(/\n/g, "⏎");
 
-      // ★ Показываем реальный текст файла вокруг предполагаемого места
+      // Показываем реальный текст файла вокруг предполагаемого места
       const closest = findClosestSnippet(newContent, search);
       let snippetBlock = "";
       if (closest) {
@@ -658,7 +658,7 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   };
 }
 
-// ★ Выполнение shell-команды агентом. Работает в корне проекта,
+// Выполнение shell-команды агентом. Работает в корне проекта,
 //   с таймаутом, лимитом вывода и блокировкой разрушительных команд.
 function doRunShell(root, toolAction, signal) {
   return new Promise((resolve, reject) => {

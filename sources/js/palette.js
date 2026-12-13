@@ -76,7 +76,7 @@ function buildPaletteItems() {
     action: () => clearChat(),
   });
 
-  // ★ ФИКС: проверки на существование элементов
+  // ФИКС: проверки на существование элементов
   items.push({
     type: "command",
     label: thinkingEnabled
@@ -89,7 +89,7 @@ function buildPaletteItems() {
     },
   });
 
-  // ★ Режим агента (сегмент в тулбаре ввода)
+  // Режим агента (сегмент в тулбаре ввода)
   {
     const modeLabels = {
       off: "🤖 Включить агента",
@@ -133,7 +133,7 @@ function buildPaletteItems() {
     });
   }
 
-  // ★ ФИКС: проверка currentFiles
+  // ФИКС: проверка currentFiles
   if (Array.isArray(currentFiles)) {
     for (const f of currentFiles) {
       items.push({

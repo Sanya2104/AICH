@@ -16,7 +16,7 @@ export function createApp() {
   // Каталог данных WebView2
   const userDataPath = path.join(appRoot, ".data", "WebView2Data");
 
-  // ★ Принудительно чистим кэш при запуске, чтобы WebView2 не подсовывал старые JS
+  // Принудительно чистим кэш при запуске, чтобы WebView2 не подсовывал старые JS
   try {
     const cacheDirs = ["Cache", "Code Cache", "GPUCache", "Service Worker"];
     for (const dir of cacheDirs) {
@@ -81,7 +81,7 @@ export function createApp() {
   });
 
   const webview = win.createWebview({
-    // ★ Добавляем ?t=... чтобы гарантированно сбросить кэш HTML
+    // Добавляем ?t=... чтобы гарантированно сбросить кэш HTML
     url: "app://localhost/index.html?t=" + Date.now(),
     enableDevtools: true,
   });

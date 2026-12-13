@@ -16,7 +16,7 @@ function parseSmaliStructure(content) {
     if (!t) continue;
     if (t.startsWith(".class")) {
       const m = t.match(/L[^;\s]+;/);
-      if (m && m[0]) result.class = m[0]; // ★ ФИКС: проверка m[0]
+      if (m && m[0]) result.class = m[0]; // ФИКС: проверка m[0]
     } else if (t.startsWith(".super")) {
       const m = t.match(/L[^;\s]+;/);
       if (m && m[0]) result.superClass = m[0];
@@ -27,7 +27,7 @@ function parseSmaliStructure(content) {
       const m = t.match(/\.field[^(]*?([a-zA-Z_][a-zA-Z0-9_$]*):/);
       const typeMatch = t.match(/:\s*(\S+)/);
       const accessMatch = t.match(/\.field\s+([^\s]+(?:\s+[^\s]+)*)\s/);
-      // ★ ФИКС: проверка m[1]
+      // ФИКС: проверка m[1]
       if (m && m[1])
         result.fields.push({
           name: m[1],

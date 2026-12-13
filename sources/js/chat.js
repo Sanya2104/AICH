@@ -52,14 +52,17 @@ function resizeChatInput() {
   updateTokenCounter();
 }
 
-// ★ Чип контекста: показывает, какой открытый файл будет передан ИИ.
+// Чип контекста: показывает, какой открытый файл будет передан ИИ.
 // В агентном режиме файл не прикладывается — чип скрыт.
+// ФИКС: для картинок чип НЕ показываем — код картинки ИИ не передаётся
+//   (getEditorValue() вернул бы содержимое старого textarea).
 function updateChatAttachChip() {
   const chip = document.getElementById("chatAttachChip");
   if (!chip) return;
   const agentOn = isAgentEnabled();
+  const isImage = typeof isActiveTabImage === "function" && isActiveTabImage();
   const f = typeof getActiveFile === "function" ? getActiveFile() : "";
-  if (f && !agentOn) {
+  if (f && !agentOn && !isImage) {
     const name = String(f).split(/[\\/]/).pop();
     chip.textContent = "📎 " + name;
     chip.title =
