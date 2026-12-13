@@ -1,17 +1,13 @@
 // sources/js/agent-run.js
 // Цикл агента: retry, самокоррекция, обрезка контекста,
 // защита от зацикливания и пустых done.
-//
-// Память между запусками:
-//   • При ЛЮБОМ завершении (stopReason / crash / done) в window._agentSessionMemory
-//     сохраняется { sessionId, readFragments, fileReadCount }.
-//   • При старте нового runAgent (не resume) — восстанавливается из этого снимка,
-//     если сессия та же. Это исключает повторные read_file тех же файлов.
-//   • buildPriorAgentContext() дополнительно включает ФРАГМЕНТЫ содержимого
-//     прочитанных файлов (первые ~800 симв.), чтобы модель видела реальный код,
-//     а не только имена. Для полного текста — recall_file.
 
-function trimHistoryForModel(history, maxChars) {
+
+// Локальный лимит контекста (core.js держит AGENT_CONTEXT_CHARS_LIMIT = 40_000).
+// Здесь даём чуть больше, чтобы большие файлы успевали пожить в контексте.
+const EFFECTIVE_CONTEXT_LIMIT = 60_000;
+
+function trimHistoryForModel(history, maxChars = EFFECTIVE_CONTEXT_LIMIT) {
   let total = 0;
   for (const m of history) total += (m.content || "").length;
   if (total <= maxChars) return history;
@@ -27,7 +23,6 @@ function trimHistoryForModel(history, maxChars) {
     }
     if (m.role === "user" && typeof m.content === "string") {
       if (m.content.startsWith("РЕЗУЛЬТАТ read_file:")) {
-        // Оставляем начало — модель помнит содержимое, полный текст доступен через recall_file.
         const head = m.content.slice(0, 800);
         result.push({
           ...m,
@@ -36,10 +31,14 @@ function trimHistoryForModel(history, maxChars) {
             '\n... [полный текст доступен через recall_file: {"action":"recall_file","path":"..."}]',
         });
       } else if (m.content.startsWith("РЕЗУЛЬТАТ recall_file:")) {
-        // Это кэш-выдача, не критично для контекста — сжимаем.
+        // КРИТИЧНО: сохраняем head, чтобы модель видела реальный код,
+        // а не метку "[recall_file сжато]". Иначе recall бесполезен.
+        const head = m.content.slice(0, 2500);
         result.push({
           ...m,
-          content: `[recall_file — ${m.content.length} симв. (сжато)]`,
+          content:
+            head +
+            `\n... [recall_file сжато: было ${m.content.length} симв., показано 2500]`,
         });
       } else if (m.content.startsWith("РЕЗУЛЬТАТ ")) {
         const kind = m.content.split(":")[0];
@@ -67,7 +66,7 @@ function buildPriorAgentContext() {
   if (!chatHistory.length) return "";
 
   const recent = chatHistory.slice(0, -1).slice(-30);
-  const readSnippets = new Map(); // path → первые ~800 симв. содержимого
+  const readSnippets = new Map();
   const filesModified = new Set();
   const recentActions = [];
 
@@ -84,11 +83,13 @@ function buildPriorAgentContext() {
         msg.resultText
       ) {
         if (!readSnippets.has(t.path)) {
-          // resultText формата:
-          //   "Файл <path> (<N> симв., прочитан ЦЕЛИКОМ...):\n<content>"
-          //   "Файл <path> [ЧАСТЬ 1/N, ...]:\n<content>"
-          const m = msg.resultText.match(/:?\n([\s\S]+)/);
-          if (m) readSnippets.set(t.path, m[1].slice(0, 800));
+          // resultText может иметь warn-префикс (⚠️ …) перед "Файл …".
+          // Ищем "Файл <path>…" и берём всё после первого \n после него.
+          const fm = msg.resultText.match(
+            /Файл\s+[^\n]*:\n([\s\S]*)$/,
+          );
+          const snippet = fm ? fm[1].slice(0, 800) : "";
+          if (snippet) readSnippets.set(t.path, snippet);
         }
       } else if (t.action === "write_file" && t.path) {
         filesModified.add(t.path);
@@ -204,7 +205,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   let lastProviderName = "";
   let lastModel = "";
 
-  // Вынесены ДО try — доступны в catch/finally для снимка _agentSessionMemory.
   let history = [];
   let step = 0;
   let writesPerformed = 0;
@@ -220,18 +220,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     );
     const RECON_STEPS = 5;
     const MAX_RETRY_PER_ACTION = 3;
-    // УВЕЛИЧЕНО: было 6. Даёт запас на «провайдеры заняты» / транзитные сбои.
     const MAX_CONSECUTIVE_ERRORS = 10;
-    // УВЕЛИЧЕНО: было 2. Терпимее к таймаутам провайдеров.
     const MAX_STEP_RETRIES = 4;
-    // УВЕЛИЧЕНО: было 5. Один и тот же фрагмент можно читать до 8 раз
-    // (например, если модель несколько раз пытается после ошибок).
     const MAX_FRAGMENT_READS = 8;
-    // УВЕЛИЧЕНО: было 15. Даёт запас на 2-3 больших файла + grep-исследование.
     const MAX_TOTAL_READS = 30;
-    // УВЕЛИЧЕНО: было 10. Разрешает исследовательские серии дольше.
     const IDLE_LIMIT = 20;
-    // Пинков (nudge) до остановки. Было хардкод-3 в разных местах.
     const MAX_NUDGES = 5;
     const DUPLICATE_READ_PROMPT_AT = 2;
 
@@ -246,7 +239,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
     const priorContext = buildPriorAgentContext();
 
-    // Авто-контекст проекта
     let projectMetaBlock = "";
     try {
       const npmRes = await window.ipcCall("npm-scripts-list", {
@@ -301,7 +293,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           `Уже прочитанные файлы (${Array.isArray(resumeState.readFragments) ? resumeState.readFragments.length : 0} фрагментов) НЕ ПЕРЕЧИТЫВАЙ — используй recall_file.`,
       });
     } else {
-      // Восстановление памяти из предыдущего запуска в этой же сессии.
       const mem = window._agentSessionMemory;
       if (mem && mem.sessionId === currentSessionId) {
         readFragments = new Set(
@@ -411,7 +402,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
             );
             history.push({
               role: "user",
-              content: `🚨 Ты несколько раз подряд читаешь "${file}". НЕ ЧИТАЙ СНОВА через read_file. Используй recall_file.`,
+              content: `🚨 Ты несколько раз подряд читаешь "${file}". НЕ ЧИТАЙ СНОВА через read_file. Используй recall_file или переходи к apply_patch.`,
             });
             recentKeys.length = 0;
             continue;
@@ -428,10 +419,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
       updateAgentLog(`Шаг ${step}/${HARD_LIMIT}: Запрос к модели...`);
 
-      const trimmedHistory = trimHistoryForModel(
-        history,
-        AGENT_CONTEXT_CHARS_LIMIT,
-      );
+      const trimmedHistory = trimHistoryForModel(history);
 
       const stepThinking = step <= RECON_STEPS ? false : getThinking();
 
@@ -592,7 +580,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       );
       history.push({ role: "assistant", content: JSON.stringify(toolAction) });
 
-      // Режим «Только чтение»: разовое разрешение на мутирующее действие.
       let readOnlyApproved = false;
       if (isAgentReadOnly() && isMutatingAction(toolAction)) {
         const what =
@@ -744,18 +731,15 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         updateCardStatus(toolAction, "done", execText.slice(0, 300), true);
         updateAgentLog(`✓ Шаг ${step}: Выполнено (${toolAction.action}).`);
 
-        // ─── ИНКРЕМЕНТ СЧЁТЧИКОВ (только на УСПЕШНЫХ чтениях) ───
+        // read_file: инкрементим счётчики ВСЕГДА (даже для isRepeat/fromCache),
+        // иначе MAX_FRAGMENT_READS не сработает и модель будет крутиться.
         if (toolAction.action === "read_file" && toolAction.path) {
-          const fromCache = !!execMeta.fromCache;
-          if (!fromCache) {
-            const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
-            fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
-            totalReads++;
-          }
-          readFragments.add(`${toolAction.path}:${toolAction.offset || 0}`);
+          const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
+          fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
+          totalReads++;
+          readFragments.add(fragKey);
         }
 
-        // ─── СБРОС ПРОГРЕССА ───
         if (isWriteAction(toolAction)) {
           writesPerformed++;
           totalReads = 0;
@@ -765,7 +749,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           toolAction.action === "run_shell" ||
           toolAction.action === "verify_syntax"
         ) {
-          // Содержательные действия — считаем прогрессом.
           totalReads = 0;
         } else if (
           toolAction.action === "grep" &&
@@ -773,8 +756,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         ) {
           totalReads = 0;
         } else if (toolAction.action === "recall_file") {
-          // Дёшево, но не прогресс в плане написания — не сбрасываем и не инкрементим.
-          // readFragments не трогаем (файл и так был прочитан ранее).
+          // Не инкрементим idleStreak, не сбрасываем totalReads.
         }
 
         if (isCriticalSelfEdit(toolAction)) {
@@ -790,9 +772,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         const retryKey = `${toolAction.action}:${toolAction.path || ""}`;
         retryByKey[retryKey] = (retryByKey[retryKey] || 0) + 1;
         consecutiveErrors++;
-
-        // ─── НЕУДАЧНОЕ ЧТЕНИЕ НЕ ТРАТИТ total_reads ───
-        // (инкремент перенесён в execRes.ok-ветку, здесь ничего не делаем)
 
         const isDuplicateReadExec = /уже прочитан в этом сеансе/i.test(errText);
         if (isDuplicateReadExec) {
@@ -864,7 +843,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               delete fileReadCount[key];
             }
           }
-          // Неудачный apply_patch не должен «съедать» totalReads (он и так не съел).
         }
 
         updateCardStatus(
@@ -1008,7 +986,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       });
       failMsg.agentRunState = {
         task,
-        history: trimHistoryForModel(history, AGENT_CONTEXT_CHARS_LIMIT),
+        history: trimHistoryForModel(history),
         step,
         writesPerformed,
         readFragments: [...readFragments],
@@ -1027,7 +1005,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     );
     crashMsg.agentRunState = {
       task,
-      history: trimHistoryForModel(history, AGENT_CONTEXT_CHARS_LIMIT),
+      history: trimHistoryForModel(history),
       step,
       writesPerformed,
       readFragments: [...readFragments],
@@ -1044,10 +1022,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     projectProgressEl.textContent = "";
     chatInputEl.focus();
 
-    // ─── СНИМОК ПАМЯТИ СЕССИИ ───
-    // Даже после успешного завершения — сохраняем. Следующий runAgent
-    // в этой же сессии подхватит readFragments/fileReadCount и не будет
-    // перечитывать те же файлы.
     try {
       window._agentSessionMemory = {
         sessionId: currentSessionId,
@@ -1068,5 +1042,4 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   }
 }
 
-// Экспорт в window — нужен send.js для «Продолжи».
 window.findResumableAgentState = findResumableAgentState;

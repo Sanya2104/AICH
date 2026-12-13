@@ -5,7 +5,12 @@
 //   • read_file сначала смотрит в кэш, диск читается только при расхождении mtime/size.
 //   • recall_file отдаёт содержимое ТОЛЬКО из кэша (без чтения диска).
 //   • apply_patch / write_file инвалидируют кэш для изменённого файла.
-//   Это экономит I/O и позволяет агенту «перечитать» большой файл бесплатно.
+//
+// ПОВТОРНЫЕ ЧТЕНИЯ: read_file больше НЕ бросает "уже прочитан в этом сеансе".
+//   Вместо этого отдаёт содержимое из кэша с предупреждением в шапке и
+//   ставит meta.isRepeat = true. Это устраняет циклы:
+//     read_file → "already read" → recall_file → read_file → ...
+//   Бюджет totalReads всё равно растёт — модель не может читать бесконечно.
 
 import path from "path";
 import { spawn } from "node:child_process";
@@ -36,9 +41,6 @@ import { callAIChat } from "./ai.js";
 import { listFiles, resolveInsideRoot, syntaxCheck } from "./fs.js";
 
 // ─── Кэш содержимого файлов ───
-//   Ключ: path.resolve(root) + "::" + relPath.
-//   Значение: { content, mtimeMs, size }.
-//   Живёт в памяти процесса, чистится через updateFileCache() при записи.
 const fileContentCache = new Map();
 
 function _cacheKey(root, relPath) {
@@ -337,31 +339,32 @@ function tryApplyPatch(currentContent, search, replace) {
 async function doReadFile(root, toolAction, readFragments) {
   const offset = Math.max(0, parseInt(toolAction.offset, 10) || 0);
   const fragKey = `${toolAction.path}:${offset}`;
-
-  if (Array.isArray(readFragments) && readFragments.includes(fragKey)) {
-    throw new Error(
-      `Фрагмент "${fragKey}" уже прочитан в этом сеансе. НЕ ПЕРЕЧИТЫВАЙ. Используй recall_file, apply_patch или write_file.`,
-    );
-  }
+  const isRepeat =
+    Array.isArray(readFragments) && readFragments.includes(fragKey);
 
   try {
-    const { content, fromCache, size } = await readFileCached(
-      root,
-      toolAction.path,
-    );
+    const { content, fromCache } = await readFileCached(root, toolAction.path);
     const totalLen = content.length;
 
-    if (
+    const alreadyFull =
+      !isRepeat &&
       totalLen <= AGENT_TOOL_RESULT_MAX &&
       Array.isArray(readFragments) &&
       readFragments.some(
         (k) => typeof k === "string" && k.startsWith(`${toolAction.path}:`),
-      )
-    ) {
-      throw new Error(
-        `Файл "${toolAction.path}" уже прочитан ЦЕЛИКОМ в этом сеансе (с другим offset). НЕ ПЕРЕЧИТЫВАЙ. Используй recall_file, apply_patch или write_file.`,
       );
+
+    let warnPrefix = "";
+    if (isRepeat) {
+      warnPrefix =
+        `⚠️ ПОВТОРНОЕ ЧТЕНИЕ ${fragKey}. Фрагмент уже был прочитан в этой сессии. ` +
+        `Содержимое ниже — из кэша. Впредь используй recall_file или переходи к apply_patch/write_file.\n\n`;
+    } else if (alreadyFull) {
+      warnPrefix =
+        `⚠️ Файл ${toolAction.path} уже прочитан ЦЕЛИКОМ в этой сессии. ` +
+        `Содержимое ниже — из кэша. Переходи к apply_patch/write_file.\n\n`;
     }
+
     const limit = Math.max(
       1000,
       parseInt(toolAction.limit, 10) || AGENT_TOOL_RESULT_MAX,
@@ -369,7 +372,7 @@ async function doReadFile(root, toolAction, readFragments) {
 
     if (totalLen <= AGENT_TOOL_RESULT_MAX) {
       const cacheNote = fromCache ? " [из кэша сессии]" : "";
-      const text = `Файл ${toolAction.path} (${totalLen} симв., прочитан ЦЕЛИКОМ${cacheNote}${offset > 0 ? ` — offset=${offset} проигнорирован` : ""}):\n${content}\n\n✓ Файл прочитан полностью. НЕ ВЫЗЫВАЙ read_file для него снова. Переходи к анализу или действию.`;
+      const text = `${warnPrefix}Файл ${toolAction.path} (${totalLen} симв., прочитан ЦЕЛИКОМ${cacheNote}${offset > 0 ? ` — offset=${offset} проигнорирован` : ""}):\n${content}\n\n✓ Файл прочитан полностью. НЕ ВЫЗЫВАЙ read_file для него снова. Переходи к анализу или действию.`;
       return {
         text,
         meta: {
@@ -378,6 +381,7 @@ async function doReadFile(root, toolAction, readFragments) {
           length: totalLen,
           full: true,
           fromCache,
+          isRepeat,
         },
       };
     }
@@ -391,7 +395,7 @@ async function doReadFile(root, toolAction, readFragments) {
     const totalParts = Math.ceil(totalLen / limit);
     const currentPart = Math.floor(realOffset / limit) + 1;
 
-    let text = `Файл ${toolAction.path} [ЧАСТЬ ${currentPart}/${totalParts}, всего ${totalLen} симв.${fromCache ? " [кэш]" : ""}]:\n${sliced}`;
+    let text = `${warnPrefix}Файл ${toolAction.path} [ЧАСТЬ ${currentPart}/${totalParts}, всего ${totalLen} симв.${fromCache ? " [кэш]" : ""}]:\n${sliced}`;
     if (isTruncated) {
       text += `\n\n⚠️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ (символы ${realOffset}–${Math.min(realOffset + limit, totalLen)} из ${totalLen}).`;
       text += `\n→ Продолжение: read_file с "offset": ${realOffset + limit}.`;
@@ -406,6 +410,7 @@ async function doReadFile(root, toolAction, readFragments) {
         length: totalLen,
         full: !isTruncated,
         fromCache,
+        isRepeat,
       },
     };
   } catch (e) {
@@ -495,7 +500,6 @@ async function doGrep(root, toolAction) {
   const matches = [];
   let scanned = 0;
 
-  // Контекст: сколько строк сверху/снизу показывать. По умолчанию 1 (если ≤ 20 матчей).
   let contextLines = Math.max(
     0,
     Math.min(3, parseInt(toolAction.context ?? 1, 10) || 0),
@@ -561,7 +565,6 @@ async function doGrep(root, toolAction) {
   if (s.isFile()) await scanFile(startPath);
   else if (s.isDirectory()) await scanDir(startPath);
 
-  // Если матчей много — обрезаем контекст, чтобы не раздувать ответ.
   const useContext = contextLines > 0 && matches.length <= MAX_WITH_CONTEXT;
   if (contextLines > 0 && matches.length > MAX_WITH_CONTEXT) {
     contextLines = 0;
@@ -634,10 +637,6 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
     const replace = String(p?.replace ?? "");
     if (!search) throw new Error(`Патч #${i + 1}: пустой search`);
 
-    // ОСЛАБЛЕНО: пропускаем длинные однострочники (≥30 симв.).
-    //   Отказ только если:
-    //   • search < 15 симв. — всегда
-    //   • search < 30 симв. И однострочный — тоже (слишком коротко для контекста)
     const lineCount = search.split("\n").length;
     if (search.length < 15) {
       throw new Error(
