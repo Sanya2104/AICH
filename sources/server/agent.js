@@ -195,6 +195,90 @@ export function extractAction(text) {
   );
 }
 
+// Валидация формы действия. Возвращает action (нормализованный) или
+// бросает Error с подсказкой, какое поле не так. Это закрывает дыру,
+// когда модель вернула валидный JSON, но с неправильными полями.
+export function validateActionShape(action) {
+  if (!action || typeof action !== "object") {
+    throw new Error("Действие не является объектом.");
+  }
+  if (typeof action.action !== "string" || !action.action.trim()) {
+    throw new Error("Поле action обязательно и должно быть непустой строкой.");
+  }
+  const pathRequired = [
+    "read_file",
+    "recall_file",
+    "list_dir",
+    "grep",
+    "apply_patch",
+    "write_file",
+    "verify_syntax",
+  ];
+  if (pathRequired.includes(action.action)) {
+    if (typeof action.path !== "string" || !action.path.trim()) {
+      throw new Error(
+        `Для действия "${action.action}" поле path обязательно и должно быть непустой строкой.`,
+      );
+    }
+  }
+  if (action.action === "apply_patch") {
+    if (!Array.isArray(action.patches) || !action.patches.length) {
+      throw new Error(
+        'apply_patch: поле patches обязательно и должно быть непустым массивом [{"search":"...","replace":"..."}].',
+      );
+    }
+    for (let i = 0; i < action.patches.length; i++) {
+      const p = action.patches[i] || {};
+      if (typeof p.search !== "string" || !p.search.trim()) {
+        throw new Error(
+          `apply_patch: у патча #${i + 1} поле search обязательно и должно быть непустой строкой.`,
+        );
+      }
+      if (typeof p.replace !== "string") {
+        throw new Error(
+          `apply_patch: у патча #${i + 1} поле replace обязательно (для удаления — пустая строка "").`,
+        );
+      }
+    }
+  }
+  if (action.action === "write_file") {
+    if (typeof action.content !== "string") {
+      throw new Error(
+        'write_file: поле content обязательно и должно быть строкой (для пустого файла — "").',
+      );
+    }
+  }
+  if (action.action === "run_shell") {
+    if (typeof action.command !== "string" || !action.command.trim()) {
+      throw new Error(
+        "run_shell: поле command обязательно и должно быть непустой строкой.",
+      );
+    }
+    if (action.command.length > 2000) {
+      throw new Error(
+        `run_shell: command слишком длинная (${action.command.length} симв., максимум 2000).`,
+      );
+    }
+  }
+  if (action.action === "done") {
+    if (typeof action.message !== "string") {
+      throw new Error("done: поле message обязательно и должно быть строкой.");
+    }
+  }
+  if (action.offset != null && !Number.isFinite(Number(action.offset))) {
+    throw new Error("Поле offset должно быть числом.");
+  }
+  if (action.limit != null && !Number.isFinite(Number(action.limit))) {
+    throw new Error("Поле limit должно быть числом.");
+  }
+  // Нормализация числовых полей
+  if (action.offset != null) action.offset = Number(action.offset);
+  if (action.limit != null) action.limit = Number(action.limit);
+  // Обрезка пробелов в путях
+  if (typeof action.path === "string") action.path = action.path.trim();
+  return action;
+}
+
 export async function agentStep(
   root,
   history,
@@ -229,7 +313,16 @@ export async function agentStep(
     throw new Error("Модель вернула пустой ответ.");
   }
 
-  const action = extractAction(r.content);
+  let action;
+  try {
+    action = extractAction(r.content);
+    validateActionShape(action);
+  } catch (e) {
+    throw new Error(
+      `Некорректный ответ модели: ${e.message}\n\nВерни РОВНО ОДИН JSON-объект по схеме действия.`,
+    );
+  }
+
   return {
     action,
     raw: r.content,
@@ -358,11 +451,13 @@ async function doReadFile(root, toolAction, readFragments) {
     if (isRepeat) {
       warnPrefix =
         `⚠️ ПОВТОРНОЕ ЧТЕНИЕ ${fragKey}. Фрагмент уже был прочитан в этой сессии. ` +
-        `Содержимое ниже — из кэша. Впредь используй recall_file или переходи к apply_patch/write_file.\n\n`;
+        `Содержимое ниже — из кэша. НЕ ЧИТАЙ ЕГО СНОВА. ` +
+        `Впредь используй recall_file или переходи к apply_patch/write_file.\n\n`;
     } else if (alreadyFull) {
       warnPrefix =
         `⚠️ Файл ${toolAction.path} уже прочитан ЦЕЛИКОМ в этой сессии. ` +
-        `Содержимое ниже — из кэша. Переходи к apply_patch/write_file.\n\n`;
+        `Содержимое ниже — из кэша. НЕ ЧИТАЙ ЕГО СНОВА. ` +
+        `Переходи к apply_patch / write_file / recall_file.\n\n`;
     }
 
     const limit = Math.max(
@@ -534,7 +629,7 @@ async function doGrep(root, toolAction) {
     throw new Error(
       "Некорректная регулярка: " +
         e.message +
-        ". Попробуй более простой pattern.",
+        ". Попробуй более простой pattern (без спецсимволов, если не нужны).",
     );
   }
   const startPath = resolveInsideRoot(root, toolAction.path || ".");
@@ -623,7 +718,10 @@ async function doGrep(root, toolAction) {
   }
 
   const text = !matches.length
-    ? `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов). Попробуй более простой pattern или другое место.`
+    ? `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов).\n` +
+      `💡 Попробуй: (1) более простой pattern без спецсимволов (если не нужны); ` +
+      `(2) grep по всей папке (path: "."); ` +
+      `(3) другую формулировку (синоним, имя функции, фрагмент текста).`
     : `Найдено ${matches.length} совпадений (проверено ${scanned})${useContext ? " с контекстом ±1" : ""}:\n${outLines.join("\n")}`;
 
   return {
@@ -708,23 +806,33 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
 
       const closest = findClosestSnippet(newContent, search);
       let snippetBlock = "";
+
       if (closest) {
         snippetBlock =
           `\n\n💡 РЕАЛЬНЫЙ ТЕКСТ ФАЙЛА (строки ${closest.startLine}-${closest.endLine}):\n` +
           "```\n" +
           closest.text +
           "\n```\n\n" +
-          `Проанализируй РЕАЛЬНЫЙ текст выше. Твой search НЕ СОВПАЛ с ним. ` +
-          `Сделай новый apply_patch с search, ТОЧНО скопированным из реального текста (учти все пробелы и переносы).`;
+          `Твой search НЕ СОВПАЛ с этим текстом. Скопируй search ОТСЮДА (2–3 строки контекста, включая отступы и переносы).`;
       } else {
-        const head = newContent.split("\n").slice(0, 60);
+        const head = newContent.split("\n").slice(0, 30);
         snippetBlock =
-          `\n\n💡 Не удалось найти похожее место. Начало файла (первые 60 строк):\n` +
+          `\n\n💡 Начало файла (первые 30 строк):\n` +
           "```\n" +
           head.map((l, j) => `${String(j + 1).padStart(4)}: ${l}`).join("\n") +
           "\n```\n\n" +
-          `Найди нужное место в этом фрагменте и сделай apply_patch с точным search. ` +
-          `Если нужного места нет в первых 60 строках — прочитай дальше: {"action":"read_file","path":"${relPath}","offset":12000}.`;
+          `Найди нужное место и сделай apply_patch с точным search. ` +
+          `Если нужного места нет в первых 30 строках — прочитай дальше: {"action":"read_file","path":"${relPath}","offset":12000}.`;
+      }
+
+      // Дополнительный фрагмент — начало файла для ориентира, если closest нашёлся.
+      if (closest) {
+        const head = newContent.split("\n").slice(0, 15);
+        snippetBlock +=
+          `\n\n💡 Для ориентира — начало файла (первые 15 строк):\n` +
+          "```\n" +
+          head.map((l, j) => `${String(j + 1).padStart(4)}: ${l}`).join("\n") +
+          "\n```";
       }
 
       throw new Error(

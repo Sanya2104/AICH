@@ -2,7 +2,6 @@
 // Цикл агента: retry, самокоррекция, обрезка контекста,
 // защита от зацикливания и пустых done.
 
-
 // Локальный лимит контекста (core.js держит AGENT_CONTEXT_CHARS_LIMIT = 40_000).
 // Здесь даём чуть больше, чтобы большие файлы успевали пожить в контексте.
 const EFFECTIVE_CONTEXT_LIMIT = 60_000;
@@ -85,9 +84,7 @@ function buildPriorAgentContext() {
         if (!readSnippets.has(t.path)) {
           // resultText может иметь warn-префикс (⚠️ …) перед "Файл …".
           // Ищем "Файл <path>…" и берём всё после первого \n после него.
-          const fm = msg.resultText.match(
-            /Файл\s+[^\n]*:\n([\s\S]*)$/,
-          );
+          const fm = msg.resultText.match(/Файл\s+[^\n]*:\n([\s\S]*)$/);
           const snippet = fm ? fm[1].slice(0, 800) : "";
           if (snippet) readSnippets.set(t.path, snippet);
         }
@@ -210,6 +207,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   let writesPerformed = 0;
   let readFragments = new Set();
   let fileReadCount = {};
+  // Явный набор изменённых файлов — нужен для resume, чтобы модель
+  // не переделывала уже выполненную работу.
+  const changedFiles = new Set();
 
   try {
     const autoApprove = getAutoApprove();
@@ -225,7 +225,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     const MAX_FRAGMENT_READS = 8;
     const MAX_TOTAL_READS = 30;
     const IDLE_LIMIT = 20;
-    const MAX_NUDGES = 5;
+    const MAX_NUDGES = 7;
+    const MAX_EMPTY_DONE_NUDGES = 2;
     const DUPLICATE_READ_PROMPT_AT = 2;
 
     const startedAt = Date.now();
@@ -282,13 +283,22 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           : [],
       );
       fileReadCount = { ...(resumeState.fileReadCount || {}) };
+      // Восстанавливаем список уже изменённых файлов
+      if (Array.isArray(resumeState.changedFiles)) {
+        for (const p of resumeState.changedFiles) changedFiles.add(p);
+      }
+
+      const changedList = [...changedFiles];
+      const filesNote = changedList.length
+        ? `\nУЖЕ ИЗМЕНЕНЫ ФАЙЛЫ: ${changedList.join(", ")}. Не переделывай их, если не требуется.`
+        : "";
 
       history.push({
         role: "user",
         content:
           `▶️ ПРОДОЛЖЕНИЕ ПОСЛЕ СБОЯ («${resumeState.stopReason || "?"}»).\n` +
           `ТВОЯ ЗАДАЧА ОСТАЁТСЯ ПРЕЖНЕЙ: "${task}".\n` +
-          `В прошлой сессии ты сделал ${resumeState.step || 0} шагов и ${resumeState.writesPerformed || 0} изменений файлов.\n` +
+          `В прошлой сессии ты сделал ${resumeState.step || 0} шагов и ${resumeState.writesPerformed || 0} изменений файлов.${filesNote}\n` +
           `Продолжай С ТОГО ЖЕ МЕСТА. НЕ начинай с нуля, не задавай вопросы, не говори «задачи нет».\n` +
           `Уже прочитанные файлы (${Array.isArray(resumeState.readFragments) ? resumeState.readFragments.length : 0} фрагментов) НЕ ПЕРЕЧИТЫВАЙ — используй recall_file.`,
       });
@@ -317,7 +327,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
     let finished = false;
     let nudgeCount = 0;
-    let emptyDoneNudged = false;
+    let emptyDoneNudgeCount = 0;
     let idleStreak = 0;
     let consecutiveErrors = 0;
     let stepRetries = 0;
@@ -529,7 +539,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           lowerMsg.includes("уточните") ||
           lowerMsg.includes("не описана") ||
           lowerMsg.includes("не знаю") ||
-          lowerMsg.includes("задачи нет");
+          lowerMsg.includes("задачи нет") ||
+          lowerMsg.includes("предоставьте") ||
+          lowerMsg.includes("необходимо уточнить") ||
+          lowerMsg.includes("требуется больше") ||
+          lowerMsg.includes("не хватает данных");
 
         if (isRefusal && nudgeCount < MAX_NUDGES) {
           nudgeCount++;
@@ -542,25 +556,33 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           });
           history.push({
             role: "user",
-            content: `🚨 У тебя ЕСТЬ доступ к файлам и ЕСТЬ задача: "${task}". НЕ ГОВОРИ 'я не могу' / 'задачи нет' / 'уточните'. ВЫЗОВИ ИНСТРУМЕНТ: {"action":"list_dir","path":"."}`,
+            content: `🚨 У тебя ЕСТЬ доступ к файлам и ЕСТЬ задача: "${task}". НЕ ГОВОРИ 'я не могу' / 'задачи нет' / 'уточните' / 'предоставьте'. ВЫЗОВИ ИНСТРУМЕНТ: {"action":"list_dir","path":"."}`,
           });
           continue;
         }
 
-        if (emptyMessage && !emptyDoneNudged) {
-          emptyDoneNudged = true;
-          updateAgentLog("⚠️ Агент вернул «готово» без описания.");
+        if (emptyMessage && emptyDoneNudgeCount < MAX_EMPTY_DONE_NUDGES) {
+          emptyDoneNudgeCount++;
+          updateAgentLog(
+            `⚠️ Пустой done. Пинок ${emptyDoneNudgeCount}/${MAX_EMPTY_DONE_NUDGES}.`,
+          );
           history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
           });
           history.push({
             role: "user",
-            content:
-              "Ты вернул done с пустым message. Опиши конкретно ЧТО ты сделал.",
+            content: `🚨 Ты вернул done с пустым message (попытка ${emptyDoneNudgeCount}). Опиши КОНКРЕТНО: какие файлы изменены, какие проверки выполнены, что осталось. Без этого задача не считается выполненной.`,
           });
           continue;
         }
+
+        if (emptyMessage) {
+          stopReason =
+            "Агент вернул пустой done после нескольких пинков — задача не подтверждена.";
+          break;
+        }
+
         updateAgentLog(`✓ Шаг ${step}: Готово.`);
         addMessage("assistant", toolAction.message || "Готово.", {
           provider: lastProvider,
@@ -749,6 +771,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           totalReads = 0;
           readFragments.clear();
           fileReadCount = {};
+          if (toolAction.path) changedFiles.add(toolAction.path);
         } else if (
           toolAction.action === "run_shell" ||
           toolAction.action === "verify_syntax" ||
@@ -999,12 +1022,14 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         history: trimHistoryForModel(history),
         step,
         writesPerformed,
+        changedFiles: [...changedFiles],
         readFragments: [...readFragments],
         fileReadCount: { ...fileReadCount },
         status: "in_progress",
         stoppedAt: Date.now(),
         stopReason,
       };
+      console.warn("[agent-run] Остановлен:", stopReason);
     }
   } catch (e) {
     updateAgentLog("Критическая ошибка: " + (e.message || e));
@@ -1018,6 +1043,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       history: trimHistoryForModel(history),
       step,
       writesPerformed,
+      changedFiles: [...changedFiles],
       readFragments: [...readFragments],
       fileReadCount: { ...fileReadCount },
       status: "in_progress",
