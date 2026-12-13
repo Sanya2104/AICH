@@ -330,7 +330,10 @@ async function processIpcMessage(req, webview, appRoot) {
         result = await summarizeChat(
           payload.messages || [],
           payload.preferredProvider || null,
-          { disabledProviders: payload.disabledProviders || [] },
+          {
+            disabledProviders: payload.disabledProviders || [],
+            freeLlmApi: payload.freeLlmApi || null,
+          },
         );
         break;
       case "is-self-edit": {
@@ -380,6 +383,7 @@ async function processIpcMessage(req, webview, appRoot) {
             {
               thinking: !!payload.thinking,
               disabledProviders: payload.disabledProviders || [],
+              freeLlmApi: payload.freeLlmApi || null,
             },
           );
         } finally {
@@ -401,6 +405,7 @@ async function processIpcMessage(req, webview, appRoot) {
             {
               thinking: !!payload.thinking,
               disabledProviders: payload.disabledProviders || [],
+              freeLlmApi: payload.freeLlmApi || null,
             },
           );
         } finally {
@@ -422,6 +427,7 @@ async function processIpcMessage(req, webview, appRoot) {
             {
               thinking: !!payload.thinking,
               disabledProviders: payload.disabledProviders || [],
+              freeLlmApi: payload.freeLlmApi || null,
             },
           );
         } finally {
@@ -453,6 +459,7 @@ async function processIpcMessage(req, webview, appRoot) {
               thinking: !!payload.thinking,
               task: payload.task,
               disabledProviders: payload.disabledProviders || [],
+              freeLlmApi: payload.freeLlmApi || null,
             },
           );
           console.log("[IPC] agent-step OK");
@@ -531,18 +538,42 @@ async function processIpcMessage(req, webview, appRoot) {
         result = { stopped };
         break;
       }
-      case "providers-status":
-        result = AI_PROVIDERS.map((p) => ({
-          id: p.id,
-          name: p.name,
-          available: isProviderAvailable(p.id),
-          cooldownLeftMs: Math.max(
-            0,
-            (providerCooldowns.get(p.id) || 0) - Date.now(),
-          ),
-          isActive: p.id === activeProviderId,
-        }));
+      case "providers-status": {
+        const customFree = payload && payload.freeLlmApi;
+        const list = [];
+        if (
+          customFree &&
+          customFree.baseUrl &&
+          customFree.apiKey &&
+          customFree.enabled !== false
+        ) {
+          list.push({
+            id: "freellmapi",
+            name: "FreeLLMAPI (прокси)",
+            available: isProviderAvailable("freellmapi"),
+            cooldownLeftMs: Math.max(
+              0,
+              (providerCooldowns.get("freellmapi") || 0) - Date.now(),
+            ),
+            isActive: activeProviderId === "freellmapi",
+          });
+        }
+        for (const p of AI_PROVIDERS) {
+          if (p.id === "freellmapi") continue;
+          list.push({
+            id: p.id,
+            name: p.name,
+            available: isProviderAvailable(p.id),
+            cooldownLeftMs: Math.max(
+              0,
+              (providerCooldowns.get(p.id) || 0) - Date.now(),
+            ),
+            isActive: p.id === activeProviderId,
+          });
+        }
+        result = list;
         break;
+      }
       default:
         throw new Error("Unknown action: " + action);
     }

@@ -13,6 +13,15 @@ export const AI_TIMEOUT_MS = 45_000;
 
 export const AI_PROVIDERS = [
   {
+    id: "freellmapi",
+    name: "FreeLLMAPI",
+    endpoint: "", // заполняется динамически из настроек
+    auth: null, // заполняется динамически
+    model: "auto",
+    priority: 0, // самый высокий приоритет, если настроен
+    cooldownMs: 30_000,
+  },
+  {
     id: "kilo-auto",
     name: "Kilo Auto",
     endpoint: "https://api.kilo.ai/api/gateway/chat/completions",

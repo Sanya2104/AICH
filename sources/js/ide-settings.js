@@ -20,6 +20,10 @@ const DEFAULT_IDE_SETTINGS = {
   showReasoning: true,
   // ★ Список id провайдеров, которые пользователь выключил
   disabledProviders: [],
+  // ★ FreeLLMAPI (единый OpenAI-совместимый прокси)
+  freeLlmApiEnabled: false,
+  freeLlmApiBaseUrl: "",
+  freeLlmApiKey: "",
 };
 
 window.ideSettings = { ...DEFAULT_IDE_SETTINGS };
@@ -326,6 +330,105 @@ function renderAISettings(root) {
   }
 
   wrap.appendChild(modelsGroup);
+
+  // ─── ★ Блок «FreeLLMAPI» ───
+  const freeGroup = document.createElement("div");
+  freeGroup.className = "ide-settings-group";
+
+  const freeH = document.createElement("h3");
+  freeH.textContent = "FreeLLMAPI — прокси бесплатных моделей";
+  freeGroup.appendChild(freeH);
+
+  // Включение
+  const enableRow = document.createElement("div");
+  enableRow.className = "ide-settings-row";
+  const enableLeft = document.createElement("div");
+  enableLeft.className = "ide-settings-row-label";
+  enableLeft.innerHTML =
+    `<span class="ide-settings-row-title">Использовать FreeLLMAPI</span>` +
+    `<span class="ide-settings-row-hint">Единый OpenAI-совместимый прокси (Groq, Cerebras, Mistral, OpenRouter и др.). Если выключено — используется встроенный fallback.</span>`;
+  const enableRight = document.createElement("div");
+  enableRight.className = "ide-settings-row-control";
+  const enableCb = document.createElement("input");
+  enableCb.type = "checkbox";
+  enableCb.checked = !!window.ideSettings.freeLlmApiEnabled;
+  enableCb.onchange = () => {
+    window.ideSettings.freeLlmApiEnabled = enableCb.checked;
+    saveIdeSettings();
+    if (typeof refreshProvidersStatus === "function") {
+      try {
+        refreshProvidersStatus();
+      } catch {}
+    }
+  };
+  enableRight.appendChild(enableCb);
+  enableRow.appendChild(enableLeft);
+  enableRow.appendChild(enableRight);
+  freeGroup.appendChild(enableRow);
+
+  // Base URL
+  const urlRow = document.createElement("div");
+  urlRow.className = "ide-settings-row";
+  const urlLeft = document.createElement("div");
+  urlLeft.className = "ide-settings-row-label";
+  urlLeft.innerHTML =
+    `<span class="ide-settings-row-title">Base URL</span>` +
+    `<span class="ide-settings-row-hint">Например: http://localhost:3001/v1</span>`;
+  const urlRight = document.createElement("div");
+  urlRight.className = "ide-settings-row-control";
+  const urlInput = document.createElement("input");
+  urlInput.type = "text";
+  urlInput.placeholder = "http://localhost:3001/v1";
+  urlInput.value = window.ideSettings.freeLlmApiBaseUrl || "";
+  urlInput.style.width = "220px";
+  urlInput.style.padding = "4px 8px";
+  urlInput.style.background = "#1e1e1e";
+  urlInput.style.color = "#eee";
+  urlInput.style.border = "1px solid #444";
+  urlInput.style.borderRadius = "3px";
+  urlInput.style.fontFamily = "Consolas, monospace";
+  urlInput.style.fontSize = "12px";
+  urlInput.onchange = () => {
+    window.ideSettings.freeLlmApiBaseUrl = urlInput.value.trim();
+    saveIdeSettings();
+  };
+  urlRight.appendChild(urlInput);
+  urlRow.appendChild(urlLeft);
+  urlRow.appendChild(urlRight);
+  freeGroup.appendChild(urlRow);
+
+  // API Key
+  const keyRow = document.createElement("div");
+  keyRow.className = "ide-settings-row";
+  const keyLeft = document.createElement("div");
+  keyLeft.className = "ide-settings-row-label";
+  keyLeft.innerHTML =
+    `<span class="ide-settings-row-title">API Key</span>` +
+    `<span class="ide-settings-row-hint">Единый ключ из панели FreeLLMAPI</span>`;
+  const keyRight = document.createElement("div");
+  keyRight.className = "ide-settings-row-control";
+  const keyInput = document.createElement("input");
+  keyInput.type = "password";
+  keyInput.placeholder = "freellmapi-...";
+  keyInput.value = window.ideSettings.freeLlmApiKey || "";
+  keyInput.style.width = "220px";
+  keyInput.style.padding = "4px 8px";
+  keyInput.style.background = "#1e1e1e";
+  keyInput.style.color = "#eee";
+  keyInput.style.border = "1px solid #444";
+  keyInput.style.borderRadius = "3px";
+  keyInput.style.fontFamily = "Consolas, monospace";
+  keyInput.style.fontSize = "12px";
+  keyInput.onchange = () => {
+    window.ideSettings.freeLlmApiKey = keyInput.value.trim();
+    saveIdeSettings();
+  };
+  keyRight.appendChild(keyInput);
+  keyRow.appendChild(keyLeft);
+  keyRow.appendChild(keyRight);
+  freeGroup.appendChild(keyRow);
+
+  wrap.appendChild(freeGroup);
 
   // ─── Блок «Агент» ───
   wrap.appendChild(

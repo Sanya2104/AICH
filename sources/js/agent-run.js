@@ -179,6 +179,7 @@ async function runAgent(task, preferredProvider) {
     const fileReadCount = {};
     const readFragments = new Set();
     const disabledProviders = _disabledProvidersArray();
+    const freeLlmApi = getFreeLlmApiConfig();
 
     while (!finished) {
       if (step >= HARD_LIMIT) {
@@ -282,6 +283,7 @@ async function runAgent(task, preferredProvider) {
         thinking: getThinking(),
         task,
         disabledProviders,
+        freeLlmApi,
       });
 
       if (!res.ok || !res.data || !res.data.action) {

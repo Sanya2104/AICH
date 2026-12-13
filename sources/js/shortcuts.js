@@ -136,7 +136,11 @@ window.addEventListener("beforeunload", saveState);
 // ============ Providers status ============
 async function refreshProvidersStatus() {
   try {
-    const res = await window.ipcCall("providers-status");
+    // ★ Передаём текущий конфиг FreeLLMAPI, чтобы бэкенд знал о нём
+    const freeLlmApi =
+      typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
+    const res = await window.ipcCall("providers-status", { freeLlmApi });
+
     if (!res.ok) return;
     if (!Array.isArray(res.data)) return;
 

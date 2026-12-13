@@ -238,6 +238,17 @@ function getAgentHardLimit() {
   if (!Number.isFinite(val) || val < 5) return AGENT_HARD_LIMIT_DEFAULT;
   return Math.min(val, AGENT_HARD_LIMIT_MAX);
 }
+
+// ★ Конфиг FreeLLMAPI (используется во всех AI-запросах)
+function getFreeLlmApiConfig() {
+  const s = window.ideSettings || {};
+  if (!s.freeLlmApiEnabled) return null;
+  const baseUrl = String(s.freeLlmApiBaseUrl || "").trim();
+  const apiKey = String(s.freeLlmApiKey || "").trim();
+  if (!baseUrl || !apiKey) return null;
+  return { baseUrl, apiKey };
+}
+
 function getExt(p) {
   const i = p.lastIndexOf(".");
   return i >= 0 ? p.slice(i).toLowerCase() : "";

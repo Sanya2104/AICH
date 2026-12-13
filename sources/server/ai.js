@@ -127,6 +127,31 @@ function requestUrl(url, headers, body, timeoutMs, signal) {
   });
 }
 
+// Формирует список провайдеров, подставляя пользовательский конфиг FreeLLMAPI.
+function buildProviderList(options) {
+  const list = AI_PROVIDERS.slice();
+  const free = options.freeLlmApi;
+  if (free && free.baseUrl && free.apiKey) {
+    const base = String(free.baseUrl).replace(/\/+$/, "");
+    // Если baseUrl уже оканчивается на /v1 — не дублируем
+    const endpoint = /\/v1$/i.test(base)
+      ? `${base}/chat/completions`
+      : `${base}/v1/chat/completions`;
+    for (const p of list) {
+      if (p.id === "freellmapi") {
+        p.endpoint = endpoint;
+        p.auth = `Bearer ${free.apiKey}`;
+        p.model = free.model || "auto";
+      }
+    }
+  }
+  return list.filter((p) => {
+    // Пропускаем FreeLLMAPI, если он не настроен
+    if (p.id === "freellmapi" && !p.endpoint) return false;
+    return true;
+  });
+}
+
 export async function callAIWithFallback(
   messages,
   preferredProviderId = null,
@@ -138,8 +163,10 @@ export async function callAIWithFallback(
     Array.isArray(disabledProviders) ? disabledProviders : [],
   );
 
-  // ★ Отфильтровываем выключенные пользователем модели ещё до сортировки
-  const activeProviders = AI_PROVIDERS.filter((p) => !disabledSet.has(p.id));
+  // ★ Формируем список с учётом пользовательского FreeLLMAPI
+  const providers = buildProviderList(options);
+
+  const activeProviders = providers.filter((p) => !disabledSet.has(p.id));
   if (!activeProviders.length) {
     throw new Error(
       "Все AI-модели отключены в настройках. Включите хотя бы одну модель в разделе Настройки → ИИ.",

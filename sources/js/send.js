@@ -20,7 +20,6 @@ async function runChatRequest(opts) {
 
   if (busy) return;
 
-  // ★ Формируем контекст для сообщения пользователя
   let userMsgContext = null;
   if (mode === "ask") {
     userMsgContext = {
@@ -36,7 +35,6 @@ async function runChatRequest(opts) {
   }
 
   if (userLabel) {
-    // ★ Прикрепляем контекст к сообщению пользователя
     addMessage("user", userLabel, { savedContext: userMsgContext });
   }
 
@@ -74,6 +72,7 @@ async function runChatRequest(opts) {
   }
 
   const disabledProviders = _disabledProvidersArray();
+  const freeLlmApi = getFreeLlmApiConfig();
 
   try {
     if (mode === "ask") {
@@ -84,6 +83,7 @@ async function runChatRequest(opts) {
         preferredProvider,
         thinking,
         disabledProviders,
+        freeLlmApi,
       });
     } else {
       res = await window.ipcCall(ipcAction, {
@@ -92,6 +92,7 @@ async function runChatRequest(opts) {
         preferredProvider,
         thinking,
         disabledProviders,
+        freeLlmApi,
       });
     }
   } catch (e) {
