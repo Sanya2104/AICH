@@ -59,9 +59,10 @@ class Report {
         g.checks.push({ name, ok: !!ok, detail: detail || "" }),
       skip: (name, reason) =>
         g.checks.push({ name, ok: true, skipped: true, detail: reason }),
-      throw: (name, fn) => {
+      throw: async (name, fn) => {
         try {
-          const detail = fn();
+          // await — на случай, если проверка использует динамический import
+          const detail = await fn();
           g.checks.push({
             name,
             ok: detail === true || detail === undefined,
@@ -319,7 +320,7 @@ async function checkCss(r) {
 
 async function checkConfig(r) {
   const g = r.group("config");
-  g.throw("AI_PROVIDERS — массив", () => {
+  await g.throw("AI_PROVIDERS — массив", () => {
     if (!Array.isArray(AI_PROVIDERS)) return "AI_PROVIDERS не массив";
     if (!AI_PROVIDERS.length) return "AI_PROVIDERS пуст";
     const ids = new Set();
@@ -337,21 +338,43 @@ async function checkConfig(r) {
     if (bad.length) return bad.slice(0, 5).join("; ");
     return true;
   });
-  g.throw("константы лимитов", () => {
+  await g.throw("константы лимитов", () => {
     if (!(MAX_READ_BYTES > 0)) return "MAX_READ_BYTES не задан";
     if (!(MAX_SAVE_BYTES > 0)) return "MAX_SAVE_BYTES не задан";
     if (!(IGNORE_DIRS instanceof Set) || !IGNORE_DIRS.size)
       return "IGNORE_DIRS пуст";
     return true;
   });
-  g.throw("RUN_SHELL_BLOCKED_RE блокирует опасное", () => {
-    const dangerous = [
-      "rm -rf /",
-      "rm -rf / --no-preserve-root",
-      ":(){ :|:& };:",
-    ];
+  await g.throw("RUN_SHELL_BLOCKED_RE блокирует опасное", () => {
+    const dangerous = ["rm -rf /", "rm -rf / --no-preserve-root", ":(){ :|:& };:"];
     const leaked = dangerous.filter((c) => !RUN_SHELL_BLOCKED_RE.test(c));
     if (leaked.length) return "не блокируется: " + leaked.join(", ");
+    return true;
+  });
+  // Промпт агента должен перечислять ВСЕ действия, которые реально умеет agentExecute.
+  // Рассинхронизация = модель шлёт действие, которое сервер отвергает.
+  await g.throw("промпт перечисляет все действия агента", async () => {
+    const { AGENT_SYSTEM_PROMPT } = await import("./config.js");
+    const known = [
+      "read_file",
+      "recall_file",
+      "list_dir",
+      "grep",
+      "run_shell",
+      "apply_patch",
+      "write_file",
+      "verify_syntax",
+      "selftest",
+      "done",
+    ];
+    const missing = known.filter((a) => !AGENT_SYSTEM_PROMPT.includes(a));
+    if (missing.length) return "не описаны в промпте: " + missing.join(", ");
+    return true;
+  });
+  await g.throw("AGENT_SYSTEM_PROMPT не пустой", async () => {
+    const { AGENT_SYSTEM_PROMPT } = await import("./config.js");
+    if (typeof AGENT_SYSTEM_PROMPT !== "string") return "не строка";
+    if (AGENT_SYSTEM_PROMPT.length < 500) return "подозрительно короткий: " + AGENT_SYSTEM_PROMPT.length;
     return true;
   });
 }
@@ -512,19 +535,19 @@ async function checkGit(r) {
 
 async function checkAgent(r) {
   const g = r.group("agent");
-  g.throw("извлечение действия из чистого JSON", () => {
+  await g.throw("извлечение действия из чистого JSON", () => {
     const a = extractAction('{"action":"read_file","path":"index.html"}');
     if (!a || a.action !== "read_file") return "не распознал read_file";
     return true;
   });
-  g.throw("извлечение действия из markdown-обёртки", () => {
+  await g.throw("извлечение действия из markdown-обёртки", () => {
     const a = extractAction(
       'Вот результат:\n```json\n{"action":"done","message":"ok"}\n```\nГотово.',
     );
     if (!a || a.action !== "done") return "не распознал done в ```json";
     return true;
   });
-  g.throw("отказ на мусор", () => {
+  await g.throw("отказ на мусор", () => {
     try {
       const a = extractAction("просто текст без действия");
       return a && a.action ? "мусор принят за действие: " + a.action : true;
@@ -533,6 +556,15 @@ async function checkAgent(r) {
       if (/вернула текст вместо JSON/.test(e.message)) return true;
       throw e;
     }
+  });
+  await g.throw("формы recall_file с offset/limit парсятся", () => {
+    const a = extractAction(
+      '{"action":"recall_file","path":"sources/js/chat.js","offset":12000,"limit":12000}',
+    );
+    if (!a || a.action !== "recall_file") return "не распознал recall_file";
+    if (a.offset !== 12000) return "offset потерян: " + a.offset;
+    if (a.limit !== 12000) return "limit потерян: " + a.limit;
+    return true;
   });
 }
 

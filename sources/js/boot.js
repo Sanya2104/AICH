@@ -3,6 +3,13 @@
 
 if (typeof loadIdeSettings === "function") loadIdeSettings();
 
+// Кнопка самопроверки в тулбаре (доступна всегда, не только в self-edit)
+if (typeof selftestBtn !== "undefined" && selftestBtn) {
+  selftestBtn.addEventListener("click", () => {
+    if (typeof runSelftestFromUI === "function") runSelftestFromUI();
+  });
+}
+
 initLayout();
 
 renderChat();

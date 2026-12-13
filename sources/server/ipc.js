@@ -560,6 +560,16 @@ async function processIpcMessage(req, webview, appRoot) {
         result = { stopped };
         break;
       }
+      case "selftest": {
+        const { runSelftest, formatSelftest } = await import(
+          "./selftest.js"
+        );
+        const report = await runSelftest({
+          only: payload && payload.only ? String(payload.only) : null,
+        });
+        result = { ...report, text: formatSelftest(report) };
+        break;
+      }
       case "providers-status": {
         const customFree = payload && payload.freeLlmApi;
         const list = [];

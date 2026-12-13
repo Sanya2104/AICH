@@ -105,6 +105,50 @@ async function restartApp() {
   }
 }
 
+// ============ Самопроверка AICH ============
+// Ручной запуск встроенной самопроверки из тулбара. Результат — в чат,
+// чтобы отчёт был виден и сохранёлся в истории сессии.
+
+async function runSelftestFromUI(only = null) {
+  const btn = document.getElementById("selftestBtn");
+  if (busy) return;
+  try {
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.remove("ok", "fail");
+      btn.textContent = "⏳ Проверка…";
+    }
+    const res = await window.ipcCall("selftest", { only });
+    if (btn) {
+      btn.textContent = "🔬 Проверить";
+      btn.classList.add(res.ok ? "ok" : "fail");
+      setTimeout(() => btn.classList.remove("ok", "fail"), 6000);
+    }
+    if (!res.ok) {
+      addMessage(
+        "assistant",
+        "🔬 " + (res.data?.text || "Самопроверка не вернула отчёт"),
+        { isError: true },
+      );
+      return;
+    }
+    const d = res.data || {};
+    addMessage(
+      "assistant",
+      `🔬 **Самопроверка пройдена** — ${d.passed} проверок, ${d.skipped || 0} пропущено.\n\n` +
+        "Группы: " +
+        (d.groups || []).map((g) => g.name).join(", ") +
+        "\n\nПолный отчёт доступен агенту действием `selftest`.",
+    );
+  } catch (e) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "🔬 Проверить";
+    }
+    showAlert("Самопроверка не запустилась: " + (e.message || e));
+  }
+}
+
 // ============ Selection analyze ============
 
 function updateSelectionButton() {

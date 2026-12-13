@@ -68,6 +68,14 @@ function renderAgentCard(msg) {
     headerText = "✓ Из кэша (recall_file)";
   }
 
+  // Спец-метка для selftest — самопроверка проекта.
+  if (msg.toolAction && msg.toolAction.action === "selftest") {
+    if (msg.isError) headerText = "✗ Самопроверка упала";
+    else if (msg.status === "done") headerText = "✓ Самопроверка пройдена";
+    else if (msg.status === "auto") headerText = "🔬 Самопроверка…";
+    else headerText = "🔬 Самопроверка";
+  }
+
   const headerSpan = document.createElement("span");
   headerSpan.textContent = headerText;
   header.appendChild(headerSpan);
@@ -124,6 +132,12 @@ function renderAgentCard(msg) {
     pre.className = "shell-command-preview";
     pre.textContent = "$ " + msg.toolAction.command;
     body.appendChild(pre);
+  }
+  if (msg.toolAction.action === "selftest" && msg.toolAction.only) {
+    const t = document.createElement("div");
+    t.className = "action-target";
+    t.textContent = "группы: " + msg.toolAction.only;
+    body.appendChild(t);
   }
 
   if (msg.reasoning && String(msg.reasoning).trim().length > 10) {

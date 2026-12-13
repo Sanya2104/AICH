@@ -444,13 +444,54 @@ function doRecallFile(root, toolAction) {
       meta: { action: "recall_file", path: relPath, fromCache: false },
     };
   }
+
+  const content = cached.content;
+  const totalLen = content.length;
+  const offset = Math.max(0, parseInt(toolAction.offset, 10) || 0);
+  const limit = Math.max(
+    1000,
+    parseInt(toolAction.limit, 10) || AGENT_TOOL_RESULT_MAX,
+  );
+
+  // Небольшой файл или явный запрос целиком — отдаём как есть.
+  if (totalLen <= limit && offset === 0) {
+    return {
+      text: `Файл ${relPath} (${totalLen} симв., из кэша сессии):\n${content}`,
+      meta: {
+        action: "recall_file",
+        path: relPath,
+        fromCache: true,
+        length: totalLen,
+        full: true,
+      },
+    };
+  }
+
+  // Большой файл: отдаём запрошенный фрагмент, а не весь текст целиком —
+  // иначе 36K символов раздувают контекст на каждом шаге.
+  let realOffset = offset;
+  if (realOffset >= totalLen) realOffset = Math.max(0, totalLen - limit);
+  const sliced = content.slice(realOffset, realOffset + limit);
+  const isTruncated = realOffset + limit < totalLen;
+  const totalParts = Math.ceil(totalLen / limit);
+  const currentPart = Math.floor(realOffset / limit) + 1;
+
+  let text = `Файл ${relPath} [ЧАСТЬ ${currentPart}/${totalParts}, всего ${totalLen} симв., из кэша]:\n${sliced}`;
+  if (isTruncated) {
+    text += `\n\n⚠️ Показана только часть (символы ${realOffset}–${Math.min(realOffset + limit, totalLen)} из ${totalLen}).`;
+    text += `\n→ Продолжение: recall_file с "offset": ${realOffset + limit}.`;
+  } else {
+    text += `\n\n✓ Это последняя часть. Файл прочитан полностью.`;
+  }
   return {
-    text: `Файл ${relPath} (${cached.content.length} симв., из кэша сессии):\n${cached.content}`,
+    text,
     meta: {
       action: "recall_file",
       path: relPath,
       fromCache: true,
-      length: cached.content.length,
+      length: totalLen,
+      full: !isTruncated,
+      offset: realOffset,
     },
   };
 }

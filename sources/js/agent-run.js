@@ -575,7 +575,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         `Шаг ${step}: ${toolAction.action} ${
           toolAction.command
             ? String(toolAction.command).slice(0, 60)
-            : toolAction.path || ""
+            : toolAction.action === "selftest"
+              ? toolAction.only
+                ? `[${toolAction.only}]`
+                : "[все проверки]"
+              : toolAction.path || ""
         }`,
       );
       history.push({ role: "assistant", content: JSON.stringify(toolAction) });
@@ -747,7 +751,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           fileReadCount = {};
         } else if (
           toolAction.action === "run_shell" ||
-          toolAction.action === "verify_syntax"
+          toolAction.action === "verify_syntax" ||
+          toolAction.action === "selftest"
         ) {
           totalReads = 0;
         } else if (
@@ -953,6 +958,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         key += `:${toolAction.pattern || ""}:${toolAction.path || ""}`;
       } else if (toolAction.action === "run_shell") {
         key += `:${String(toolAction.command || "").slice(0, 120)}`;
+      } else if (toolAction.action === "selftest") {
+        key += `:${toolAction.only || "all"}`;
       } else {
         key += `:${toolAction.path || ""}`;
       }
@@ -964,7 +971,10 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         idleStreak = 0;
       } else if (toolAction.action === "run_shell") {
         idleStreak = 0;
-      } else if (toolAction.action === "verify_syntax") {
+      } else if (
+        toolAction.action === "verify_syntax" ||
+        toolAction.action === "selftest"
+      ) {
         // не инкрементим idleStreak
       } else if (toolAction.action === "recall_file") {
         // дешёвое действие — не инкрементим idleStreak
