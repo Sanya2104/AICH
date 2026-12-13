@@ -316,7 +316,14 @@ export async function callAIWithFallback(
       }
 
       providerCooldowns.delete(provider.id);
-      return { content, reasoning, provider: provider.id, finishReason };
+      return {
+        content,
+        reasoning,
+        provider: provider.id,
+        providerName: provider.name,
+        model: data?.model || provider.model || "",
+        finishReason,
+      };
     } catch (e) {
       if (e.isAborted || (signal && signal.aborted)) {
         const err = new Error("Отменено пользователем");

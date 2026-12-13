@@ -69,7 +69,7 @@ function setLayout(mode) {
 
   const sec = document.getElementById("section-" + currentSection);
   if (sec) {
-    sec.classList.remove("layout-single", "layout-hsplit");
+    sec.classList.remove("layout-single", "layout-hsplit", "layout-vsplit");
     sec.classList.add("layout-" + mode);
   }
 
@@ -165,7 +165,10 @@ function restoreLayoutState() {
     if (raw) state = JSON.parse(raw);
   } catch {}
 
-  currentSection = state?.section || "project";
+  const knownSections = ["project", "search", "git", "agent", "settings"];
+  currentSection = knownSections.includes(state?.section)
+    ? state.section
+    : "project";
   currentLayout = state?.layout === "single" ? "single" : "hsplit";
 
   document.querySelectorAll(".rail-btn").forEach((btn) => {

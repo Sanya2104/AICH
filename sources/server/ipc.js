@@ -4,7 +4,7 @@
 import path from "path";
 import { platform } from "node:os";
 import { mkdir, writeFile, stat } from "node:fs/promises";
-import { exec, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
 import { AI_PROVIDERS, MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
@@ -37,7 +37,7 @@ import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
 
-const execAsync = promisify(exec);
+const execFileAsync = promisify(execFile);
 
 const activeJobs = new Map();
 let activeIpcCount = 0;
@@ -53,8 +53,9 @@ if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.Selected
 `;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   try {
-    const { stdout } = await execAsync(
-      `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+    const { stdout } = await execFileAsync(
+      "powershell",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
       { windowsHide: true },
     );
     return stdout.trim();
@@ -64,23 +65,28 @@ if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.Selected
 }
 
 async function pickFolderMac() {
-  const { stdout } = await execAsync(
-    `osascript -e 'POSIX path of (choose folder with prompt "Выберите папку проекта")'`,
-  );
+  const { stdout } = await execFileAsync("osascript", [
+    "-e",
+    'POSIX path of (choose folder with prompt "Выберите папку проекта")',
+  ]);
   return stdout.trim();
 }
 
 async function pickFolderLinux() {
   try {
-    const { stdout } = await execAsync(
-      `zenity --file-selection --directory --title="Выберите папку проекта"`,
-    );
+    const { stdout } = await execFileAsync("zenity", [
+      "--file-selection",
+      "--directory",
+      "--title=Выберите папку проекта",
+    ]);
     return stdout.trim();
   } catch {
     try {
-      const { stdout } = await execAsync(
-        `kdialog --getexistingdirectory ~ "Выберите папку проекта"`,
-      );
+      const { stdout } = await execFileAsync("kdialog", [
+        "--getexistingdirectory",
+        "~",
+        "Выберите папку проекта",
+      ]);
       return stdout.trim();
     } catch {
       throw new Error(
@@ -111,8 +117,9 @@ if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName
 `;
   const encoded = Buffer.from(script, "utf16le").toString("base64");
   try {
-    const { stdout } = await execAsync(
-      `powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand ${encoded}`,
+    const { stdout } = await execFileAsync(
+      "powershell",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
       { windowsHide: true },
     );
     return stdout.trim();
@@ -122,23 +129,27 @@ if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.FileName
 }
 
 async function pickFileMac() {
-  const { stdout } = await execAsync(
-    `osascript -e 'POSIX path of (choose file)'`,
-  );
+  const { stdout } = await execFileAsync("osascript", [
+    "-e",
+    "POSIX path of (choose file)",
+  ]);
   return stdout.trim();
 }
 
 async function pickFileLinux() {
   try {
-    const { stdout } = await execAsync(
-      `zenity --file-selection --title="Выберите файл"`,
-    );
+    const { stdout } = await execFileAsync("zenity", [
+      "--file-selection",
+      "--title=Выберите файл",
+    ]);
     return stdout.trim();
   } catch {
     try {
-      const { stdout } = await execAsync(
-        `kdialog --getopenfilename ~ "Выберите файл"`,
-      );
+      const { stdout } = await execFileAsync("kdialog", [
+        "--getopenfilename",
+        "~",
+        "Выберите файл",
+      ]);
       return stdout.trim();
     } catch {
       throw new Error(
@@ -343,6 +354,7 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "restart-app": {
+        // Добавляем перезапуск приложения
         reply(true, { restarting: true });
         setTimeout(() => {
           try {

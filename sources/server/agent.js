@@ -58,7 +58,7 @@ function extractBalancedJsonObjects(text) {
       if (depth === 0) start = i;
       depth++;
     } else if (ch === "}") {
-      depth--;
+      if (depth > 0) depth--;
       if (depth === 0 && start >= 0) {
         results.push(text.slice(start, i + 1));
         start = -1;
@@ -165,7 +165,14 @@ export async function agentStep(
   }
 
   const action = extractAction(r.content);
-  return { action, raw: r.content, reasoning: r.reasoning || "" };
+  return {
+    action,
+    raw: r.content,
+    reasoning: r.reasoning || "",
+    provider: r.provider || "",
+    providerName: r.providerName || "",
+    model: r.model || "",
+  };
 }
 
 // ★ Ищет ближайший фрагмент в файле по первым строкам search.
@@ -277,6 +284,20 @@ async function doReadFile(root, toolAction, readFragments) {
   try {
     const content = await readFileInRoot(root, toolAction.path);
     const totalLen = content.length;
+
+    // ★ Маленький файл уже читался целиком с другим offset — не отдавать дубликат.
+    if (
+      totalLen <= AGENT_TOOL_RESULT_MAX &&
+      Array.isArray(readFragments) &&
+      readFragments.some(
+        (k) =>
+          typeof k === "string" && k.startsWith(`${toolAction.path}:`),
+      )
+    ) {
+      throw new Error(
+        `Файл "${toolAction.path}" уже прочитан ЦЕЛИКОМ в этом сеансе (с другим offset). НЕ ПЕРЕЧИТЫВАЙ. Используй apply_patch или write_file.`,
+      );
+    }
     const limit = Math.max(
       1000,
       parseInt(toolAction.limit, 10) || AGENT_TOOL_RESULT_MAX,

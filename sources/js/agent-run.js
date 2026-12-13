@@ -125,6 +125,10 @@ async function runAgent(task, preferredProvider) {
   };
 
   let stopReason = null;
+  // ★ Кто реально ответил на последнем шаге — для подписи модели в чате
+  let lastProvider = "";
+  let lastProviderName = "";
+  let lastModel = "";
 
   try {
     const autoApprove = getAutoApprove();
@@ -358,6 +362,10 @@ async function runAgent(task, preferredProvider) {
       stopProgressTimer();
       stepRetries = 0;
 
+      lastProvider = res.data.provider || "";
+      lastProviderName = res.data.providerName || "";
+      lastModel = res.data.model || "";
+
       const toolAction = res.data.action;
       const agentReasoning = res.data.reasoning || "";
 
@@ -406,7 +414,11 @@ async function runAgent(task, preferredProvider) {
           continue;
         }
         updateAgentLog(`✓ Шаг ${step}: Готово.`);
-        addMessage("assistant", toolAction.message || "Готово.");
+        addMessage("assistant", toolAction.message || "Готово.", {
+          provider: lastProvider,
+          providerName: lastProviderName,
+          model: lastModel,
+        });
         finished = true;
         break;
       }

@@ -388,6 +388,19 @@
 .chat-message.error .meta {
   color: #c88;
 }
+/* Подпись модели — отдельный блок под meta (не вложен в .meta) */
+.chat-message .msg-model {
+  display: inline-block;
+  color: #9db8d9;
+  background: #1e2a3a;
+  border: 1px solid #2f435c;
+  border-radius: 3px;
+  padding: 1px 6px;
+  margin: 0 0 6px 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
 
 /* ============ Markdown в assistant ============ */
 .chat-message.assistant .content {

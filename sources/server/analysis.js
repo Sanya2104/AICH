@@ -158,6 +158,10 @@ export async function analyzeProject(
   let answer = null;
   let reasoning = "";
   let usedFiles = [];
+  // ★ Кто реально ответил — нужно для подписи модели в чате
+  let provider = "";
+  let providerName = "";
+  let model = "";
   for (let i = 0; i < 3; i++) {
     const { context, used } = buildContext([1, 0.5, 0.25][i]);
     if (!context) throw new Error("Контекст пуст");
@@ -172,6 +176,9 @@ export async function analyzeProject(
       answer = r.content;
       reasoning = r.reasoning;
       usedFiles = used;
+      provider = r.provider || "";
+      providerName = r.providerName || "";
+      model = r.model || "";
       break;
     } catch (e) {
       if (e.isCancelled) throw e;
@@ -181,7 +188,7 @@ export async function analyzeProject(
   }
   if (!answer) throw new Error("Не удалось получить ответ");
   progress("done", "Готово");
-  return { answer, reasoning, filesUsed: usedFiles };
+  return { answer, reasoning, provider, providerName, model, filesUsed: usedFiles };
 }
 
 function makeBatches(files) {
@@ -380,6 +387,10 @@ export async function analyzeProjectFull(
 
   let answer = null;
   let reasoning = "";
+  // ★ Кто реально ответил — нужно для подписи модели в чате
+  let provider = "";
+  let providerName = "";
+  let model = "";
 
   try {
     // ★ УМЕНЬШИЛИ max_tokens до 4096 (для скорости)
@@ -396,6 +407,9 @@ export async function analyzeProjectFull(
     );
     answer = r.content;
     reasoning = r.reasoning;
+    provider = r.provider || "";
+    providerName = r.providerName || "";
+    model = r.model || "";
   } catch (e) {
     if (e.isCancelled) throw e;
 
@@ -412,6 +426,9 @@ export async function analyzeProjectFull(
   return {
     answer,
     reasoning,
+    provider,
+    providerName,
+    model,
     filesUsed: [...filesWithFindings],
     filesProcessed: processed,
     filesSkipped: skipped,

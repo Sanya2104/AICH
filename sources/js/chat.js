@@ -121,7 +121,11 @@ function escapeHtml(s) {
 function safeMarkdownUrl(url) {
   const u = String(url || "").trim();
   if (!u) return null;
-  if (/^(https?:|mailto:|data:image\/)/i.test(u)) return u;
+  // Запрещаем кавычки/пробелы/управляющие символы: url уже прошёл escapeHtml,
+  // но &quot; внутри href="..." браузер декодирует обратно в кавычку.
+  if (/[\s"'<>`\u0000-\u001f\u007f]/.test(u) || /&quot;|&#39;|&lt;|&gt;/i.test(u)) return null;
+  if (/^data:image\/(png|jpeg|jpg|gif|webp);/i.test(u)) return u;
+  if (/^(https?:|mailto:)/i.test(u)) return u;
   if (u.startsWith("#")) return u;
   return null;
 }
@@ -238,7 +242,10 @@ function renderMarkdown(text) {
   });
 
   for (let i = 0; i < codeBlocks.length; i++) {
-    src = src.replace(`\x00CODE${i}\x00`, codeBlocks[i]);
+    const block = codeBlocks[i];
+    // Функция-заменитель обязательна: в строке-заменителе $&, $', $$, $1
+    // интерпретируются спец. образом и портят код с $-последовательностями.
+    src = src.replace(`\x00CODE${i}\x00`, () => block);
   }
 
   return src;
@@ -473,11 +480,33 @@ function renderMessage(msg, idx) {
   const extras = [];
   if (msg.filesUsed && msg.filesUsed.length)
     extras.push(msg.filesUsed.length + " файлов");
-  if (msg.provider) extras.push(msg.provider);
+  if (msg.model) extras.push(msg.model);
+  else if (msg.providerName) extras.push(msg.providerName);
+  else if (msg.provider) extras.push(msg.provider);
   if (msg.reasoning) extras.push("🧠");
   if (msg.isSummary) extras.push("📦 summary");
   meta.textContent = `${who}${extras.length ? " · " + extras.join(" · ") : ""}`;
   el.appendChild(meta);
+
+  // --- Модель ИИ: видимая подпись под шапкой сообщения ---
+  if (
+    msg.role === "assistant" &&
+    !msg.isPending &&
+    (msg.model || msg.providerName || msg.provider)
+  ) {
+    const modelEl = document.createElement("div");
+    modelEl.className = "msg-model";
+    const modelLabel = msg.model || msg.providerName || msg.provider;
+    const providerLabel =
+      msg.providerName && msg.providerName !== modelLabel
+        ? ` · ${msg.providerName}`
+        : "";
+    modelEl.textContent = `🤖 ${modelLabel}${providerLabel}`;
+    modelEl.title = [msg.providerName, msg.model, msg.provider]
+      .filter(Boolean)
+      .join(" / ");
+    el.appendChild(modelEl);
+  }
 
   // --- Thinking block (💭 Размышления) ---
   const showReasoning = !(
@@ -802,10 +831,15 @@ async function regenerateMessage(idx) {
         msg.content = r.content;
         msg.reasoning = r.reasoning || "";
         msg.provider = r.provider;
+        msg.providerName = r.providerName || "";
+        msg.model = r.model || "";
         msg.filesUsed = r.filesUsed;
       } else if (r.answer !== undefined) {
         msg.content = r.answer;
         msg.reasoning = r.reasoning || "";
+        msg.provider = r.provider;
+        msg.providerName = r.providerName || "";
+        msg.model = r.model || "";
         msg.filesUsed = r.filesUsed;
       }
     } else {
@@ -970,6 +1004,8 @@ function formatMessageForExport(msg, idx) {
   if (msg.isPending) flags.push("PENDING");
   if (msg.isSummary) flags.push("SUMMARY");
   if (msg.provider) flags.push(`provider=${msg.provider}`);
+  if (msg.providerName) flags.push(`providerName=${msg.providerName}`);
+  if (msg.model) flags.push(`model=${msg.model}`);
   if (msg.filesUsed?.length) flags.push(`files=${msg.filesUsed.length}`);
 
   const ts = msg.timestamp ? new Date(msg.timestamp).toISOString() : "?";

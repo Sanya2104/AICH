@@ -58,7 +58,15 @@ export async function listNpmScripts(root) {
   return { found: true, scripts, packageManager };
 }
 
+// Имя скрипта подставляется в shell-команду (на Windows npm.cmd требует shell:true),
+// поэтому строгая валидация обязательна: иначе ключ вида "x & calc &" из package.json
+// даст инъекцию команды. Разрешаем только безопасный набор символов.
+const SCRIPT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9:_.-]*$/;
+
 export async function runNpmScript(root, name, job, progress) {
+  if (typeof name !== "string" || !SCRIPT_NAME_RE.test(name)) {
+    throw new Error(`Недопустимое имя скрипта: ${JSON.stringify(name)}`);
+  }
   const info = await listNpmScripts(root);
   if (!info.found) throw new Error("package.json не найден");
   if (info.error) throw new Error(info.error);
@@ -80,7 +88,10 @@ export async function runNpmScript(root, name, job, progress) {
       proc = spawn(command, ["run", name], {
         cwd: root,
         windowsHide: true,
-        shell: true,
+        // shell нужен только на Windows (иначе .cmd не запускается).
+        // На остальных платформах без shell аргументы не интерпретируются
+        // командной строкой — инъекция через имя скрипта невозможна.
+        shell: isWin,
         env: { ...process.env, FORCE_COLOR: "0", CI: "1" },
       });
     } catch (e) {
@@ -124,8 +135,8 @@ export async function runNpmScript(root, name, job, progress) {
       }
     };
 
-    proc.stdout.on("data", handleData);
-    proc.stderr.on("data", handleData);
+    proc.stdout?.on("data", handleData);
+    proc.stderr?.on("data", handleData);
 
     proc.on("close", (code) => {
       job.proc = null;

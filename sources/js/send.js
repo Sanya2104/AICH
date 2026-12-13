@@ -117,18 +117,20 @@ async function runChatRequest(opts) {
       progressLog: assistantMsg.progressLog,
     };
   } else if (mode === "ask") {
-    const { content, reasoning, provider } = res.data;
+    const { content, reasoning, provider, providerName, model } = res.data;
     chatHistory[idx] = {
       role: "assistant",
       content,
       reasoning,
       provider,
+      providerName,
+      model,
       timestamp: Date.now(),
       savedContext,
       progressLog: assistantMsg.progressLog,
     };
   } else {
-    const { answer, reasoning } = res.data;
+    const { answer, reasoning, provider, providerName, model } = res.data;
     let filesUsed = res.data.filesUsed;
     if (!Array.isArray(filesUsed)) filesUsed = [];
 
@@ -138,6 +140,9 @@ async function runChatRequest(opts) {
       role: "assistant",
       content: answer,
       reasoning,
+      provider,
+      providerName,
+      model,
       filesUsed,
       timestamp: Date.now(),
       savedContext,
