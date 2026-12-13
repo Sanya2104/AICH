@@ -434,6 +434,21 @@ async function runAgent(task, preferredProvider) {
       );
       history.push({ role: "assistant", content: JSON.stringify(toolAction) });
 
+      // ★ Режим «Только чтение»: изменения файлов запрещены на уровне агента
+      if (isAgentReadOnly() && isWriteAction(toolAction)) {
+        const note =
+          `⛔ Режим «Только чтение»: действие «${toolAction.action}» ` +
+          `${toolAction.path || ""} заблокировано. Предложи изменения текстом.`;
+        updateAgentLog("⛔ Запись запрещена режимом «Только чтение»");
+        history.push({
+          role: "user",
+          content:
+            note +
+            " Переформулируй: читай файлы и предлагай правки текстом, НЕ вызывай write_file/apply_patch.",
+        });
+        continue;
+      }
+
       if (
         isWriteAction(toolAction) &&
         toolAction.path === getActiveFile() &&
@@ -467,7 +482,7 @@ async function runAgent(task, preferredProvider) {
         const canProceed = await showConfirm(
           `⚠ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
             `• После применения потребуется перезапуск (🔄)\n\n` +
-            `Режим «⚡ Авто» НЕ отключает это подтверждение.\n\nПродолжить?`,
+            `Режим «⚡ Без подтверждений» НЕ отключает это подтверждение.\n\nПродолжить?`,
           { type: "error", title: "Изменение критичного файла" },
         );
         if (!canProceed) {

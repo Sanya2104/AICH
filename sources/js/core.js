@@ -67,23 +67,16 @@ hljs.registerLanguage("smali", function () {
 // Чат
 const chatMessagesEl = document.getElementById("chatMessages");
 const chatInputEl = document.getElementById("chatInput");
-const modelSelectEl = document.getElementById("modelSelect");
 const sendBtn = document.getElementById("sendBtn");
 const cancelBtn = document.getElementById("cancelBtn");
 const quickBtn = document.getElementById("quickBtn");
 const fullBtn = document.getElementById("fullBtn");
 const projectProgressEl = document.getElementById("projectProgress");
-const agentModeEl = document.getElementById("agentMode");
-const agentToggleLabel = document.getElementById("agentToggleLabel");
-const autoApproveEl = document.getElementById("autoApprove");
-const autoApproveLabel = document.getElementById("autoApproveLabel");
-const thinkModeEl = document.getElementById("thinkMode");
-const thinkToggleLabel = document.getElementById("thinkToggleLabel");
+const agentModeSelectEl = document.getElementById("agentModeSelect");
+const thinkToggleBtn = document.getElementById("thinkToggleBtn");
 const tokenCounterEl = document.getElementById("tokenCounter");
 const selfEditIndicator = document.getElementById("selfEditIndicator");
 const restartBtn = document.getElementById("restartBtn");
-const settingsPanelEl = document.getElementById("settingsPanel");
-const settingsToggleBtn = document.getElementById("settingsToggleBtn");
 const sessionNameEl = document.getElementById("sessionName");
 const sessionsListEl = document.getElementById("sessionsList");
 const newChatBtn = document.getElementById("newChatBtn");
@@ -165,9 +158,14 @@ let msgId = 0;
 let expandedFolders = new Set();
 let busy = false;
 let agentRunning = false;
+// ★ Режим агента: "off" | "read" | "ask" | "auto"
+//   read — только чтение файлов; ask — каждое изменение подтверждается;
+//   auto — изменения выполняются сразу.
+let agentMode = "off";
+// ★ Размышление модели (кнопка-переключатель в тулбаре ввода)
+let thinkingEnabled = false;
 let selfEdit = false;
 let currentSessionId = "";
-let settingsPanelOpen = false;
 let savedSidebarWidth = null;
 let savedGitSidebarWidth = null;
 let savedAgentSessionsWidth = null;
@@ -218,8 +216,35 @@ let progressTimer = null;
 let progressStartedAt = 0;
 
 // ============ Helpers ============
+// ★ Выбор модели — кастомный дропдаун #modelSelect (data-model), в тулбаре чата
+function getModelSelect() {
+  return document.getElementById("modelSelect");
+}
+function getModel() {
+  const el = getModelSelect();
+  return (el && el.dataset.model) || "auto";
+}
+function setModel(value) {
+  const el = getModelSelect();
+  if (!el || !value) return;
+  el.dataset.model = value;
+  applyModelUI();
+  if (typeof saveState === "function") saveState();
+}
+// Обновляет label кнопки и подсветку выбранного пункта
+function applyModelUI() {
+  const el = getModelSelect();
+  if (!el) return;
+  const value = getModel();
+  const label = el.querySelector(".dd-label");
+  el.querySelectorAll(".dd-item").forEach((item) => {
+    const sel = item.dataset.value === value;
+    item.classList.toggle("selected", sel);
+    if (sel && label) label.textContent = item.dataset.base || item.textContent;
+  });
+}
 function getPreferredProvider() {
-  const v = modelSelectEl.value;
+  const v = getModel();
   if (v === "auto") return null;
   // ★ Если выбранная модель выключена в настройках — считаем, что выбран auto
   const arr = window.ideSettings?.disabledProviders;
@@ -227,10 +252,51 @@ function getPreferredProvider() {
   return v;
 }
 function getThinking() {
-  return thinkModeEl.checked;
+  return thinkingEnabled;
+}
+function getAgentMode() {
+  return agentMode;
 }
 function getAutoApprove() {
-  return !!(autoApproveEl && autoApproveEl.checked);
+  return agentMode === "auto";
+}
+function isAgentReadOnly() {
+  return agentMode === "read";
+}
+function isAgentEnabled() {
+  return agentMode !== "off";
+}
+function setAgentMode(mode) {
+  if (!["off", "read", "ask", "auto"].includes(mode)) return;
+  agentMode = mode;
+  if (typeof updateAgentModeUI === "function") updateAgentModeUI();
+  if (typeof updateChatAttachChip === "function") updateChatAttachChip();
+}
+// ★ UI: кастомный дропдаун режима агента + кнопка размышления
+const AGENT_MODE_LABELS = {
+  off: "🤖 Агент выключен",
+  read: "👁 Только чтение",
+  ask: "✅ Запрашивать",
+  auto: "⚡ Без подтверждений",
+};
+function updateAgentModeUI() {
+  if (agentModeSelectEl) {
+    agentModeSelectEl.dataset.mode = agentMode;
+    const label = agentModeSelectEl.querySelector(".dd-label");
+    if (label) label.textContent = AGENT_MODE_LABELS[agentMode] || agentMode;
+    agentModeSelectEl
+      .querySelectorAll(".dd-item")
+      .forEach((item) => {
+        item.classList.toggle("selected", item.dataset.value === agentMode);
+      });
+  }
+  if (thinkToggleBtn) {
+    thinkToggleBtn.classList.toggle("active", thinkingEnabled);
+    thinkToggleBtn.setAttribute(
+      "aria-pressed",
+      thinkingEnabled ? "true" : "false",
+    );
+  }
 }
 function getAgentHardLimit() {
   const el = document.getElementById("agentMaxSteps");
@@ -482,13 +548,11 @@ function saveState() {
         kind: t.kind || "text",
         root: typeof t.root === "string" && t.root ? t.root : null,
       })),
-      model: modelSelectEl.value,
-      agentMode: agentModeEl.checked,
-      autoApprove: autoApproveEl ? autoApproveEl.checked : false,
-      thinkMode: thinkModeEl.checked,
+      model: getModel(),
+      agentMode,
+      thinkMode: thinkingEnabled,
       agentMaxSteps: getAgentHardLimit(),
       currentSessionId,
-      settingsPanelOpen,
       sidebarWidth: savedSidebarWidth,
       gitSidebarWidth: savedGitSidebarWidth,
       agentSessionsWidth: savedAgentSessionsWidth,
@@ -595,31 +659,32 @@ async function restoreSession() {
     if (el) el.style.width = w + "px";
   }
 
+  const ms = getModelSelect();
   if (
+    ms &&
     saved.model &&
-    [...modelSelectEl.options].some((o) => o.value === saved.model)
-  )
-    modelSelectEl.value = saved.model;
+    [...ms.querySelectorAll(".dd-item")].some(
+      (o) => o.dataset.value === saved.model,
+    )
+  ) {
+    ms.dataset.model = saved.model;
+    applyModelUI();
+  }
   if (saved.agentMaxSteps) {
     const el = document.getElementById("agentMaxSteps");
     if (el) el.value = String(saved.agentMaxSteps);
   }
-  if (saved.agentMode) {
-    agentModeEl.checked = true;
-    agentToggleLabel.classList.add("active");
-  }
-  if (saved.autoApprove && autoApproveEl) {
-    autoApproveEl.checked = true;
-    if (autoApproveLabel) autoApproveLabel.classList.add("active");
+  if (
+    ["off", "read", "ask", "auto"].includes(saved.agentMode)
+  ) {
+    setAgentMode(saved.agentMode);
+  } else if (saved.agentMode === true) {
+    // Миграция со старого булева флага (agentModeEl.checked)
+    setAgentMode(saved.autoApprove ? "auto" : "ask");
   }
   if (saved.thinkMode) {
-    thinkModeEl.checked = true;
-    thinkToggleLabel.classList.add("active");
-  }
-  if (saved.settingsPanelOpen) {
-    settingsPanelOpen = true;
-    if (settingsPanelEl) settingsPanelEl.style.display = "";
-    if (settingsToggleBtn) settingsToggleBtn.classList.add("active");
+    thinkingEnabled = true;
+    if (typeof updateAgentModeUI === "function") updateAgentModeUI();
   }
 
   if (saved.xmlPreviewOpen) {

@@ -1,6 +1,13 @@
 // sources/js/send.js
 // Единая точка отправки запроса в AI + обёртки.
 
+// ★ Явные команды на сканирование всего проекта. Только при таком намерении
+//   запускается analyze-project; обычный вопрос файлов НЕ сканирует.
+// ВАЖНО: \w в JS не матчит кириллицу — везде используется [\wа-яё] (флаг i
+// покрывает и заглавные буквы).
+const PROJECT_SCAN_RE =
+  /(?:проанализируй|просканируй|разбери|аудит|сделай|проведи|проверь|изучи)\s+(?:быстрый|полный|краткий|глубокий|общий)?\s*(?:весь|всю|целиком)?\s*(?:проект|исходник|код[\wа-яё]*\s+баз|репозитор)[\wа-яё]*|(?:анализ|аудит|обзор|скан|ревью)[\wа-яё]*(?:\s+[\wа-яё]+)?\s+(?:проект|исходник|код[\wа-яё]*\s+баз|репозитор)[\wа-яё]*|вс[её]му\s+проекту|по\s+всему\s+проекту/i;
+
 function _disabledProvidersArray() {
   const arr = window.ideSettings?.disabledProviders;
   return Array.isArray(arr) ? arr.slice() : [];
@@ -177,7 +184,7 @@ async function sendMessage() {
   const thinking = getThinking();
   const activeFile = getActiveFile();
 
-  if (agentModeEl.checked) {
+  if (isAgentEnabled()) {
     if (!currentRoot) {
       addMessage("assistant", "Сначала откройте проект.", { isError: true });
       return;
@@ -189,14 +196,18 @@ async function sendMessage() {
   chatInputEl.value = "";
   resizeChatInput();
 
-  let mode, code, filePath, root;
-  if (activeFile) {
+  // ★ Маршрутизация по намерению:
+  // 1. Явная команда «проанализируй проект» → analyze-project (скан файлов).
+  // 2. Иначе → ask: при открытом файле прикладывается ТОЛЬКО его код,
+  //    проект не сканируется и никаких действий не выполняется.
+  let mode, code = "", filePath = "", root = "";
+  if (currentRoot && PROJECT_SCAN_RE.test(text)) {
+    mode = "analyze-project";
+    root = currentRoot;
+  } else if (activeFile) {
     mode = "ask";
     code = getEditorValue() || "";
     filePath = activeFile;
-  } else if (currentRoot) {
-    mode = "analyze-project";
-    root = currentRoot;
   } else {
     mode = "ask";
   }

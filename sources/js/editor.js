@@ -175,6 +175,7 @@ function setDirty(dirty) {
 
 function updateContextUI() {
   updateEditorTitle();
+  if (typeof updateChatAttachChip === "function") updateChatAttachChip();
 }
 
 function clearContextUI() {

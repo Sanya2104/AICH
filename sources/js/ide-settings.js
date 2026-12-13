@@ -59,6 +59,9 @@ function loadIdeSettings() {
   if (!Array.isArray(window.ideSettings.disabledProviders)) {
     window.ideSettings.disabledProviders = [];
   }
+  // Тумблер «Показывать размышления» удалён из UI — нормализуем в true,
+  // иначе пользователи с сохранённым false не смогут вернуть блок 💭.
+  window.ideSettings.showReasoning = true;
   const el = document.getElementById("agentMaxSteps");
   if (el && window.ideSettings.agentMaxSteps) {
     el.value = String(window.ideSettings.agentMaxSteps);
@@ -83,31 +86,31 @@ function getDisabledProvidersArray() {
   return Array.isArray(arr) ? arr.slice() : [];
 }
 
-// ★ Скрывает/показывает опции в #modelSelect в соответствии с настройками.
+// ★ Скрывает/показывает пункты в дропдауне #modelSelect (тулбар чата).
+// FreeLLMAPI показывается только при настроенном прокси.
 // Если выбранная модель оказалась выключенной — переключаем на "auto".
 function applyProviderVisibility() {
-  if (!modelSelectEl) return;
+  const ms = getModelSelect();
+  if (!ms) return;
   const disabled = getDisabledProviders();
-  let changed = false;
-  for (const opt of modelSelectEl.options) {
-    if (opt.value === "auto") continue;
-    if (disabled.has(opt.value)) {
-      opt.style.display = "none";
-      opt.disabled = true;
-    } else {
-      opt.style.display = "";
-      opt.disabled = false;
+  const freeCfg =
+    typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
+  for (const item of ms.querySelectorAll(".dd-item")) {
+    const v = item.dataset.value;
+    if (v === "auto") continue;
+    if (v === "freellmapi") {
+      item.style.display = freeCfg ? "" : "none";
+      continue;
     }
+    item.style.display = disabled.has(v) ? "none" : "";
   }
-  if (modelSelectEl.value !== "auto" && disabled.has(modelSelectEl.value)) {
-    modelSelectEl.value = "auto";
-    changed = true;
+  const cur = typeof getModel === "function" ? getModel() : "auto";
+  if (cur !== "auto" && cur !== "freellmapi" && disabled.has(cur)) {
+    setModel("auto");
+    return;
   }
-  if (changed && typeof saveState === "function") {
-    try {
-      saveState();
-    } catch {}
-  }
+  if (cur === "freellmapi" && !freeCfg) setModel("auto");
+  if (typeof applyModelUI === "function") applyModelUI();
 }
 
 function applyIdeSettings() {
@@ -279,6 +282,22 @@ function renderAISettings(root) {
 
   wrap.appendChild(makeHeader("ИИ", "Настройки агента и моделей"));
 
+  // ★ Выбор модели перенесён в тулбар чата (дропдаун #modelSelect)
+  const providerGroup = document.createElement("div");
+  providerGroup.className = "ide-settings-group";
+
+  const stepsRow = makeNumberRow(
+    "agentMaxSteps",
+    "Лимит шагов агента",
+    "5–100 шагов за один запуск агента",
+    5,
+    100,
+    5,
+  );
+  providerGroup.appendChild(stepsRow);
+
+  wrap.appendChild(providerGroup);
+
   // ─── ★ Блок «Модели ИИ» ───
   const modelsGroup = document.createElement("div");
   modelsGroup.className = "ide-settings-group";
@@ -341,17 +360,11 @@ function renderAISettings(root) {
 
   wrap.appendChild(modelsGroup);
 
-  // ─── Блок «Агент» ───
-  wrap.appendChild(
-    makeGroup("Агент", [
-      makeNumberRow("agentMaxSteps", "Лимит шагов агента", "5–100", 5, 100, 5),
-      makeToggleRow(
-        "showReasoning",
-        "Показывать размышления",
-        "Блок «💭 Размышления» в сообщениях ассистента",
-      ),
-    ]),
-  );
+  // ★ Блок «Агент» удалён как дубль: лимит шагов жив в оверлее «⚙ Настройки ИИ»
+  // (единственный DOM-элемент #agentMaxSteps, его читает getAgentHardLimit),
+  // а показ размышлений больше не настраивается — блок 💭 показывается всегда,
+  // если модель вернула reasoning. Единственный переключатель «Размышление» —
+  // чип 🧠 под полем ввода.
 
   root.appendChild(wrap);
 }
@@ -384,6 +397,8 @@ function renderProxySettings(root) {
   enableCb.onchange = () => {
     window.ideSettings.freeLlmApiEnabled = enableCb.checked;
     saveIdeSettings();
+    // ★ Показываем/скрываем пункт FreeLLMAPI в дропдауне модели (тулбар чата)
+    applyProviderVisibility();
     if (typeof refreshProvidersStatus === "function") {
       try {
         refreshProvidersStatus();
@@ -425,6 +440,7 @@ function renderProxySettings(root) {
   urlInput.onchange = () => {
     window.ideSettings.freeLlmApiBaseUrl = urlInput.value.trim();
     saveIdeSettings();
+    applyProviderVisibility();
   };
   urlRight.appendChild(urlInput);
   urlRow.appendChild(urlLeft);
@@ -456,6 +472,7 @@ function renderProxySettings(root) {
   keyInput.onchange = () => {
     window.ideSettings.freeLlmApiKey = keyInput.value.trim();
     saveIdeSettings();
+    applyProviderVisibility();
   };
   keyRight.appendChild(keyInput);
   keyRow.appendChild(keyLeft);

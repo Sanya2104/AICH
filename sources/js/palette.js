@@ -77,41 +77,37 @@ function buildPaletteItems() {
   });
 
   // ★ ФИКС: проверки на существование элементов
-  if (typeof thinkModeEl !== "undefined" && thinkModeEl) {
-    items.push({
-      type: "command",
-      label: thinkModeEl.checked
-        ? "🧠 Отключить размышление"
-        : "🧠 Включить размышление",
-      action: () => {
-        thinkModeEl.checked = !thinkModeEl.checked;
-        thinkModeEl.dispatchEvent(new Event("change"));
-      },
-    });
-  }
+  items.push({
+    type: "command",
+    label: thinkingEnabled
+      ? "🧠 Отключить размышление"
+      : "🧠 Включить размышление",
+    action: () => {
+      thinkingEnabled = !thinkingEnabled;
+      updateAgentModeUI();
+      saveState();
+    },
+  });
 
-  if (typeof agentModeEl !== "undefined" && agentModeEl) {
-    items.push({
-      type: "command",
-      label: agentModeEl.checked ? "🤖 Отключить агента" : "🤖 Включить агента",
-      action: () => {
-        agentModeEl.checked = !agentModeEl.checked;
-        agentModeEl.dispatchEvent(new Event("change"));
-      },
-    });
-  }
-
-  if (typeof autoApproveEl !== "undefined" && autoApproveEl) {
-    items.push({
-      type: "command",
-      label: autoApproveEl.checked
-        ? "⚡ Отключить авто-режим"
-        : "⚡ Включить авто-режим",
-      action: () => {
-        autoApproveEl.checked = !autoApproveEl.checked;
-        autoApproveEl.dispatchEvent(new Event("change"));
-      },
-    });
+  // ★ Режим агента (сегмент в тулбаре ввода)
+  {
+    const modeLabels = {
+      off: "🤖 Включить агента",
+      read: "👁 Режим: Только чтение",
+      ask: "✅ Режим: Запрашивать",
+      auto: "⚡ Режим: Без подтверждений",
+    };
+    for (const m of ["off", "read", "ask", "auto"]) {
+      items.push({
+        type: "command",
+        label: modeLabels[m] + (agentMode === m ? " (текущий)" : ""),
+        disabled: agentMode === m,
+        action: () => {
+          setAgentMode(m);
+          saveState();
+        },
+      });
+    }
   }
 
   if (selfEdit)

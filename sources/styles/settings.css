@@ -168,11 +168,11 @@
 
 .ide-settings-row-control input[type="number"] {
   width: 72px;
-  padding: 4px 8px;
+  padding: 5px 8px;
   background: #252526;
   color: #eee;
   border: 1px solid #444;
-  border-radius: 3px;
+  border-radius: 6px;
   font-family: "Consolas", monospace;
   font-size: 12px;
   text-align: center;
@@ -180,6 +180,31 @@
 }
 .ide-settings-row-control input[type="number"]:focus {
   border-color: #0e639c;
+}
+
+/* ★ Выпадающий список провайдера в «Настройки IDE → ИИ» */
+.ide-provider-select {
+  min-width: 200px;
+  padding: 6px 10px;
+  background: #252526;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: "Segoe UI", sans-serif;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.12s ease;
+}
+.ide-provider-select:hover {
+  border-color: #666;
+}
+.ide-provider-select:focus {
+  border-color: #0e639c;
+}
+.ide-provider-select option {
+  background: #1e1e1e;
+  color: #ccc;
 }
 
 .ide-settings-row-control input[type="checkbox"] {

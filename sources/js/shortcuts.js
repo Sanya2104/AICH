@@ -15,23 +15,50 @@ chatInputEl.addEventListener("keydown", (e) => {
 });
 
 // ============ Toggles ============
-agentModeEl.addEventListener("change", () => {
-  agentToggleLabel.classList.toggle("active", agentModeEl.checked);
+// ★ Кастомные дропдауны тулбара: режим агента и модель ИИ
+function initToolbarDropdown(rootId, onSelect) {
+  const root = document.getElementById(rootId);
+  if (!root) return;
+  const btn = root.querySelector(".dd-btn");
+  const menu = root.querySelector(".dd-menu");
+  if (!btn || !menu) return;
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const open = menu.classList.toggle("open");
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  menu.querySelectorAll(".dd-item").forEach((item) => {
+    item.addEventListener("click", (e) => {
+      e.stopPropagation();
+      onSelect(item.dataset.value);
+      menu.classList.remove("open");
+      btn.setAttribute("aria-expanded", "false");
+    });
+  });
+}
+initToolbarDropdown("agentModeSelect", (value) => {
+  setAgentMode(value);
   saveState();
 });
-if (autoApproveEl) {
-  autoApproveEl.addEventListener("change", () => {
-    if (autoApproveLabel) {
-      autoApproveLabel.classList.toggle("active", autoApproveEl.checked);
-    }
+initToolbarDropdown("modelSelect", (value) => {
+  setModel(value);
+});
+// Закрытие всех дропдаунов по клику вне
+document.addEventListener("click", () => {
+  document.querySelectorAll(".dd-menu.open").forEach((menu) => {
+    menu.classList.remove("open");
+    const btn = menu.parentElement.querySelector(".dd-btn");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  });
+});
+if (thinkToggleBtn) {
+  thinkToggleBtn.addEventListener("click", () => {
+    thinkingEnabled = !thinkingEnabled;
+    updateAgentModeUI();
     saveState();
   });
 }
-thinkModeEl.addEventListener("change", () => {
-  thinkToggleLabel.classList.toggle("active", thinkModeEl.checked);
-  saveState();
-});
-modelSelectEl.addEventListener("change", saveState);
+updateAgentModeUI();
 const agentMaxStepsEl = document.getElementById("agentMaxSteps");
 if (agentMaxStepsEl) agentMaxStepsEl.addEventListener("change", saveState);
 
@@ -95,8 +122,11 @@ document.addEventListener("keydown", (e) => {
   }
 
   if (e.key === "Escape") {
-    if (settingsPanelOpen) {
-      closeSettingsPanel();
+    const openMenu = document.querySelector(".dd-menu.open");
+    if (openMenu) {
+      openMenu.classList.remove("open");
+      const btn = openMenu.parentElement.querySelector(".dd-btn");
+      if (btn) btn.setAttribute("aria-expanded", "false");
       return;
     }
     if (commandPalette.classList.contains("open")) {
@@ -154,20 +184,24 @@ async function refreshProvidersStatus() {
     for (const p of res.data) {
       if (!p || typeof p.id !== "string") continue;
 
-      const opt = [...modelSelectEl.options].find((o) => o.value === p.id);
-      if (!opt) continue;
-      const baseName = opt.textContent.split(" (")[0];
+      const ms = getModelSelect();
+      if (!ms) continue;
+      const item = [...ms.querySelectorAll(".dd-item")].find(
+        (o) => o.dataset.value === p.id,
+      );
+      if (!item) continue;
+      const baseName = item.dataset.base || item.textContent;
 
       if (disabled.has(p.id)) {
-        // Опция уже скрыта через applyProviderVisibility; текст не трогаем
-        opt.textContent = baseName;
+        // Пункт уже скрыт через applyProviderVisibility; текст не трогаем
+        item.textContent = baseName;
       } else if (p.available) {
-        opt.textContent = baseName;
+        item.textContent = baseName;
       } else {
         const cooldown =
           typeof p.cooldownLeftMs === "number" ? p.cooldownLeftMs : 0;
         const left = Math.ceil(cooldown / 1000);
-        opt.textContent = `${baseName} (⏸ ${left}с)`;
+        item.textContent = `${baseName} (⏸ ${left}с)`;
       }
     }
 

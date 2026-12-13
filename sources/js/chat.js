@@ -8,10 +8,16 @@ function setBusy(isBusy) {
   busy = isBusy;
   sendBtn.disabled = isBusy;
   chatInputEl.disabled = isBusy;
-  modelSelectEl.disabled = isBusy;
-  agentModeEl.disabled = isBusy;
-  if (autoApproveEl) autoApproveEl.disabled = isBusy;
-  thinkModeEl.disabled = isBusy;
+  if (agentModeSelectEl) {
+    const ddBtn = agentModeSelectEl.querySelector(".dd-btn");
+    if (ddBtn) ddBtn.disabled = isBusy;
+  }
+  const ms = getModelSelect();
+  if (ms) {
+    const ddBtn = ms.querySelector(".dd-btn");
+    if (ddBtn) ddBtn.disabled = isBusy;
+  }
+  if (thinkToggleBtn) thinkToggleBtn.disabled = isBusy;
   quickBtn.disabled = isBusy;
   fullBtn.disabled = isBusy;
   cancelBtn.style.display = isBusy ? "" : "none";
@@ -44,6 +50,27 @@ function resizeChatInput() {
   chatInputEl.style.height =
     Math.min(chatInputEl.scrollHeight, CHAT_INPUT_MAX_HEIGHT) + "px";
   updateTokenCounter();
+}
+
+// ★ Чип контекста: показывает, какой открытый файл будет передан ИИ.
+// В агентном режиме файл не прикладывается — чип скрыт.
+function updateChatAttachChip() {
+  const chip = document.getElementById("chatAttachChip");
+  if (!chip) return;
+  const agentOn = isAgentEnabled();
+  const f = typeof getActiveFile === "function" ? getActiveFile() : "";
+  if (f && !agentOn) {
+    const name = String(f).split(/[\\/]/).pop();
+    chip.textContent = "📎 " + name;
+    chip.title =
+      "Код файла «" +
+      f +
+      "» будет передан ИИ вместе с вопросом. Проект не сканируется.";
+    chip.style.display = "";
+  } else {
+    chip.textContent = "";
+    chip.style.display = "none";
+  }
 }
 
 async function cancelAnalysis() {
@@ -473,40 +500,44 @@ function renderMessage(msg, idx) {
     return el;
   }
 
-  // meta скрыта CSS-ом, но оставляем в DOM
+  // --- Мета-строка: тихий подвал в стиле Koda ---
+  // Assistant: «🤖 AI · model · Provider ————— время» (время справа)
+  // User: «Вы · время»
   const meta = document.createElement("div");
   meta.className = "meta";
-  const who = msg.role === "user" ? "Вы" : "AI";
-  const extras = [];
-  if (msg.filesUsed && msg.filesUsed.length)
-    extras.push(msg.filesUsed.length + " файлов");
-  if (msg.model) extras.push(msg.model);
-  else if (msg.providerName) extras.push(msg.providerName);
-  else if (msg.provider) extras.push(msg.provider);
-  if (msg.reasoning) extras.push("🧠");
-  if (msg.isSummary) extras.push("📦 summary");
-  meta.textContent = `${who}${extras.length ? " · " + extras.join(" · ") : ""}`;
-  el.appendChild(meta);
+  const timeStr = msg.timestamp
+    ? new Date(msg.timestamp).toLocaleTimeString("ru-RU", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
 
-  // --- Модель ИИ: видимая подпись под шапкой сообщения ---
-  if (
-    msg.role === "assistant" &&
-    !msg.isPending &&
-    (msg.model || msg.providerName || msg.provider)
-  ) {
-    const modelEl = document.createElement("div");
-    modelEl.className = "msg-model";
+  if (msg.role === "assistant" && !msg.isPending) {
+    meta.classList.add("meta-top");
+    const parts = ["🤖 AI"];
     const modelLabel = msg.model || msg.providerName || msg.provider;
-    const providerLabel =
-      msg.providerName && msg.providerName !== modelLabel
-        ? ` · ${msg.providerName}`
-        : "";
-    modelEl.textContent = `🤖 ${modelLabel}${providerLabel}`;
-    modelEl.title = [msg.providerName, msg.model, msg.provider]
-      .filter(Boolean)
-      .join(" / ");
-    el.appendChild(modelEl);
+    if (modelLabel) parts.push(modelLabel);
+    if (msg.providerName && msg.providerName !== modelLabel)
+      parts.push(msg.providerName);
+    if (msg.filesUsed && msg.filesUsed.length)
+      parts.push(msg.filesUsed.length + " файлов");
+    if (msg.reasoning) parts.push("🧠");
+    if (msg.isSummary) parts.push("📦 summary");
+    const left = document.createElement("span");
+    left.className = "meta-left";
+    left.textContent = parts.join(" · ");
+    const right = document.createElement("span");
+    right.className = "meta-time";
+    right.textContent = timeStr;
+    meta.appendChild(left);
+    meta.appendChild(right);
+  } else {
+    const parts = [msg.role === "user" ? "Вы" : "AI"];
+    if (timeStr) parts.push(timeStr);
+    meta.textContent = parts.join(" · ");
+    meta.classList.add("meta-bottom");
   }
+  el.appendChild(meta);
 
   // --- Thinking block (💭 Размышления) ---
   const showReasoning = !(
@@ -607,10 +638,10 @@ function renderMessage(msg, idx) {
     el.appendChild(fu);
   }
 
-  // --- Кнопки действий ---
+  // --- Кнопки действий (сверху; под сообщением — только тихая мета-строка) ---
   if (msg.role === "user" && !msg.isPending && idx >= 0) {
     const actions = document.createElement("div");
-    actions.className = "msg-actions";
+    actions.className = "msg-actions msg-actions-top";
 
     const resendBtn = document.createElement("button");
     resendBtn.className = "msg-action-btn";
@@ -654,7 +685,7 @@ function renderMessage(msg, idx) {
     idx >= 0
   ) {
     const actions = document.createElement("div");
-    actions.className = "msg-actions";
+    actions.className = "msg-actions msg-actions-top";
 
     const copyBtn = document.createElement("button");
     copyBtn.className = "msg-action-btn";
@@ -1036,9 +1067,9 @@ async function copyFullChatHistory() {
   header.push("═".repeat(70));
   header.push(`Сессия:     ${sessionNameEl?.textContent || "(без имени)"}`);
   header.push(`Проект:     ${currentRoot || "(не открыт)"}`);
-  header.push(`Модель:     ${modelSelectEl.value}`);
+  header.push(`Модель:     ${getModel()}`);
   header.push(
-    `Режимы:     agent=${agentModeEl.checked ? "on" : "off"}, think=${thinkModeEl.checked ? "on" : "off"}, auto=${autoApproveEl?.checked ? "on" : "off"}, maxSteps=${getAgentHardLimit()}`,
+    `Режимы:     agent=${getAgentMode()}, think=${thinkingEnabled ? "on" : "off"}, maxSteps=${getAgentHardLimit()}`,
   );
   header.push(`Активный:   ${getActiveFile() || "(нет)"}`);
   header.push(`Сообщений:  ${chatHistory.length}`);
