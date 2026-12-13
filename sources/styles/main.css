@@ -173,3 +173,74 @@ button {
   font-size: 12px;
   flex: 1;
 }
+
+/* ============ Toggle Switch (Красивые переключатели) ============ */
+.switch {
+  position: relative;
+  display: inline-block;
+  width: 34px;
+  height: 20px;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+.switch .slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #444;
+  transition: 0.2s;
+  border-radius: 20px;
+}
+.switch .slider:before {
+  position: absolute;
+  content: "";
+  height: 14px;
+  width: 14px;
+  left: 3px;
+  bottom: 3px;
+  background-color: #ccc;
+  transition: 0.2s;
+  border-radius: 50%;
+}
+.switch input:checked + .slider {
+  background-color: #0e639c;
+}
+.switch input:checked + .slider:before {
+  transform: translateX(14px);
+  background-color: #fff;
+}
+.switch input:disabled + .slider {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.switch input:focus-visible + .slider {
+  outline: 2px solid #0e639c;
+  outline-offset: 2px;
+}
+
+/* Маленький вариант (для поиска) */
+.switch.switch-sm {
+  width: 28px;
+  height: 16px;
+}
+.switch.switch-sm .slider {
+  border-radius: 16px;
+}
+.switch.switch-sm .slider:before {
+  height: 10px;
+  width: 10px;
+  left: 3px;
+  bottom: 3px;
+}
+.switch.switch-sm input:checked + .slider:before {
+  transform: translateX(12px);
+}

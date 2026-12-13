@@ -42,15 +42,15 @@
 .search-controls label {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   font-size: 11px;
   color: #aaa;
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
 }
-.search-controls label input {
-  accent-color: #0e639c;
+.search-controls label:hover {
+  color: #ccc;
 }
 .btn-search {
   padding: 6px 16px;

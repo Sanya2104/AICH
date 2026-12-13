@@ -146,6 +146,7 @@ const IDE_SETTINGS_SECTIONS = [
   { id: "main", icon: "⚙", label: "Основное" },
   { id: "editor", icon: "📝", label: "Редактор" },
   { id: "ai", icon: "🤖", label: "ИИ" },
+  { id: "proxy", icon: "🌐", label: "Прокси" },
 ];
 
 function ensureIdeSettingsRendered() {
@@ -193,6 +194,7 @@ function renderIdeSettingsContent(id) {
   if (id === "main") renderMainSettings(contentEl);
   else if (id === "editor") renderEditorSettings(contentEl);
   else if (id === "ai") renderAISettings(contentEl);
+  else if (id === "proxy") renderProxySettings(contentEl);
   else
     contentEl.innerHTML =
       '<div class="ide-settings-empty">Раздел не найден</div>';
@@ -301,6 +303,9 @@ function renderAISettings(root) {
     const right = document.createElement("div");
     right.className = "ide-settings-row-control";
 
+    const switchLabel = document.createElement("label");
+    switchLabel.className = "switch";
+
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.checked = !disabled.has(m.id);
@@ -323,7 +328,12 @@ function renderAISettings(root) {
       }
     };
 
-    right.appendChild(cb);
+    const slider = document.createElement("span");
+    slider.className = "slider";
+    switchLabel.appendChild(cb);
+    switchLabel.appendChild(slider);
+
+    right.appendChild(switchLabel);
     row.appendChild(left);
     row.appendChild(right);
     modelsGroup.appendChild(row);
@@ -331,13 +341,29 @@ function renderAISettings(root) {
 
   wrap.appendChild(modelsGroup);
 
-  // ─── ★ Блок «FreeLLMAPI» ───
+  // ─── Блок «Агент» ───
+  wrap.appendChild(
+    makeGroup("Агент", [
+      makeNumberRow("agentMaxSteps", "Лимит шагов агента", "5–100", 5, 100, 5),
+      makeToggleRow(
+        "showReasoning",
+        "Показывать размышления",
+        "Блок «💭 Размышления» в сообщениях ассистента",
+      ),
+    ]),
+  );
+
+  root.appendChild(wrap);
+}
+
+function renderProxySettings(root) {
+  const wrap = document.createElement("div");
+  wrap.className = "ide-settings-form";
+
+  wrap.appendChild(makeHeader("Прокси", "Настройки FreeLLMAPI"));
+
   const freeGroup = document.createElement("div");
   freeGroup.className = "ide-settings-group";
-
-  const freeH = document.createElement("h3");
-  freeH.textContent = "FreeLLMAPI — прокси бесплатных моделей";
-  freeGroup.appendChild(freeH);
 
   // Включение
   const enableRow = document.createElement("div");
@@ -349,6 +375,9 @@ function renderAISettings(root) {
     `<span class="ide-settings-row-hint">Единый OpenAI-совместимый прокси (Groq, Cerebras, Mistral, OpenRouter и др.). Если выключено — используется встроенный fallback.</span>`;
   const enableRight = document.createElement("div");
   enableRight.className = "ide-settings-row-control";
+
+  const enableSwitch = document.createElement("label");
+  enableSwitch.className = "switch";
   const enableCb = document.createElement("input");
   enableCb.type = "checkbox";
   enableCb.checked = !!window.ideSettings.freeLlmApiEnabled;
@@ -361,7 +390,12 @@ function renderAISettings(root) {
       } catch {}
     }
   };
-  enableRight.appendChild(enableCb);
+  const enableSlider = document.createElement("span");
+  enableSlider.className = "slider";
+  enableSwitch.appendChild(enableCb);
+  enableSwitch.appendChild(enableSlider);
+
+  enableRight.appendChild(enableSwitch);
   enableRow.appendChild(enableLeft);
   enableRow.appendChild(enableRight);
   freeGroup.appendChild(enableRow);
@@ -429,19 +463,6 @@ function renderAISettings(root) {
   freeGroup.appendChild(keyRow);
 
   wrap.appendChild(freeGroup);
-
-  // ─── Блок «Агент» ───
-  wrap.appendChild(
-    makeGroup("Агент", [
-      makeNumberRow("agentMaxSteps", "Лимит шагов агента", "5–100", 5, 100, 5),
-      makeToggleRow(
-        "showReasoning",
-        "Показывать размышления",
-        "Блок «💭 Размышления» в сообщениях ассистента",
-      ),
-    ]),
-  );
-
   root.appendChild(wrap);
 }
 
@@ -475,6 +496,9 @@ function makeToggleRow(key, label, hint) {
   const right = document.createElement("div");
   right.className = "ide-settings-row-control";
 
+  const switchLabel = document.createElement("label");
+  switchLabel.className = "switch";
+
   const cb = document.createElement("input");
   cb.type = "checkbox";
   cb.checked = !!window.ideSettings[key];
@@ -484,7 +508,12 @@ function makeToggleRow(key, label, hint) {
     applyIdeSettings();
   };
 
-  right.appendChild(cb);
+  const slider = document.createElement("span");
+  slider.className = "slider";
+  switchLabel.appendChild(cb);
+  switchLabel.appendChild(slider);
+
+  right.appendChild(switchLabel);
   row.appendChild(left);
   row.appendChild(right);
   return row;

@@ -506,7 +506,7 @@
   color: #fff;
 }
 
-/* ============ Code blocks (заголовок + копирование) ============ */
+/* ============ Code blocks ============ */
 .code-block-inner {
   margin: 8px 0;
   border: 1px solid #2a2a2a;
@@ -576,7 +576,7 @@
   margin: 8px 0;
 }
 
-/* ============ Msg actions (под сообщением) ============ */
+/* ============ Msg actions ============ */
 .msg-actions {
   margin-top: 10px;
   padding-top: 8px;
@@ -670,7 +670,7 @@
   border-color: #5b8;
 }
 
-/* ============ Thinking block (💭 Размышления) ============ */
+/* ============ Thinking block ============ */
 .thinking-block {
   margin: 8px 0;
   background: #1a1a1a;
@@ -713,7 +713,7 @@
   margin-top: 4px;
 }
 
-/* ============ Progress log (этапы генерации) ============ */
+/* ============ Progress log ============ */
 .progress-log-details {
   margin-top: 10px;
   background: #1e1e1e;
@@ -1126,7 +1126,7 @@
   cursor: not-allowed;
 }
 
-/* ============ Chat input row (капсула) ============ */
+/* ============ Chat input row ============ */
 .chat-input-row {
   display: flex;
   gap: 8px;
@@ -1326,7 +1326,7 @@
 .settings-toggle {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   cursor: pointer;
   user-select: none;
   color: #ccc;

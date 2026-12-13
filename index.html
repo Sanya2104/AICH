@@ -5,12 +5,12 @@
     <title>AI-помощник по коду</title>
     <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
-    <link rel="stylesheet" href="sources/styles/main.css?v=4" />
+    <link rel="stylesheet" href="sources/styles/main.css?v=5" />
     <link rel="stylesheet" href="sources/styles/layout.css?v=6" />
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=5" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=10" />
-    <link rel="stylesheet" href="sources/styles/chat.css?v=5" />
-    <link rel="stylesheet" href="sources/styles/modals.css?v=7" />
+    <link rel="stylesheet" href="sources/styles/chat.css?v=6" />
+    <link rel="stylesheet" href="sources/styles/modals.css?v=8" />
     <link rel="stylesheet" href="sources/styles/git.css?v=5" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=1" />
 
@@ -343,30 +343,39 @@
                   id="replaceQuery"
                   placeholder="Заменить на..."
                 />
-                <label for="searchCase"
-                  ><input
-                    type="checkbox"
-                    id="searchCase"
-                    onchange="runSearch()"
-                  />
-                  Aa</label
-                >
-                <label for="searchRegex"
-                  ><input
-                    type="checkbox"
-                    id="searchRegex"
-                    onchange="runSearch()"
-                  />
-                  .*</label
-                >
-                <label for="searchWholeWord"
-                  ><input
-                    type="checkbox"
-                    id="searchWholeWord"
-                    onchange="runSearch()"
-                  />
-                  Слово</label
-                >
+                <label for="searchCase">
+                  <span class="switch switch-sm">
+                    <input
+                      type="checkbox"
+                      id="searchCase"
+                      onchange="runSearch()"
+                    />
+                    <span class="slider"></span>
+                  </span>
+                  Aa
+                </label>
+                <label for="searchRegex">
+                  <span class="switch switch-sm">
+                    <input
+                      type="checkbox"
+                      id="searchRegex"
+                      onchange="runSearch()"
+                    />
+                    <span class="slider"></span>
+                  </span>
+                  .*
+                </label>
+                <label for="searchWholeWord">
+                  <span class="switch switch-sm">
+                    <input
+                      type="checkbox"
+                      id="searchWholeWord"
+                      onchange="runSearch()"
+                    />
+                    <span class="slider"></span>
+                  </span>
+                  Слово
+                </label>
                 <button class="btn-search" onclick="runSearch()">Искать</button>
                 <button
                   class="btn-replace-all"
@@ -593,7 +602,11 @@
                       title="Режим агента"
                       for="agentMode"
                     >
-                      <input type="checkbox" id="agentMode" /> 🤖 Агент
+                      <span class="switch">
+                        <input type="checkbox" id="agentMode" />
+                        <span class="slider"></span>
+                      </span>
+                      <span>🤖 Агент</span>
                     </label>
                     <label
                       class="settings-toggle"
@@ -601,7 +614,11 @@
                       title="Размышление"
                       for="thinkMode"
                     >
-                      <input type="checkbox" id="thinkMode" /> 🧠 Размышление
+                      <span class="switch">
+                        <input type="checkbox" id="thinkMode" />
+                        <span class="slider"></span>
+                      </span>
+                      <span>🧠 Размышление</span>
                     </label>
                     <label
                       class="settings-toggle"
@@ -609,7 +626,11 @@
                       title="Авто-режим (без подтверждений)"
                       for="autoApprove"
                     >
-                      <input type="checkbox" id="autoApprove" /> ⚡ Авто
+                      <span class="switch">
+                        <input type="checkbox" id="autoApprove" />
+                        <span class="slider"></span>
+                      </span>
+                      <span>⚡ Авто</span>
                     </label>
                   </div>
                   <div class="settings-group">
@@ -803,7 +824,7 @@
     ></div>
 
     <script src="sources/js/highlight.min.js?v=4"></script>
-    <script src="sources/js/core.js?v=15"></script>
+    <script src="sources/js/core.js?v=16"></script>
     <script src="sources/js/dialogs.js?v=2"></script>
     <script src="sources/js/editor.js?v=15"></script>
     <script src="sources/js/editor-tabs.js?v=5"></script>
@@ -816,14 +837,14 @@
     <script src="sources/js/git.js?v=7"></script>
     <script src="sources/js/actions.js?v=14"></script>
     <script src="sources/js/npm-scripts.js?v=4"></script>
-    <script src="sources/js/agent-run.js?v=18"></script>
-    <script src="sources/js/send.js?v=6"></script>
+    <script src="sources/js/agent-run.js?v=19"></script>
+    <script src="sources/js/send.js?v=7"></script>
     <script src="sources/js/palette.js?v=5"></script>
     <script src="sources/js/sessions.js?v=7"></script>
     <script src="sources/js/settings-panel.js?v=4"></script>
-    <script src="sources/js/shortcuts.js?v=7"></script>
+    <script src="sources/js/shortcuts.js?v=8"></script>
     <script src="sources/js/layout.js?v=6"></script>
-    <script src="sources/js/ide-settings.js?v=1"></script>
+    <script src="sources/js/ide-settings.js?v=2"></script>
     <script src="sources/js/boot.js?v=7"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=10"></script>
   </body>
