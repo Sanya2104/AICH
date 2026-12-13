@@ -59,6 +59,15 @@ function renderAgentCard(msg) {
   else if (msg.status === "denied") headerText = "✕ Отклонено";
   else headerText = "🔧 Действие";
 
+  // Спец-метка для recall_file — «из кэша».
+  if (
+    msg.status === "done" &&
+    msg.toolAction &&
+    msg.toolAction.action === "recall_file"
+  ) {
+    headerText = "✓ Из кэша (recall_file)";
+  }
+
   const headerSpan = document.createElement("span");
   headerSpan.textContent = headerText;
   header.appendChild(headerSpan);

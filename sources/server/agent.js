@@ -1,5 +1,11 @@
 // sources/server/agent.js
 // Агент: парсинг JSON-ответа, один шаг, выполнение tool-действий.
+//
+// ПАМЯТЬ: модульный кэш содержимого файлов (Map root::path → {content, mtimeMs, size}).
+//   • read_file сначала смотрит в кэш, диск читается только при расхождении mtime/size.
+//   • recall_file отдаёт содержимое ТОЛЬКО из кэша (без чтения диска).
+//   • apply_patch / write_file инвалидируют кэш для изменённого файла.
+//   Это экономит I/O и позволяет агенту «перечитать» большой файл бесплатно.
 
 import path from "path";
 import { spawn } from "node:child_process";
@@ -27,12 +33,65 @@ import {
   RUN_SHELL_BLOCKED_RE,
 } from "./config.js";
 import { callAIChat } from "./ai.js";
-import {
-  listFiles,
-  readFileInRoot,
-  resolveInsideRoot,
-  syntaxCheck,
-} from "./fs.js";
+import { listFiles, resolveInsideRoot, syntaxCheck } from "./fs.js";
+
+// ─── Кэш содержимого файлов ───
+//   Ключ: path.resolve(root) + "::" + relPath.
+//   Значение: { content, mtimeMs, size }.
+//   Живёт в памяти процесса, чистится через updateFileCache() при записи.
+const fileContentCache = new Map();
+
+function _cacheKey(root, relPath) {
+  return path.resolve(root) + "::" + String(relPath || "");
+}
+
+async function readFileCached(root, relPath) {
+  const fullPath = resolveInsideRoot(root, relPath);
+  const ext = path.extname(fullPath).toLowerCase();
+  if (BINARY_EXTENSIONS.has(ext)) {
+    throw new Error(
+      `Файл ${relPath} — бинарный (${ext}), не читается как текст.`,
+    );
+  }
+  const s = await stat(fullPath);
+  if (!s.isFile()) throw new Error("Не файл");
+  if (s.size > MAX_READ_BYTES)
+    throw new Error(`Файл слишком большой: ${(s.size / 1024).toFixed(1)} KB`);
+
+  const key = _cacheKey(root, relPath);
+  const cached = fileContentCache.get(key);
+  if (cached && cached.mtimeMs === s.mtimeMs && cached.size === s.size) {
+    return { content: cached.content, fromCache: true, size: s.size };
+  }
+  const content = await readFile(fullPath, "utf-8");
+  fileContentCache.set(key, {
+    content,
+    mtimeMs: s.mtimeMs,
+    size: s.size,
+  });
+  return { content, fromCache: false, size: s.size };
+}
+
+async function updateFileCache(root, relPath, content) {
+  const key = _cacheKey(root, relPath);
+  try {
+    const fullPath = resolveInsideRoot(root, relPath);
+    const s = await stat(fullPath);
+    if (s.isFile()) {
+      fileContentCache.set(key, {
+        content: String(content ?? ""),
+        mtimeMs: s.mtimeMs,
+        size: s.size,
+      });
+    } else {
+      fileContentCache.delete(key);
+    }
+  } catch {
+    fileContentCache.delete(key);
+  }
+}
+
+// ─── Парсинг JSON-ответа модели ───
 
 function extractBalancedJsonObjects(text) {
   const results = [];
@@ -158,7 +217,7 @@ export async function agentStep(
   if (task) {
     messages.push({
       role: "user",
-      content: `🚨 КРИТИЧЕСКОЕ НАПОМИНАНИЕ: Твоя задача — "${task}". Смотри в блок "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" в самом первом сообщении. Если файл там есть — НЕ ПЕРЕЧИТЫВАЙ его. ВЫПОЛНЯЙ задачу: используй apply_patch или write_file.`,
+      content: `🚨 КРИТИЧЕСКОЕ НАПОМИНАНИЕ: Твоя задача — "${task}". Смотри в блок "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" в самом первом сообщении. Если файл там есть — НЕ ПЕРЕЧИТЫВАЙ его через read_file, используй recall_file. ВЫПОЛНЯЙ задачу: используй apply_patch или write_file.`,
     });
   }
 
@@ -179,8 +238,8 @@ export async function agentStep(
   };
 }
 
-// Ищет ближайший фрагмент в файле по первым строкам search.
-//   Возвращает реальный текст файла, чтобы модель могла скорректировать search.
+// ─── Утилиты apply_patch ───
+
 function findClosestSnippet(content, search, contextLines = 20) {
   const lines = content.split("\n");
   const searchLines = search
@@ -190,7 +249,6 @@ function findClosestSnippet(content, search, contextLines = 20) {
   if (!searchLines.length) return null;
 
   let foundIdx = -1;
-  // Пробуем первые 3 значимых строки search
   for (const sl of searchLines.slice(0, 3)) {
     const needle = sl.slice(0, 40);
     if (needle.length < 5) continue;
@@ -203,7 +261,6 @@ function findClosestSnippet(content, search, contextLines = 20) {
     if (foundIdx >= 0) break;
   }
 
-  // Если не нашли по строке — ищем по первому слову
   if (foundIdx < 0) {
     const firstWord = searchLines[0].split(/\s+/)[0];
     if (firstWord && firstWord.length >= 4) {
@@ -275,21 +332,25 @@ function tryApplyPatch(currentContent, search, replace) {
   return { ok: false, error: `фрагмент не найден.` };
 }
 
+// ─── Действия ───
+
 async function doReadFile(root, toolAction, readFragments) {
   const offset = Math.max(0, parseInt(toolAction.offset, 10) || 0);
   const fragKey = `${toolAction.path}:${offset}`;
 
   if (Array.isArray(readFragments) && readFragments.includes(fragKey)) {
     throw new Error(
-      `Фрагмент "${fragKey}" уже прочитан в этом сеансе. НЕ ПЕРЕЧИТЫВАЙ. Используй apply_patch или write_file.`,
+      `Фрагмент "${fragKey}" уже прочитан в этом сеансе. НЕ ПЕРЕЧИТЫВАЙ. Используй recall_file, apply_patch или write_file.`,
     );
   }
 
   try {
-    const content = await readFileInRoot(root, toolAction.path);
+    const { content, fromCache, size } = await readFileCached(
+      root,
+      toolAction.path,
+    );
     const totalLen = content.length;
 
-    // Маленький файл уже читался целиком с другим offset — не отдавать дубликат.
     if (
       totalLen <= AGENT_TOOL_RESULT_MAX &&
       Array.isArray(readFragments) &&
@@ -298,7 +359,7 @@ async function doReadFile(root, toolAction, readFragments) {
       )
     ) {
       throw new Error(
-        `Файл "${toolAction.path}" уже прочитан ЦЕЛИКОМ в этом сеансе (с другим offset). НЕ ПЕРЕЧИТЫВАЙ. Используй apply_patch или write_file.`,
+        `Файл "${toolAction.path}" уже прочитан ЦЕЛИКОМ в этом сеансе (с другим offset). НЕ ПЕРЕЧИТЫВАЙ. Используй recall_file, apply_patch или write_file.`,
       );
     }
     const limit = Math.max(
@@ -307,7 +368,8 @@ async function doReadFile(root, toolAction, readFragments) {
     );
 
     if (totalLen <= AGENT_TOOL_RESULT_MAX) {
-      const text = `Файл ${toolAction.path} (${totalLen} симв., прочитан ЦЕЛИКОМ${offset > 0 ? ` — offset=${offset} проигнорирован` : ""}):\n${content}\n\n✓ Файл прочитан полностью. НЕ ВЫЗЫВАЙ read_file для него снова. Переходи к анализу или действию.`;
+      const cacheNote = fromCache ? " [из кэша сессии]" : "";
+      const text = `Файл ${toolAction.path} (${totalLen} симв., прочитан ЦЕЛИКОМ${cacheNote}${offset > 0 ? ` — offset=${offset} проигнорирован` : ""}):\n${content}\n\n✓ Файл прочитан полностью. НЕ ВЫЗЫВАЙ read_file для него снова. Переходи к анализу или действию.`;
       return {
         text,
         meta: {
@@ -315,6 +377,7 @@ async function doReadFile(root, toolAction, readFragments) {
           path: toolAction.path,
           length: totalLen,
           full: true,
+          fromCache,
         },
       };
     }
@@ -328,9 +391,9 @@ async function doReadFile(root, toolAction, readFragments) {
     const totalParts = Math.ceil(totalLen / limit);
     const currentPart = Math.floor(realOffset / limit) + 1;
 
-    let text = `Файл ${toolAction.path} [ЧАСТЬ ${currentPart}/${totalParts}, всего ${totalLen} симв.]:\n${sliced}`;
+    let text = `Файл ${toolAction.path} [ЧАСТЬ ${currentPart}/${totalParts}, всего ${totalLen} симв.${fromCache ? " [кэш]" : ""}]:\n${sliced}`;
     if (isTruncated) {
-      text += `\n\n⚠️️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ (символы ${realOffset}–${Math.min(realOffset + limit, totalLen)} из ${totalLen}).`;
+      text += `\n\n⚠️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ (символы ${realOffset}–${Math.min(realOffset + limit, totalLen)} из ${totalLen}).`;
       text += `\n→ Продолжение: read_file с "offset": ${realOffset + limit}.`;
     } else {
       text += `\n\n✓ Это последняя часть. Файл прочитан полностью.`;
@@ -342,6 +405,7 @@ async function doReadFile(root, toolAction, readFragments) {
         path: toolAction.path,
         length: totalLen,
         full: !isTruncated,
+        fromCache,
       },
     };
   } catch (e) {
@@ -360,6 +424,30 @@ async function doReadFile(root, toolAction, readFragments) {
     }
     throw e;
   }
+}
+
+function doRecallFile(root, toolAction) {
+  const relPath = toolAction.path;
+  if (!relPath) throw new Error("Не указан путь для recall_file");
+  const key = _cacheKey(root, relPath);
+  const cached = fileContentCache.get(key);
+  if (!cached) {
+    return {
+      text:
+        `Файл ${relPath} не был прочитан в этой сессии (нет в кэше).\n` +
+        `→ Используй обычный read_file: {"action":"read_file","path":"${relPath}"}.`,
+      meta: { action: "recall_file", path: relPath, fromCache: false },
+    };
+  }
+  return {
+    text: `Файл ${relPath} (${cached.content.length} симв., из кэша сессии):\n${cached.content}`,
+    meta: {
+      action: "recall_file",
+      path: relPath,
+      fromCache: true,
+      length: cached.content.length,
+    },
+  };
 }
 
 async function doListDir(root, toolAction) {
@@ -407,6 +495,13 @@ async function doGrep(root, toolAction) {
   const matches = [];
   let scanned = 0;
 
+  // Контекст: сколько строк сверху/снизу показывать. По умолчанию 1 (если ≤ 20 матчей).
+  let contextLines = Math.max(
+    0,
+    Math.min(3, parseInt(toolAction.context ?? 1, 10) || 0),
+  );
+  const MAX_WITH_CONTEXT = 20;
+
   async function scanFile(filePath) {
     try {
       const s = await stat(filePath);
@@ -417,10 +512,17 @@ async function doGrep(root, toolAction) {
       const content = await readFile(filePath, "utf-8");
       scanned++;
       const lines = content.split("\n");
+      const rel = path.relative(root, filePath).replace(/\\/g, "/");
       for (let i = 0; i < lines.length; i++) {
         if (re.test(lines[i])) {
-          const rel = path.relative(root, filePath).replace(/\\/g, "/");
-          matches.push(`${rel}:${i + 1}: ${lines[i].slice(0, 200)}`);
+          if (matches.length >= GREP_MAX_MATCHES) return;
+          matches.push({
+            rel,
+            lineNo: i + 1,
+            text: lines[i].slice(0, 200),
+            prev: i > 0 ? lines[i - 1].slice(0, 200) : null,
+            next: i + 1 < lines.length ? lines[i + 1].slice(0, 200) : null,
+          });
           if (matches.length >= GREP_MAX_MATCHES) return;
         }
       }
@@ -459,9 +561,26 @@ async function doGrep(root, toolAction) {
   if (s.isFile()) await scanFile(startPath);
   else if (s.isDirectory()) await scanDir(startPath);
 
+  // Если матчей много — обрезаем контекст, чтобы не раздувать ответ.
+  const useContext = contextLines > 0 && matches.length <= MAX_WITH_CONTEXT;
+  if (contextLines > 0 && matches.length > MAX_WITH_CONTEXT) {
+    contextLines = 0;
+  }
+
+  const outLines = [];
+  for (const m of matches) {
+    if (useContext) {
+      if (m.prev != null) outLines.push(`${m.rel}:${m.lineNo - 1}- ${m.prev}`);
+    }
+    outLines.push(`${m.rel}:${m.lineNo}: ${m.text}`);
+    if (useContext) {
+      if (m.next != null) outLines.push(`${m.rel}:${m.lineNo + 1}+ ${m.next}`);
+    }
+  }
+
   const text = !matches.length
     ? `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов). Попробуй более простой pattern или другое место.`
-    : `Найдено ${matches.length} совпадений (проверено ${scanned}):\n${matches.join("\n")}`;
+    : `Найдено ${matches.length} совпадений (проверено ${scanned})${useContext ? " с контекстом ±1" : ""}:\n${outLines.join("\n")}`;
 
   return {
     text,
@@ -514,9 +633,20 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
     const search = String(p?.search ?? "");
     const replace = String(p?.replace ?? "");
     if (!search) throw new Error(`Патч #${i + 1}: пустой search`);
-    if (search.length < 15 || search.split("\n").length < 2) {
+
+    // ОСЛАБЛЕНО: пропускаем длинные однострочники (≥30 симв.).
+    //   Отказ только если:
+    //   • search < 15 симв. — всегда
+    //   • search < 30 симв. И однострочный — тоже (слишком коротко для контекста)
+    const lineCount = search.split("\n").length;
+    if (search.length < 15) {
       throw new Error(
-        `Патч #${i + 1}: search слишком короткий (${search.length} симв., ${search.split("\n").length} строк). 💡 Расширь до 2–3 строк контекста (20+ символов).`,
+        `Патч #${i + 1}: search слишком короткий (${search.length} симв.). 💡 Минимум 15 символов.`,
+      );
+    }
+    if (lineCount < 2 && search.length < 30) {
+      throw new Error(
+        `Патч #${i + 1}: однострочный search слишком короткий (${search.length} симв., 1 строка). 💡 Расширь до 2–3 строк контекста ИЛИ сделай однострочник длиннее 30 символов.`,
       );
     }
     if (replace === undefined || replace === null) {
@@ -536,7 +666,6 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
     if (!result.ok) {
       const preview = search.slice(0, 100).replace(/\n/g, "⏎");
 
-      // Показываем реальный текст файла вокруг предполагаемого места
       const closest = findClosestSnippet(newContent, search);
       let snippetBlock = "";
       if (closest) {
@@ -548,7 +677,6 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
           `Проанализируй РЕАЛЬНЫЙ текст выше. Твой search НЕ СОВПАЛ с ним. ` +
           `Сделай новый apply_patch с search, ТОЧНО скопированным из реального текста (учти все пробелы и переносы).`;
       } else {
-        // Если не нашли — показываем хотя бы начало файла
         const head = newContent.split("\n").slice(0, 60);
         snippetBlock =
           `\n\n💡 Не удалось найти похожее место. Начало файла (первые 60 строк):\n` +
@@ -556,7 +684,7 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
           head.map((l, j) => `${String(j + 1).padStart(4)}: ${l}`).join("\n") +
           "\n```\n\n" +
           `Найди нужное место в этом фрагменте и сделай apply_patch с точным search. ` +
-          `Если нужного места нет в первых 60 строках — прочитай дальше: {"action":"read_file","path":"${relPath}","offset":6000}.`;
+          `Если нужного места нет в первых 60 строках — прочитай дальше: {"action":"read_file","path":"${relPath}","offset":12000}.`;
       }
 
       throw new Error(
@@ -581,6 +709,8 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
       `Синтаксическая ошибка (${path.extname(relPath) || "file"}):\n${syntax.error}\n\nВсе изменения откачены.\n\n💡 Твоя правка сломала синтаксис. Проанализируй текст ошибки выше, исправь ошибку в replace и отправь apply_patch снова.`,
     );
   }
+  await updateFileCache(root, relPath, newContent);
+
   const delta = newContent.length - currentContent.length;
   const isSelfEdit = path.resolve(root) === path.resolve(appRoot);
   const isCritical =
@@ -638,6 +768,8 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
       `Синтаксическая ошибка (${ext || "file"}):\n${syntax.error}\n\nЗапись откачена.\n\n💡 Твой код невалиден. Проанализируй ошибку выше, исправь и отправь write_file снова с исправленным content.`,
     );
   }
+  await updateFileCache(root, relPath, content);
+
   const isSelfEdit = path.resolve(root) === path.resolve(appRoot);
   const isCritical =
     isSelfEdit && SELF_CRITICAL_FILES.has(path.basename(relPath));
@@ -658,8 +790,6 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   };
 }
 
-// Выполнение shell-команды агентом. Работает в корне проекта,
-//   с таймаутом, лимитом вывода и блокировкой разрушительных команд.
 function doRunShell(root, toolAction, signal) {
   return new Promise((resolve, reject) => {
     const command = String(toolAction.command ?? "").trim();
@@ -798,11 +928,7 @@ function doRunShell(root, toolAction, signal) {
   });
 }
 
-// Самопроверка проекта без окна. Даёт агенту объективный сигнал «не сломал»:
-// синтаксис, ресурсы, DOM-контракт, CSS, fs, поиск, npm, git, парсинг действий.
 async function doSelftest(root, appRoot, toolAction) {
-  // Самопроверка проверяет сам AICH, а не открытый проект. Если открыт другой
-  // проект — подсказываем, как проверить его (npm test через run_shell).
   if (appRoot && path.resolve(root) !== path.resolve(appRoot)) {
     return {
       text:
@@ -845,6 +971,8 @@ export async function agentExecute(
   switch (action) {
     case "read_file":
       return await doReadFile(root, toolAction, readFragments);
+    case "recall_file":
+      return doRecallFile(root, toolAction);
     case "list_dir":
       return await doListDir(root, toolAction);
     case "grep":
@@ -863,7 +991,7 @@ export async function agentExecute(
       throw new Error(
         "Неизвестное действие: " +
           action +
-          ". Используй одну из форм: read_file, list_dir, grep, run_shell, apply_patch, write_file, verify_syntax, selftest, done.",
+          ". Используй одну из форм: read_file, recall_file, list_dir, grep, run_shell, apply_patch, write_file, verify_syntax, selftest, done.",
       );
   }
 }
