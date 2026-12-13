@@ -2,6 +2,7 @@
 // Агент: парсинг JSON-ответа, один шаг, выполнение tool-действий.
 
 import path from "path";
+import { spawn } from "node:child_process";
 import {
   readFile,
   readdir,
@@ -21,6 +22,9 @@ import {
   BINARY_EXTENSIONS,
   IGNORE_DIRS,
   SELF_CRITICAL_FILES,
+  RUN_SHELL_TIMEOUT_MS,
+  RUN_SHELL_OUTPUT_MAX,
+  RUN_SHELL_BLOCKED_RE,
 } from "./config.js";
 import { callAIChat } from "./ai.js";
 import {
@@ -655,6 +659,148 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   };
 }
 
+// ★ Выполнение shell-команды агентом. Работает в корне проекта,
+//   с таймаутом, лимитом вывода и блокировкой разрушительных команд.
+function doRunShell(root, toolAction, signal) {
+  return new Promise((resolve, reject) => {
+    const command = String(toolAction.command ?? "").trim();
+    if (!command) {
+      reject(new Error("Не указана command для run_shell"));
+      return;
+    }
+    if (command.length > 2000) {
+      reject(new Error("Команда слишком длинная (> 2000 симв.)"));
+      return;
+    }
+    if (RUN_SHELL_BLOCKED_RE.test(command)) {
+      reject(
+        new Error(
+          "Команда заблокирована как потенциально разрушительная. " +
+            "Используй безопасные операции;destructive-действия проси у пользователя вручную.",
+        ),
+      );
+      return;
+    }
+    if (signal?.aborted) {
+      const err = new Error("Отменено пользователем");
+      err.isCancelled = true;
+      reject(err);
+      return;
+    }
+
+    const isWin = process.platform === "win32";
+    const shell = isWin
+      ? (process.env.ComSpec || "cmd.exe")
+      : "/bin/bash";
+    const args = isWin ? ["/c", command] : ["-c", command];
+
+    let proc;
+    try {
+      proc = spawn(shell, args, {
+        cwd: root,
+        windowsHide: true,
+        env: { ...process.env, CI: "1", NO_COLOR: "1" },
+      });
+    } catch (e) {
+      reject(new Error("Не удалось запустить команду: " + e.message));
+      return;
+    }
+
+    let stdout = "";
+    let stderr = "";
+    let truncated = false;
+    let settled = false;
+
+    const finish = (fn) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      fn();
+    };
+
+    const appendOut = (chunk) => {
+      if (stdout.length + stderr.length >= RUN_SHELL_OUTPUT_MAX) {
+        truncated = true;
+        return;
+      }
+      const s = String(chunk);
+      if (stdout.length + s.length > RUN_SHELL_OUTPUT_MAX) {
+        stdout += s.slice(0, RUN_SHELL_OUTPUT_MAX - stdout.length);
+        truncated = true;
+      } else {
+        stdout += s;
+      }
+    };
+    const appendErr = (chunk) => {
+      if (stdout.length + stderr.length >= RUN_SHELL_OUTPUT_MAX) {
+        truncated = true;
+        return;
+      }
+      const s = String(chunk);
+      if (stderr.length + s.length > RUN_SHELL_OUTPUT_MAX) {
+        stderr += s.slice(0, RUN_SHELL_OUTPUT_MAX - stderr.length);
+        truncated = true;
+      } else {
+        stderr += s;
+      }
+    };
+
+    proc.stdout?.on("data", appendOut);
+    proc.stderr?.on("data", appendErr);
+
+    const timer = setTimeout(() => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {}
+      finish(() =>
+        reject(
+          new Error(
+            `Таймаут ${RUN_SHELL_TIMEOUT_MS / 1000}с. Команда убита.\n` +
+              `Вывод на момент таймаута:\n${stdout.slice(-2000)}`,
+          ),
+        ),
+      );
+    }, RUN_SHELL_TIMEOUT_MS);
+
+    const onAbort = () => {
+      try {
+        proc.kill("SIGKILL");
+      } catch {}
+      const err = new Error("Отменено пользователем");
+      err.isCancelled = true;
+      finish(() => reject(err));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    proc.on("error", (e) => {
+      finish(() => reject(new Error("Ошибка запуска: " + e.message)));
+    });
+
+    proc.on("close", (code) => {
+      finish(() => {
+        const head = `Команда: ${command}\nКод выхода: ${code ?? "?"}`;
+        let body = "";
+        if (stdout) body += `\nSTDOUT:\n${stdout}`;
+        if (stderr) body += `\nSTDERR:\n${stderr}`;
+        if (!stdout && !stderr) body += "\n(без вывода)";
+        if (truncated)
+          body += `\n\n⚠ Вывод обрезан (${RUN_SHELL_OUTPUT_MAX} симв.).`;
+        const text = head + body;
+        resolve({
+          text,
+          meta: {
+            action: "run_shell",
+            command,
+            exitCode: code ?? null,
+            truncated,
+          },
+        });
+      });
+    });
+  });
+}
+
 export async function agentExecute(
   root,
   toolAction,
@@ -677,11 +823,13 @@ export async function agentExecute(
       return await doApplyPatch(root, toolAction, appRoot, signal);
     case "write_file":
       return await doWriteFile(root, toolAction, appRoot, signal);
+    case "run_shell":
+      return await doRunShell(root, toolAction, signal);
     default:
       throw new Error(
         "Неизвестное действие: " +
           action +
-          ". Используй одну из форм: read_file, list_dir, grep, apply_patch, write_file, verify_syntax, done.",
+          ". Используй одну из форм: read_file, list_dir, grep, run_shell, apply_patch, write_file, verify_syntax, done.",
       );
   }
 }

@@ -156,6 +156,40 @@ async function runAgent(task, preferredProvider) {
 
     const priorContext = buildPriorAgentContext();
 
+    // ★ Авто-контекст проекта: стек, пакетный менеджер и готовые npm-скрипты,
+    //   чтобы агент не исследовал вслепую и сразу знал, чем проверять/собирать.
+    let projectMetaBlock = "";
+    try {
+      const npmRes = await window.ipcCall("npm-scripts-list", {
+        root: currentRoot,
+      });
+      if (npmRes.ok && npmRes.data) {
+        const d = npmRes.data;
+        const lines = [];
+        if (d.packageManager) lines.push(`Пакетный менеджер: ${d.packageManager}`);
+        const scripts = Array.isArray(d.scripts) ? d.scripts : [];
+        if (scripts.length) {
+          const pm = d.packageManager || "npm";
+          lines.push(
+            `npm-скрипты (запускай через run_shell: "${pm} run <name>"):`,
+          );
+          for (const s of scripts.slice(0, 20)) {
+            lines.push(`  • ${s.name} → ${s.command}`);
+          }
+          if (scripts.length > 20) {
+            lines.push(`  … и ещё ${scripts.length - 20}`);
+          }
+        } else if (d.found) {
+          lines.push("В package.json нет npm-скриптов.");
+        }
+        if (lines.length) {
+          projectMetaBlock =
+            "\n\n📦 СВЕДЕНИЯ О ПРОЕКТЕ (используй для проверки/сборки):\n" +
+            lines.join("\n");
+        }
+      }
+    } catch {}
+
     const history = [
       {
         role: "user",
@@ -164,6 +198,7 @@ async function runAgent(task, preferredProvider) {
           "Задача: " +
           task +
           fileMapBlock +
+          projectMetaBlock +
           (getActiveFile() ? `\n\nОткрытый файл: ${getActiveFile()}` : ""),
       },
     ];
@@ -430,23 +465,43 @@ async function runAgent(task, preferredProvider) {
       }
 
       updateAgentLog(
-        `Шаг ${step}: ${toolAction.action} ${toolAction.path || ""}`,
+        `Шаг ${step}: ${toolAction.action} ${
+          toolAction.command
+            ? String(toolAction.command).slice(0, 60)
+            : toolAction.path || ""
+        }`,
       );
       history.push({ role: "assistant", content: JSON.stringify(toolAction) });
 
-      // ★ Режим «Только чтение»: изменения файлов запрещены на уровне агента
-      if (isAgentReadOnly() && isWriteAction(toolAction)) {
-        const note =
-          `⛔ Режим «Только чтение»: действие «${toolAction.action}» ` +
-          `${toolAction.path || ""} заблокировано. Предложи изменения текстом.`;
-        updateAgentLog("⛔ Запись запрещена режимом «Только чтение»");
-        history.push({
-          role: "user",
-          content:
-            note +
-            " Переформулируй: читай файлы и предлагай правки текстом, НЕ вызывай write_file/apply_patch.",
-        });
-        continue;
+      // ★ Режим «Только чтение»: мутирующие действия не блокируются молча —
+      //   запрашиваем у пользователя РАЗОВОЕ разрешение на конкретную операцию.
+      let readOnlyApproved = false;
+      if (isAgentReadOnly() && isMutatingAction(toolAction)) {
+        const what =
+          toolAction.action === "run_shell"
+            ? `выполнить команду:\n\n$ ${String(toolAction.command || "")}`
+            : `${toolAction.action === "write_file" ? "записать" : "изменить"} файл:\n\n${toolAction.path || ""}`;
+        updateAgentLog("⛔ Требуется разрешение пользователя (режим «Только чтение»)");
+        const ok = await showConfirm(
+          `Включён режим «Только чтение».\n\n` +
+            `Агент хочет ${what}\n\n` +
+            `Разрешить эту операцию разово? (Режим «Только чтение» останется включённым.)`,
+          { type: "error", title: "Требуется разрешение" },
+        );
+        if (!ok) {
+          updateAgentLog("⛔ Пользователь отклонил операцию");
+          history.push({
+            role: "user",
+            content:
+              `Пользователь отклонил действие «${toolAction.action}» ` +
+              `${toolAction.path || toolAction.command || ""} ` +
+              `(режим «Только чтение»). Не повторяй его. ` +
+              `Предложи изменения текстом или предложи включить другой режим доступа.`,
+          });
+          continue;
+        }
+        readOnlyApproved = true;
+        updateAgentLog("✅ Разрешено пользователем разово");
       }
 
       if (
@@ -495,7 +550,15 @@ async function runAgent(task, preferredProvider) {
       }
 
       let allowed;
-      if (autoApprove) {
+      if (readOnlyApproved) {
+        // ★ Разрешение уже получено в модалке «Только чтение» —
+        //   показываем карточку-след, но без повторного подтверждения
+        allowed = showActionCardAuto(
+          toolAction,
+          agentReasoning,
+          "✅ Разрешено разово",
+        );
+      } else if (autoApprove) {
         allowed = showActionCardAuto(toolAction, agentReasoning);
       } else {
         allowed = await showActionCard(toolAction, agentReasoning);
@@ -691,6 +754,8 @@ async function runAgent(task, preferredProvider) {
         key += `:${toolAction.path || ""}:${toolAction.offset || 0}`;
       } else if (toolAction.action === "grep") {
         key += `:${toolAction.pattern || ""}:${toolAction.path || ""}`;
+      } else if (toolAction.action === "run_shell") {
+        key += `:${String(toolAction.command || "").slice(0, 120)}`;
       } else {
         key += `:${toolAction.path || ""}`;
       }
@@ -699,6 +764,9 @@ async function runAgent(task, preferredProvider) {
       if (recentKeys.length > 10) recentKeys.shift();
 
       if (isWriteAction(toolAction) && execRes.ok) {
+        idleStreak = 0;
+      } else if (toolAction.action === "run_shell") {
+        // Команда — полезная работа (проверка/сборка), счётчик простоя сбрасываем
         idleStreak = 0;
       } else if (toolAction.action === "verify_syntax") {
         // не инкрементим idleStreak

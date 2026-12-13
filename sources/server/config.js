@@ -40,12 +40,30 @@ export const AI_PROVIDERS = [
     cooldownMs: 20_000,
   },
   {
+    id: "pollinations-mistral",
+    name: "Pollinations Mistral",
+    endpoint: "https://text.pollinations.ai/openai",
+    auth: null,
+    model: "mistral",
+    priority: 3,
+    cooldownMs: 20_000,
+  },
+  {
+    id: "pollinations-deepseek",
+    name: "Pollinations DeepSeek",
+    endpoint: "https://text.pollinations.ai/openai",
+    auth: null,
+    model: "deepseek",
+    priority: 4,
+    cooldownMs: 20_000,
+  },
+  {
     id: "airforce-gpt4o-mini",
     name: "Airforce GPT-4o-mini",
     endpoint: "https://api.airforce/v1/chat/completions",
     auth: null,
     model: "gpt-4o-mini",
-    priority: 3,
+    priority: 5,
     cooldownMs: 30_000,
   },
   {
@@ -55,7 +73,7 @@ export const AI_PROVIDERS = [
       "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions",
     auth: null,
     model: "gpt-oss-120b",
-    priority: 4,
+    priority: 6,
     cooldownMs: 30_000,
   },
   {
@@ -64,7 +82,34 @@ export const AI_PROVIDERS = [
     endpoint: "https://api.llm7.io/v1/chat/completions",
     auth: "Bearer unused",
     model: "default",
-    priority: 5,
+    priority: 7,
+    cooldownMs: 30_000,
+  },
+  {
+    id: "llm7-deepseek",
+    name: "LLM7 DeepSeek R1",
+    endpoint: "https://api.llm7.io/v1/chat/completions",
+    auth: "Bearer unused",
+    model: "deepseek-r1",
+    priority: 8,
+    cooldownMs: 30_000,
+  },
+  {
+    id: "llm7-gemini",
+    name: "LLM7 Gemini Flash",
+    endpoint: "https://api.llm7.io/v1/chat/completions",
+    auth: "Bearer unused",
+    model: "gemini-2.0-flash",
+    priority: 9,
+    cooldownMs: 30_000,
+  },
+  {
+    id: "hackclub",
+    name: "Hack Club AI",
+    endpoint: "https://ai.hackclub.com/chat/completions",
+    auth: null,
+    model: "qwen/qwen3-32b",
+    priority: 10,
     cooldownMs: 30_000,
   },
   {
@@ -73,7 +118,7 @@ export const AI_PROVIDERS = [
     endpoint: "https://blockrun.ai/api/v1/chat/completions",
     auth: null,
     model: "gpt-4o-mini",
-    priority: 6,
+    priority: 11,
     cooldownMs: 60_000,
   },
   {
@@ -82,7 +127,7 @@ export const AI_PROVIDERS = [
     endpoint: "https://vireonix.ai/v1/chat/completions",
     auth: null,
     model: "default",
-    priority: 7,
+    priority: 12,
     cooldownMs: 60_000,
   },
   {
@@ -91,7 +136,7 @@ export const AI_PROVIDERS = [
     endpoint: "https://ch.at/v1/chat/completions",
     auth: null,
     model: "default",
-    priority: 8,
+    priority: 13,
     cooldownMs: 60_000,
   },
 ];
@@ -117,6 +162,12 @@ export const FULL_ANALYSIS_CONCURRENCY = 1;
 export const AGENT_HISTORY_KEEP = 20;
 export const AGENT_TOOL_RESULT_MAX = 8_000;
 export const AGENT_CONTEXT_CHARS_LIMIT = 40_000;
+
+// ★ run_shell: выполнение команд агентом
+export const RUN_SHELL_TIMEOUT_MS = 120_000;
+export const RUN_SHELL_OUTPUT_MAX = 16_000;
+export const RUN_SHELL_BLOCKED_RE =
+  /rm\s+-[a-z]*r[a-z]*f?\s+\/(\s|$)|rm\s+-[a-z]*f[a-z]*r\s+\/(\s|$)|format\s+[a-z]:|del\s+\/[sfq]\s+[a-z]:\\(\s|\*)|mkfs|dd\s+if=.*of=\/dev|shutdown|Restart-Computer|Stop-Computer|remove-item\s+.*-recurse.*c:\\(\s|$)|rmdir\s+\/s\s+[a-z]:\\(\s|$)|:\(\)\s*\{\s*:\|:\s*&\s*\};\s*:/i;
 
 export const GREP_MAX_FILES = 500;
 export const GREP_MAX_MATCHES = 50;
@@ -334,6 +385,7 @@ export const AGENT_SYSTEM_PROMPT =
   '  {"action":"read_file","path":"...","offset":8000,"limit":8000}\n' +
   '  {"action":"list_dir","path":"..."}\n' +
   '  {"action":"grep","pattern":"regex","path":"путь/к/файлу/или/папке"}\n' +
+  '  {"action":"run_shell","command":"..."}\n' +
   '  {"action":"apply_patch","path":"...","patches":[{"search":"...","replace":"..."}]}\n' +
   '  {"action":"write_file","path":"...","content":"..."}\n' +
   '  {"action":"verify_syntax","path":"..."}\n' +
@@ -342,7 +394,14 @@ export const AGENT_SYSTEM_PROMPT =
   "- read_file — читает файл. Файлы до 8000 символов читаются ЦЕЛИКОМ. " +
   "Если > 8000 — вернёт '[ЧАСТЬ 1/N]', используй offset для продолжения.\n" +
   "- grep — ищет регулярку. В path — папка (рекурсивно) или файл.\n" +
+  "- run_shell — выполняет shell-команду в корне проекта (таймаут 120с). " +
+  "ИСПОЛЬЗУЙ для: запуска тестов (npm test), сборки (npm run build), установки пакетов (npm i), " +
+  "git-командов (git status/diff/log), запуска скриптов. НЕ ИСПОЛЬЗУЙ для правки файлов — для этого apply_patch/write_file. " +
+  "Опасные команды (rm -rf /, форматирование дисков) заблокированы.\n" +
   "- apply_patch — точечная правка СУЩЕСТВУЮЩЕГО файла. search должен встречаться РОВНО ОДИН РАЗ и содержать 2-3 строки контекста.\n" +
   "- write_file — создание НОВЫХ файлов или полная перезапись (< 8000 символов).\n" +
   "- verify_syntax — детерминированная проверка (Node.js / JSON / HTML / CSS).\n" +
-  "- done — только когда задача реально выполнена. В message опиши конкретно ЧТО и В КАКОМ файле изменено.";
+  "- done — только когда задача реально выполнена. В message опиши конкретно ЧТО и В КАКОМ файле изменено.\n\n" +
+  "🔬 ПРАВИЛО ПРОВЕРКИ: после изменения кода, который можно проверить (тесты, сборка, запуск скрипта) — " +
+  "ВЫЗОВИ run_shell для проверки. Не заявляй 'готово', пока проверка не прошла. " +
+  "Если проверка упала — проанализируй вывод и исправь.";

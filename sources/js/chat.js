@@ -514,7 +514,9 @@ function renderMessage(msg, idx) {
 
   if (msg.role === "assistant" && !msg.isPending) {
     meta.classList.add("meta-top");
-    const parts = ["🤖 AI"];
+    const parts = [];
+    if (msg.isError) parts.push("⚠ Ошибка");
+    else parts.push("🤖 AI");
     const modelLabel = msg.model || msg.providerName || msg.provider;
     if (modelLabel) parts.push(modelLabel);
     if (msg.providerName && msg.providerName !== modelLabel)

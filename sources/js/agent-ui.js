@@ -54,6 +54,7 @@ function renderAgentCard(msg) {
   let headerText = "";
   if (msg.isError) headerText = "✗ Ошибка действия";
   else if (msg.status === "done") headerText = "✓ Выполнено";
+  else if (msg.headerLabel) headerText = msg.headerLabel;
   else if (msg.status === "auto") headerText = "⚡ Авто — выполняется";
   else if (msg.status === "denied") headerText = "✕ Отклонено";
   else headerText = "🔧 Действие";
@@ -108,6 +109,12 @@ function renderAgentCard(msg) {
     t.className = "action-target";
     t.textContent = "pattern: " + msg.toolAction.pattern;
     body.appendChild(t);
+  }
+  if (msg.toolAction.command) {
+    const pre = document.createElement("pre");
+    pre.className = "shell-command-preview";
+    pre.textContent = "$ " + msg.toolAction.command;
+    body.appendChild(pre);
   }
 
   if (msg.reasoning && String(msg.reasoning).trim().length > 10) {
@@ -185,6 +192,12 @@ function isWriteAction(toolAction) {
   );
 }
 
+// ★ Действия, которые МОГУТ изменить проект (включая команды-обёртки).
+//   В режиме «Только чтение» они запрещены.
+function isMutatingAction(toolAction) {
+  return isWriteAction(toolAction) || toolAction.action === "run_shell";
+}
+
 function isCriticalSelfEdit(toolAction) {
   return (
     selfEdit &&
@@ -214,7 +227,7 @@ function showActionCard(toolAction, reasoning) {
   });
 }
 
-function showActionCardAuto(toolAction, reasoning) {
+function showActionCardAuto(toolAction, reasoning, headerLabel) {
   return new Promise((resolve) => {
     if (!toolAction._cardId) {
       toolAction._cardId =
@@ -228,6 +241,7 @@ function showActionCardAuto(toolAction, reasoning) {
       startedAt: Date.now(),
       timestamp: Date.now(),
     };
+    if (headerLabel) msg.headerLabel = headerLabel;
     chatHistory.push(msg);
     renderChat();
     resolve(true);
