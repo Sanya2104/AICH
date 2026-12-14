@@ -90,7 +90,9 @@ function buildPriorAgentContext() {
         if (!readSnippets.has(t.path)) {
           // resultText может иметь warn-префикс (⚠️ …) перед "Файл …".
           // Ищем "Файл <path>…" и берём всё после первого \n после него.
-          const fm = msg.resultText.match(/Файл\s+[^\n]*:\n([\s\S]*)$/);
+          const fm = msg.resultText.match(
+            /Файл\s+[^\n]*:\n([\s\S]*)$/,
+          );
           // Раньше было 800 — модель «забывала» и перечитывала.
           const snippet = fm ? fm[1].slice(0, 1500) : "";
           if (snippet) readSnippets.set(t.path, snippet);
@@ -171,6 +173,45 @@ function markAllResumableStatesAs(status) {
   }
 }
 
+// Краткое человекочитаемое описание последнего действия агента.
+// Используется в resume-сообщении, чтобы модель не гадала, что делать.
+function describeLastAction(a) {
+  if (!a || typeof a !== "object") return "(нет данных)";
+  const act = String(a.action || "?");
+  if (act === "done") return `done — "${String(a.message || "").slice(0, 120)}"`;
+  if (act === "apply_patch" || act === "write_file")
+    return `${act} ${a.path || "?"}`;
+  if (act === "read_file" || act === "recall_file")
+    return `${act} ${a.path || "?"}${a.offset ? ` (offset=${a.offset})` : ""}`;
+  if (act === "grep")
+    return `grep /${String(a.pattern || "").slice(0, 60)}/ в ${a.path || "."}`;
+  if (act === "run_shell")
+    return `run_shell: ${String(a.command || "").slice(0, 100)}`;
+  if (act === "list_dir") return `list_dir ${a.path || "."}`;
+  if (act === "verify_syntax") return `verify_syntax ${a.path || "?"}`;
+  if (act === "selftest") return `selftest ${a.only || "все"}`;
+  return `${act} ${a.path || ""}`.trim();
+}
+
+// Короткий хеш строки (base36). Нужен для ключей зацикливания —
+// чтобы разные патчи/контент не схлопывались в один ключ.
+function _shortHash(s) {
+  const str = String(s || "");
+  let h = 0;
+  for (let i = 0; i < str.length; i++) {
+    h = ((h << 5) - h + str.charCodeAt(i)) | 0;
+  }
+  return (h >>> 0).toString(36);
+}
+
+function _hashPatches(patches) {
+  if (!Array.isArray(patches)) return "0";
+  const str = patches
+    .map((p) => String(p?.search || "") + "|" + String(p?.replace || ""))
+    .join("\n");
+  return _shortHash(str);
+}
+
 async function runAgent(task, preferredProvider, resumeState = null) {
   const resume =
     resumeState &&
@@ -217,6 +258,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   // Явный набор изменённых файлов — нужен для resume, чтобы модель
   // не переделывала уже выполненную работу.
   const changedFiles = new Set();
+  // Последний toolAction — сохраняется в agentRunState, чтобы при resume
+  // модель знала, что делала последним, и не начинала с нуля.
+  let lastToolAction = null;
 
   try {
     const autoApprove = getAutoApprove();
@@ -305,14 +349,29 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         ? `\nУЖЕ ИЗМЕНЕНЫ ФАЙЛЫ: ${changedList.join(", ")}. Не переделывай их, если не требуется.`
         : "";
 
+      // НОВОЕ: явно описываем, что делала модель последним, и объясняем
+      // ложные стопы. Без этого модель после «Продолжай» снова уходит
+      // в чтение, чтобы понять, с чего начинать.
+      const lastActionDesc = describeLastAction(resumeState.lastAction);
+      const stopNote = /Зацикливани/i.test(resumeState.stopReason || "")
+        ? `\n⚠️ Прошлый стоп («${resumeState.stopReason}») был ЛОЖНОЙ ТРЕВОГОЙ: ` +
+          `это разные вызовы (offset/pattern), не зацикливание. ` +
+          `НЕ считай это зацикливанием. Продолжай с того же места.`
+        : "";
+
       history.push({
         role: "user",
         content:
           `▶️ ПРОДОЛЖЕНИЕ ПОСЛЕ СБОЯ («${resumeState.stopReason || "?"}»).\n` +
           `ТВОЯ ЗАДАЧА ОСТАЁТСЯ ПРЕЖНЕЙ: "${task}".\n` +
           `В прошлой сессии ты сделал ${resumeState.step || 0} шагов и ${resumeState.writesPerformed || 0} изменений файлов.${filesNote}\n` +
-          `Продолжай С ТОГО ЖЕ МЕСТА. НЕ начинай с нуля, не задавай вопросы, не говори «задачи нет».\n` +
-          `Уже прочитанные файлы (${Array.isArray(resumeState.readFragments) ? resumeState.readFragments.length : 0} фрагментов) НЕ ПЕРЕЧИТЫВАЙ — используй recall_file.`,
+          `ПОСЛЕДНЕЕ ДЕЙСТВИЕ: ${lastActionDesc}.\n` +
+          `Продолжай С ТОГО ЖЕ МЕСТА — НЕ начинай с нуля, не задавай вопросы, не говори «задачи нет».` +
+          stopNote +
+          `\nУже прочитанные файлы (${Array.isArray(resumeState.readFragments) ? resumeState.readFragments.length : 0} фрагментов) НЕ ПЕРЕЧИТЫВАЙ — используй recall_file.\n` +
+          `Если задача была «продолжай» без конкретики — действуй по плану из истории: ` +
+          `смотри последние действия и продолжай с того, что не завершено. ` +
+          `Если нечего продолжать — верни done с кратким отчётом, что уже сделано.`,
       });
     } else {
       const mem = window._agentSessionMemory;
@@ -567,6 +626,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
       const toolAction = res.data.action;
       const agentReasoning = res.data.reasoning || "";
+      // Сохраняем последнее действие — пригодится при resume
+      lastToolAction = toolAction;
 
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
@@ -1025,12 +1086,31 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
+      // ─── Ключ для защиты от зацикливания ───
+      // КРИТИЧНО: ключ должен включать ВСЁ, что различает разные вызовы
+      // одного действия. Иначе разные pattern/offset схлопываются в один
+      // ключ → ложное «Зацикливание».
       let key = toolAction.action;
-      if (toolAction.action === "read_file") {
+      if (
+        toolAction.action === "read_file" ||
+        toolAction.action === "recall_file"
+      ) {
+        // offset различает фрагменты одного файла
         key += `:${toolAction.path || ""}:${toolAction.offset || 0}`;
       } else if (toolAction.action === "grep") {
-        // КРИТИЧНО: ключ БЕЗ pattern. Раньше агент менял pattern и
-        // зацикливание на grep по одному файлу не ловилось.
+        // ФИКС: pattern и context РАЗЛИЧАЮТ запросы. Без них три разных
+        // grep'а на одном файле (recentKeys / AGENT_LOOP_WINDOW / ...)
+        // схлопываются в «grep:path» → ложное зацикливание.
+        key += `:${toolAction.pattern || ""}:${toolAction.path || ""}:${toolAction.context ?? 1}`;
+      } else if (toolAction.action === "apply_patch") {
+        // Хеш патчей различает легитимные последовательные правки
+        key += `:${toolAction.path || ""}:${_hashPatches(toolAction.patches)}`;
+      } else if (toolAction.action === "write_file") {
+        // Хеш контента различает разные записи
+        key += `:${toolAction.path || ""}:${_shortHash(toolAction.content)}`;
+      } else if (toolAction.action === "list_dir") {
+        key += `:${toolAction.path || ""}`;
+      } else if (toolAction.action === "verify_syntax") {
         key += `:${toolAction.path || ""}`;
       } else if (toolAction.action === "run_shell") {
         key += `:${String(toolAction.command || "").slice(0, 120)}`;
@@ -1078,6 +1158,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         changedFiles: [...changedFiles],
         readFragments: [...readFragments],
         fileReadCount: { ...fileReadCount },
+        lastAction: lastToolAction,
         status: "in_progress",
         stoppedAt: Date.now(),
         stopReason,
@@ -1099,6 +1180,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       changedFiles: [...changedFiles],
       readFragments: [...readFragments],
       fileReadCount: { ...fileReadCount },
+      lastAction: lastToolAction,
       status: "in_progress",
       stoppedAt: Date.now(),
       stopReason: "crash: " + (e.message || e),

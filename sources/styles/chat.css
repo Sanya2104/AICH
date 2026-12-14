@@ -223,6 +223,203 @@
   background: #3a1a1a;
   color: #c33;
 }
+.status-error {
+  background: #3a1a1a;
+  color: #e8a0a0;
+}
+.status-timeout {
+  background: #3a2a1a;
+  color: #e8b543;
+}
+.status-unknown {
+  background: #2a2a2a;
+  color: #888;
+  font-style: italic;
+}
+
+/* ============ Логи ИИ ============ */
+.agent-logs-section {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #1a1a1a;
+  flex-shrink: 0;
+  max-height: 35%;
+  background: #252526;
+}
+.agent-logs-section.collapsed {
+  max-height: 30px;
+}
+.agent-logs-section.collapsed .agent-logs-list {
+  display: none;
+}
+.agent-logs-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #1e1e1e;
+  color: #ccc;
+  font-size: 11px;
+  font-family: "Segoe UI", sans-serif;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+.agent-logs-header:hover {
+  background: #2a2d2e;
+}
+.agent-logs-arrow {
+  font-size: 9px;
+  color: #888;
+  display: inline-block;
+  width: 12px;
+  text-align: center;
+  transition: transform 0.1s ease;
+}
+.agent-logs-section.collapsed .agent-logs-arrow {
+  transform: rotate(-90deg);
+}
+.agent-logs-title {
+  flex: 1;
+}
+.agent-logs-count {
+  font-size: 10px;
+  color: #888;
+  font-family: "Consolas", monospace;
+  padding: 1px 6px;
+  background: #1a1a1a;
+  border: 1px solid #333;
+  border-radius: 10px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.agent-logs-count:empty {
+  display: none;
+}
+.agent-logs-copy-btn,
+.agent-logs-clear-btn {
+  background: transparent;
+  border: none;
+  color: #888;
+  padding: 2px 4px;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 3px;
+  line-height: 1;
+}
+.agent-logs-copy-btn:hover,
+.agent-logs-clear-btn:hover {
+  background: #333;
+  color: #fff;
+}
+.agent-logs-list {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  padding: 4px 0;
+  font-family: "Consolas", monospace;
+  font-size: 11px;
+}
+.agent-log-item {
+  padding: 3px 10px 3px 12px;
+  border-bottom: 1px solid #2a2a2a;
+  color: #ccc;
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.agent-log-item:hover {
+  background: #2a2d2e;
+}
+.agent-log-line1 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-log-time {
+  color: #888;
+  font-size: 10px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.agent-log-icon {
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.agent-log-provider {
+  color: #9db8d9;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.agent-log-status {
+  font-size: 10px;
+  padding: 0 4px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  font-weight: 600;
+}
+.agent-log-status.ok {
+  background: #1a3a1a;
+  color: #6a9955;
+}
+.agent-log-status.error {
+  background: #3a1a1a;
+  color: #e8a0a0;
+}
+.agent-log-status.timeout {
+  background: #3a2a1a;
+  color: #e8b543;
+}
+.agent-log-status.empty {
+  background: #2a2a2a;
+  color: #aaa;
+}
+.agent-log-status.cooldown {
+  background: #3a2a1a;
+  color: #e8b543;
+}
+.agent-log-status.network {
+  background: #3a1a1a;
+  color: #c33;
+}
+.agent-log-status.aborted {
+  background: #2a2a2a;
+  color: #888;
+}
+.agent-log-latency {
+  color: #666;
+  font-size: 10px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.agent-log-line2 {
+  color: #777;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-left: 20px;
+}
+.agent-log-op {
+  color: #7a6cd4;
+}
+.agent-log-model {
+  color: #4fc1ff;
+}
+.agent-log-size {
+  color: #666;
+}
+.agent-log-error {
+  color: #c88;
+}
 
 /* ============ Контейнер чата ============ */
 .agent-chat {
@@ -342,7 +539,6 @@
   white-space: pre-wrap;
   font-family: inherit;
 }
-/* Единая стилистика: все ответы ИИ (обычный, анализ, агент) — один пузырь */
 .chat-message.assistant {
   align-self: flex-start;
   background: #2d2d2d;
@@ -362,8 +558,6 @@
   font-size: 13px;
   color: #e8a0a0;
 }
-
-/* Summary — тот же пузырь, отличие только в метке мета-строки */
 .chat-message.summary-message {
   background: #2d2d2d;
   color: #e6e6e6;
@@ -377,7 +571,6 @@
   letter-spacing: 0.2px;
   white-space: normal;
 }
-/* Верхняя строка (assistant): слева модель, справа время */
 .chat-message .meta.meta-top {
   display: flex;
   align-items: baseline;
@@ -395,7 +588,6 @@
   flex-shrink: 0;
   color: #666;
 }
-/* Нижняя строка (user) */
 .chat-message .meta.meta-bottom {
   margin-top: 8px;
 }
@@ -589,7 +781,6 @@
   background: transparent !important;
   font-family: "Consolas", monospace;
 }
-/* Старые (без обёртки) pre вне .code-block-inner — со скруглением */
 .chat-message.assistant .content > pre {
   border-radius: 5px;
   border: 1px solid #2a2a2a;
@@ -602,11 +793,9 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-/* Кнопки действий — сверху сообщения; отступ 10px до текста */
 .msg-actions.msg-actions-top {
   margin-top: 10px;
 }
-/* Кнопки внизу (assistant): отступ 10px от текста ответа */
 .msg-actions.msg-actions-bottom {
   margin-top: 10px;
 }
@@ -879,7 +1068,6 @@
 }
 
 /* ============ Agent cards ============ */
-/* Единая стилистика: карточка действия — тот же пузырь, что и ответ ИИ */
 .agent-card {
   align-self: flex-start;
   background: #2d2d2d;
@@ -1064,7 +1252,6 @@
 }
 
 /* ============ Patch preview ============ */
-/* Превью shell-команды в карточке действия */
 .shell-command-preview {
   margin: 8px 0 0;
   padding: 8px 10px;
@@ -1187,7 +1374,6 @@
 .chat-input-toolbar .spacer {
   flex: 1;
 }
-/* Чип-переключатели (🧠 Размышление / 🤖 Агент / ⚡ Авто) */
 .settings-toggle.chip {
   padding: 3px 10px;
   font-size: 11.5px;
@@ -1198,7 +1384,6 @@
 .settings-toggle.chip input {
   accent-color: #0e639c;
 }
-/* Кнопка-переключатель «🧠 Размышление» в тулбаре ввода */
 .tool-btn {
   padding: 5px 12px;
   font-size: 11.5px;
@@ -1226,7 +1411,6 @@
   background: #5a4d9c;
   border-color: #7a6cd4;
 }
-/* Кастомные дропдауны тулбара (модель ИИ, доступ агента) */
 .dd {
   position: relative;
   display: inline-block;
@@ -1315,7 +1499,6 @@
   color: #fff;
 }
 
-/* Режимы доступа агента: цветовая индикация */
 .dd-agent[data-mode="off"] .dd-btn {
   color: #999;
 }
@@ -1340,7 +1523,6 @@
 .dd-agent .dd-item[data-value="auto"].selected {
   background: #8c5a20;
 }
-/* Модель ИИ: акцентный выбран */
 .dd-model .dd-btn {
   color: #9db8d9;
   border-color: #2f435c;
@@ -1348,7 +1530,6 @@
 .dd-model .dd-item.selected {
   background: #0e639c;
 }
-/* Чип вложения: какой файл будет передан ИИ */
 .chat-attach-chip {
   align-self: flex-start;
   margin: 8px 10px -4px;
@@ -1417,7 +1598,6 @@
   color: #c33;
 }
 
-/* Кнопка «Отправить» — только иконка ↑ */
 #sendBtn {
   width: 42px;
   height: 42px;
@@ -1461,7 +1641,6 @@
 #sendBtn:disabled::before {
   color: #888;
 }
-/* Кнопка отправки внутри тулбара — компактнее */
 .chat-input-toolbar #sendBtn {
   width: 36px;
   height: 28px;
@@ -1470,6 +1649,3 @@
 .chat-input-toolbar #sendBtn::before {
   font-size: 16px;
 }
-
-/* ============ Настройки ИИ перенесены в «Настройки IDE → ИИ» ============ */
-/* Оверлей #settingsPanel удалён; провайдер и лимит шагов — в ide-settings.js */

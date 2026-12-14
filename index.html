@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="sources/styles/layout.css?v=7" />
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=5" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=10" />
-    <link rel="stylesheet" href="sources/styles/chat.css?v=21" />
+    <link rel="stylesheet" href="sources/styles/chat.css?v=22" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=8" />
     <link rel="stylesheet" href="sources/styles/git.css?v=5" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=2" />
@@ -469,6 +469,40 @@
                 </div>
                 <div class="agent-status-list" id="agentStatusList">
                   <div class="agent-empty">Загрузка...</div>
+                </div>
+              </div>
+
+              <!-- НОВОЕ: логи ИИ (кольцевой буфер последних обращений к моделям) -->
+              <div class="agent-logs-section" id="agentLogsSection">
+                <div class="agent-logs-header" onclick="toggleAgentLogs()">
+                  <span class="agent-logs-arrow" id="agentLogsArrow">▼</span>
+                  <span class="agent-logs-title">Логи ИИ</span>
+                  <span class="agent-logs-count" id="agentLogsCount"></span>
+                  <button
+                    class="agent-logs-copy-btn"
+                    id="agentLogsCopyBtn"
+                    title="Копировать логи в буфер обмена"
+                    onclick="
+                      event.stopPropagation();
+                      copyAILogs();
+                    "
+                  >
+                    📋
+                  </button>
+                  <button
+                    class="agent-logs-clear-btn"
+                    id="agentLogsClearBtn"
+                    title="Очистить логи"
+                    onclick="
+                      event.stopPropagation();
+                      clearAILogsUI();
+                    "
+                  >
+                    🗑️
+                  </button>
+                </div>
+                <div class="agent-logs-list" id="agentLogsList">
+                  <div class="agent-empty">Логов пока нет</div>
                 </div>
               </div>
             </aside>
@@ -968,7 +1002,7 @@
     <script src="sources/js/send.js?v=8"></script>
     <script src="sources/js/palette.js?v=7"></script>
     <script src="sources/js/sessions.js?v=7"></script>
-    <script src="sources/js/shortcuts.js?v=15"></script>
+    <script src="sources/js/shortcuts.js?v=16"></script>
     <script src="sources/js/layout.js?v=6"></script>
     <script src="sources/js/ide-settings.js?v=6"></script>
     <script src="sources/js/boot.js?v=8"></script>

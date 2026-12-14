@@ -15,7 +15,6 @@ chatInputEl.addEventListener("keydown", (e) => {
 });
 
 // ============ Toggles ============
-// Кастомные дропдауны тулбара: режим агента и модель ИИ
 function initToolbarDropdown(rootId, onSelect) {
   const root = document.getElementById(rootId);
   if (!root) return;
@@ -43,7 +42,6 @@ initToolbarDropdown("agentModeSelect", (value) => {
 initToolbarDropdown("modelSelect", (value) => {
   setModel(value);
 });
-// Закрытие всех дропдаунов по клику вне
 document.addEventListener("click", () => {
   document.querySelectorAll(".dd-menu.open").forEach((menu) => {
     menu.classList.remove("open");
@@ -60,8 +58,6 @@ if (thinkToggleBtn) {
 }
 updateAgentModeUI();
 
-// ФИКС: #agentMaxSteps создаётся динамически в ide-settings.js — на момент
-// выполнения shortcuts.js его ещё нет. Используем event delegation.
 document.addEventListener("change", (e) => {
   if (e.target && e.target.id === "agentMaxSteps") saveState();
 });
@@ -92,7 +88,6 @@ document.addEventListener("keydown", (e) => {
     else openCommandPalette();
     return;
   }
-
   if (
     (e.ctrlKey || e.metaKey) &&
     !e.shiftKey &&
@@ -103,7 +98,6 @@ document.addEventListener("keydown", (e) => {
     if (typeof pickFile === "function") pickFile();
     return;
   }
-
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     switchSection("search");
@@ -113,7 +107,6 @@ document.addEventListener("keydown", (e) => {
     }, 60);
     return;
   }
-
   if (
     (e.ctrlKey || e.metaKey) &&
     !e.shiftKey &&
@@ -124,7 +117,6 @@ document.addEventListener("keydown", (e) => {
     closeTab(activeTabIndex);
     return;
   }
-
   if (e.key === "Escape") {
     const openMenu = document.querySelector(".dd-menu.open");
     if (openMenu) {
@@ -143,19 +135,14 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-
   const isCtrlS =
     (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "s";
   if (isCtrlS && !e.altKey) {
     e.preventDefault();
-    if (getActiveFile() && isDirty()) {
-      saveCurrentFile();
-    } else {
-      saveAllOpenFiles();
-    }
+    if (getActiveFile() && isDirty()) saveCurrentFile();
+    else saveAllOpenFiles();
     return;
   }
-
   const isCtrlShiftS =
     (e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "s";
   if (isCtrlShiftS && !e.altKey) {
@@ -170,15 +157,12 @@ window.addEventListener("beforeunload", saveState);
 // ============ Providers status ============
 async function refreshProvidersStatus() {
   try {
-    // Передаём текущий конфиг FreeLLMAPI, чтобы бэкенд знал о нём
     const freeLlmApi =
       typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
     const res = await window.ipcCall("providers-status", { freeLlmApi });
-
     if (!res.ok) return;
     if (!Array.isArray(res.data)) return;
 
-    // Множество отключённых моделей (для скрытия в списке и панели статуса)
     const disabled = new Set(
       Array.isArray(window.ideSettings?.disabledProviders)
         ? window.ideSettings.disabledProviders
@@ -187,7 +171,6 @@ async function refreshProvidersStatus() {
 
     for (const p of res.data) {
       if (!p || typeof p.id !== "string") continue;
-
       const ms = getModelSelect();
       if (!ms) continue;
       const item = [...ms.querySelectorAll(".dd-item")].find(
@@ -195,9 +178,7 @@ async function refreshProvidersStatus() {
       );
       if (!item) continue;
       const baseName = item.dataset.base || item.textContent;
-
       if (disabled.has(p.id)) {
-        // Пункт уже скрыт через applyProviderVisibility; текст не трогаем
         item.textContent = baseName;
       } else if (p.available) {
         item.textContent = baseName;
@@ -208,42 +189,43 @@ async function refreshProvidersStatus() {
         item.textContent = `${baseName} (⏸ ${left}с)`;
       }
     }
-
     renderAgentStatusList(res.data);
+  } catch {}
+}
+
+async function pingProvidersNow() {
+  try {
+    const freeLlmApi =
+      typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
+    const res = await window.ipcCall("providers-ping", { freeLlmApi });
+    if (res.ok && Array.isArray(res.data)) renderAgentStatusList(res.data);
   } catch {}
 }
 
 function renderAgentStatusList(providers) {
   const listEl = document.getElementById("agentStatusList");
   if (!listEl) return;
-
-  // Скрываем отключённые модели из панели «Статус ИИ»
   const disabled = new Set(
     Array.isArray(window.ideSettings?.disabledProviders)
       ? window.ideSettings.disabledProviders
       : [],
   );
   const filtered = (providers || []).filter((p) => !disabled.has(p.id));
-
   if (!filtered.length) {
     listEl.innerHTML =
       '<div class="agent-empty">Все модели отключены в настройках</div>';
     return;
   }
-
   listEl.innerHTML = "";
   for (const p of filtered) {
     const item = document.createElement("div");
     item.className = "agent-status-item";
-
     const name = document.createElement("span");
     name.className = "agent-status-name";
     name.textContent = p.name;
     name.title = p.name;
-
     const badge = document.createElement("span");
     badge.className = "status-badge";
-
     if (p.isActive) {
       badge.classList.add("status-working");
       badge.textContent = "В работе";
@@ -252,10 +234,60 @@ function renderAgentStatusList(providers) {
       const sec = Math.ceil(p.cooldownLeftMs / 1000);
       badge.textContent = `Кулдаун (${sec}с)`;
     } else {
-      badge.classList.add("status-online");
-      badge.textContent = "Онлайн";
+      switch (p.status) {
+        case "ok":
+          badge.classList.add("status-online");
+          badge.textContent = "Онлайн";
+          break;
+        case "offline":
+          badge.classList.add("status-offline");
+          badge.textContent = "Оффлайн";
+          break;
+        case "error":
+          badge.classList.add("status-error");
+          badge.textContent = "Ошибка";
+          break;
+        case "timeout":
+          badge.classList.add("status-timeout");
+          badge.textContent = "Таймаут";
+          break;
+        case "empty":
+          badge.classList.add("status-error");
+          badge.textContent = "Пустой ответ";
+          break;
+        case "cooldown":
+          badge.classList.add("status-cooldown");
+          badge.textContent = "Кулдаун";
+          break;
+        case "unknown":
+        default:
+          badge.classList.add("status-unknown");
+          badge.textContent = "Не проверялся";
+          break;
+      }
     }
-
+    const tip = [];
+    if (p.lastLatencyMs != null) tip.push(`⏱ ${p.lastLatencyMs}ms`);
+    if (p.lastSuccessAt) {
+      const ago = Math.max(
+        0,
+        Math.round((Date.now() - p.lastSuccessAt) / 1000),
+      );
+      tip.push(`✓ ${ago}с назад`);
+    }
+    if (p.consecutiveFailures && p.consecutiveFailures > 1) {
+      tip.push(`✗ ${p.consecutiveFailures} ошибок подряд`);
+    }
+    if (p.lastError) tip.push(`✗ ${p.lastError}`);
+    if (p.status === "unknown") tip.push("модель ещё не вызывалась");
+    if (p.status === "offline" && p.lastCheckedAt) {
+      const ago = Math.max(
+        0,
+        Math.round((Date.now() - p.lastCheckedAt) / 1000),
+      );
+      tip.push(`проверено ${ago}с назад`);
+    }
+    if (tip.length) badge.title = tip.join(" · ");
     item.appendChild(name);
     item.appendChild(badge);
     listEl.appendChild(item);
@@ -269,10 +301,222 @@ function toggleAgentStatus() {
 }
 
 window.toggleAgentStatus = toggleAgentStatus;
+window.pingProvidersNow = pingProvidersNow;
 
-// Запускаем поллинг каждые 1 секунду для более оперативного отображения.
-// ФИКС: пропускаем тик, если окно скрыто — не дёргаем IPC зря.
+// ============ Логи ИИ ============
+const AI_LOGS_OPEN_KEY = "aich.aiLogsOpen";
+let aiLogsOpen = (() => {
+  try {
+    const v = localStorage.getItem(AI_LOGS_OPEN_KEY);
+    if (v === null) return true;
+    return v === "1";
+  } catch {
+    return true;
+  }
+})();
+
+function applyAILogsOpen() {
+  const section = document.getElementById("agentLogsSection");
+  if (!section) return;
+  section.classList.toggle("collapsed", !aiLogsOpen);
+  const arrow = document.getElementById("agentLogsArrow");
+  if (arrow) arrow.textContent = aiLogsOpen ? "▼" : "▶";
+}
+
+function toggleAgentLogs() {
+  aiLogsOpen = !aiLogsOpen;
+  applyAILogsOpen();
+  try {
+    localStorage.setItem(AI_LOGS_OPEN_KEY, aiLogsOpen ? "1" : "0");
+  } catch {}
+  if (aiLogsOpen) refreshAILogs();
+}
+
+async function refreshAILogs() {
+  try {
+    const res = await window.ipcCall("ai-logs-get", { limit: 200 });
+    if (res.ok && res.data && Array.isArray(res.data.logs)) {
+      renderAILogs(res.data.logs);
+    }
+  } catch {}
+}
+
+function renderAILogs(logs) {
+  const listEl = document.getElementById("agentLogsList");
+  const countEl = document.getElementById("agentLogsCount");
+  if (!listEl) return;
+  if (countEl) countEl.textContent = logs.length ? String(logs.length) : "";
+  if (!logs.length) {
+    listEl.innerHTML = '<div class="agent-empty">Логов пока нет</div>';
+    return;
+  }
+  // Новые сверху
+  const sorted = [...logs].reverse();
+  listEl.innerHTML = "";
+  for (const log of sorted) {
+    const el = document.createElement("div");
+    el.className = "agent-log-item";
+
+    const timeStr = log.ts
+      ? new Date(log.ts).toLocaleTimeString("ru-RU", {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        })
+      : "--:--:--";
+
+    const statusIcon =
+      {
+        ok: "✅",
+        error: "❌",
+        timeout: "⏱",
+        empty: "⚪",
+        cooldown: "⏸",
+        network: "🌐",
+        aborted: "🚫",
+      }[log.status] || "❓";
+
+    const line1 = document.createElement("div");
+    line1.className = "agent-log-line1";
+
+    const timeEl = document.createElement("span");
+    timeEl.className = "agent-log-time";
+    timeEl.textContent = timeStr;
+    line1.appendChild(timeEl);
+
+    const iconEl = document.createElement("span");
+    iconEl.className = "agent-log-icon";
+    iconEl.textContent = statusIcon;
+    line1.appendChild(iconEl);
+
+    const provEl = document.createElement("span");
+    provEl.className = "agent-log-provider";
+    provEl.textContent = log.providerName || log.providerId || "?";
+    provEl.title = log.providerName || log.providerId || "?";
+    line1.appendChild(provEl);
+
+    const statusEl = document.createElement("span");
+    statusEl.className = "agent-log-status " + (log.status || "unknown");
+    statusEl.textContent = log.status || "?";
+    line1.appendChild(statusEl);
+
+    if (log.latencyMs != null) {
+      const latEl = document.createElement("span");
+      latEl.className = "agent-log-latency";
+      latEl.textContent =
+        log.latencyMs < 1000
+          ? log.latencyMs + "ms"
+          : (log.latencyMs / 1000).toFixed(1) + "s";
+      line1.appendChild(latEl);
+    }
+
+    el.appendChild(line1);
+
+    const line2 = document.createElement("div");
+    line2.className = "agent-log-line2";
+
+    if (log.operation) {
+      const opEl = document.createElement("span");
+      opEl.className = "agent-log-op";
+      opEl.textContent = log.operation;
+      line2.appendChild(opEl);
+      line2.appendChild(document.createTextNode(" · "));
+    }
+
+    if (log.model) {
+      const mEl = document.createElement("span");
+      mEl.className = "agent-log-model";
+      mEl.textContent = log.model;
+      line2.appendChild(mEl);
+      line2.appendChild(document.createTextNode(" · "));
+    }
+
+    if (log.requestChars != null) {
+      const sizeEl = document.createElement("span");
+      sizeEl.className = "agent-log-size";
+      const reqKb = (log.requestChars / 1024).toFixed(1);
+      const respKb =
+        log.responseChars != null ? (log.responseChars / 1024).toFixed(1) : "—";
+      sizeEl.textContent = `${reqKb}KB → ${respKb}KB`;
+      line2.appendChild(sizeEl);
+    }
+
+    if (log.errorMessage) {
+      line2.appendChild(document.createTextNode(" · "));
+      const errEl = document.createElement("span");
+      errEl.className = "agent-log-error";
+      errEl.textContent = log.errorMessage;
+      line2.appendChild(errEl);
+    }
+
+    el.appendChild(line2);
+
+    el.title = JSON.stringify(log, null, 2);
+    listEl.appendChild(el);
+  }
+}
+
+async function clearAILogsUI() {
+  try {
+    await window.ipcCall("ai-logs-clear");
+    refreshAILogs();
+  } catch {}
+}
+
+async function copyAILogs() {
+  const btn = document.getElementById("agentLogsCopyBtn");
+  try {
+    const res = await window.ipcCall("ai-logs-get", { limit: 200 });
+    if (!res.ok || !res.data) return;
+    const text = JSON.stringify(res.data.logs, null, 2);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    if (btn) {
+      const orig = btn.textContent;
+      btn.textContent = "✓";
+      setTimeout(() => (btn.textContent = orig), 1200);
+    }
+  } catch {}
+}
+
+window.toggleAgentLogs = toggleAgentLogs;
+window.clearAILogsUI = clearAILogsUI;
+window.copyAILogs = copyAILogs;
+
+// ============ Поллинг ============
+// Статусы провайдеров: часто при busy (поймать «В работе»), реже в покое.
 setInterval(() => {
-  if (!document.hidden) refreshProvidersStatus();
+  if (document.hidden) return;
+  if (busy) refreshProvidersStatus();
 }, 1000);
+setInterval(() => {
+  if (document.hidden) return;
+  if (!busy) refreshProvidersStatus();
+}, 5000);
 setTimeout(refreshProvidersStatus, 500);
+
+// Логи ИИ: при busy чаще, в покое реже (логи пишутся только при запросах).
+setInterval(() => {
+  if (document.hidden) return;
+  if (busy && aiLogsOpen) refreshAILogs();
+}, 2000);
+setInterval(() => {
+  if (document.hidden) return;
+  if (!busy && aiLogsOpen) refreshAILogs();
+}, 15000);
+
+// Инициализация блока логов (свёрнуто/развёрнуто + первичная загрузка).
+setTimeout(() => {
+  applyAILogsOpen();
+  if (aiLogsOpen) refreshAILogs();
+}, 700);

@@ -9,11 +9,12 @@ import { promisify } from "node:util";
 
 import { AI_PROVIDERS, MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import {
-  isProviderAvailable,
-  providerCooldowns,
-  activeProviderId,
   askAI,
   summarizeChat,
+  getProviderStatusList,
+  pingAllProviders,
+  getAILogs,
+  clearAILogs,
 } from "./ai.js";
 import {
   listFiles,
@@ -227,9 +228,6 @@ async function processIpcMessage(req, webview, appRoot) {
         reply(true, { closing: true });
         setTimeout(() => process.exit(0), 300);
         return;
-      // ФИКС: регистрация разрешённого абсолютного пути без диалога.
-      //   Нужна при восстановлении внешних вкладок после рестарта,
-      //   иначе read-absolute-file вернёт «Доступ запрещён».
       case "register-allowed-path": {
         const p = String(payload.path || "").trim();
         if (!p) throw new Error("Пустой путь");
@@ -364,7 +362,6 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "restart-app": {
-        // Добавляем перезапуск приложения
         reply(true, { restarting: true });
         setTimeout(() => {
           try {
@@ -561,9 +558,7 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "selftest": {
-        const { runSelftest, formatSelftest } = await import(
-          "./selftest.js"
-        );
+        const { runSelftest, formatSelftest } = await import("./selftest.js");
         const report = await runSelftest({
           only: payload && payload.only ? String(payload.only) : null,
         });
@@ -572,38 +567,23 @@ async function processIpcMessage(req, webview, appRoot) {
       }
       case "providers-status": {
         const customFree = payload && payload.freeLlmApi;
-        const list = [];
-        if (
-          customFree &&
-          customFree.baseUrl &&
-          customFree.apiKey &&
-          customFree.enabled !== false
-        ) {
-          list.push({
-            id: "freellmapi",
-            name: "FreeLLMAPI (прокси)",
-            available: isProviderAvailable("freellmapi"),
-            cooldownLeftMs: Math.max(
-              0,
-              (providerCooldowns.get("freellmapi") || 0) - Date.now(),
-            ),
-            isActive: activeProviderId === "freellmapi",
-          });
-        }
-        for (const p of AI_PROVIDERS) {
-          if (p.id === "freellmapi") continue;
-          list.push({
-            id: p.id,
-            name: p.name,
-            available: isProviderAvailable(p.id),
-            cooldownLeftMs: Math.max(
-              0,
-              (providerCooldowns.get(p.id) || 0) - Date.now(),
-            ),
-            isActive: p.id === activeProviderId,
-          });
-        }
-        result = list;
+        result = getProviderStatusList({ freeLlmApi: customFree || null });
+        break;
+      }
+      case "providers-ping": {
+        const customFree = payload && payload.freeLlmApi;
+        result = await pingAllProviders({ freeLlmApi: customFree || null });
+        break;
+      }
+      // НОВОЕ: логи ИИ (кольцевой буфер последних 200 обращений).
+      case "ai-logs-get": {
+        const limit = payload && payload.limit ? Number(payload.limit) : 200;
+        result = { logs: getAILogs(limit) };
+        break;
+      }
+      case "ai-logs-clear": {
+        clearAILogs();
+        result = { cleared: true };
         break;
       }
       default:

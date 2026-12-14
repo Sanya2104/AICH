@@ -9,7 +9,8 @@ export const SELF_CRITICAL_FILES = new Set([
   "main.css",
 ]);
 
-export const AI_TIMEOUT_MS = 45_000;
+// ═══ ИЗМЕНЕНО: 45с → 60с. openrouter/free отвечает за 38с — нужен запас. ═══
+export const AI_TIMEOUT_MS = 60_000;
 
 export const AI_PROVIDERS = [
   {
@@ -17,8 +18,10 @@ export const AI_PROVIDERS = [
     name: "FreeLLMAPI",
     endpoint: "", // заполняется динамически из настроек
     auth: null, // заполняется динамически
-    model: "auto",
-    priority: 0, // самый высокий приоритет, если настроен
+    // ═══ ИЗМЕНЕНО: "auto" → "openrouter/free". В логах auto таймаутил 45с,
+    //     а openrouter/free отвечал за 11-38с. ═══
+    model: "openrouter/free",
+    priority: 0,
     cooldownMs: 30_000,
   },
   {
@@ -27,8 +30,10 @@ export const AI_PROVIDERS = [
     endpoint: "https://api.kilo.ai/api/gateway/chat/completions",
     auth: "Bearer anonymous",
     model: "kilo-auto/free",
-    priority: 1,
-    cooldownMs: 60_000,
+    // ═══ ИЗМЕНЕНО: priority 1 → 100 (в конец). В логах — 7× ECONNRESET подряд.
+    //     cooldownMs 60с → 5 мин (сильнее защита при network error). ═══
+    priority: 100,
+    cooldownMs: 300_000,
   },
   {
     id: "pollinations-openai",
@@ -179,6 +184,20 @@ export const MAX_SAVE_BYTES = 50 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const MAX_CONCURRENT_IPC = 100;
 export const AI_EMERGENCY_KEEP_MSGS = 4;
+
+// ═══ Адаптивная обрезка контекста при 413 ═══
+export const AI_EMERGENCY_MAX_CHARS = 12_000;
+export const AI_EMERGENCY_MIN_PER_MSG = 500;
+
+// ═══ Долгие cooldown для «структурных» ошибок ═══
+export const AI_BAD_REQUEST_COOLDOWN_MS = 300_000;
+export const AI_NOT_FOUND_COOLDOWN_MS = 3_600_000;
+
+// ═══ НОВОЕ: cooldown для сетевых ошибок ═══
+// ECONNREFUSED/ENOTFOUND/EAI_AGAIN — endpoint физически не существует. Ждём час.
+export const AI_NETWORK_HARD_COOLDOWN_MS = 3_600_000;
+// ECONNRESET/EHOSTUNREACH/ENETUNREACH — временная проблема. Ждём 5 минут.
+export const AI_NETWORK_SOFT_COOLDOWN_MS = 300_000;
 
 export const THINKING_INSTRUCTION =
   "Перед итоговым ответом тщательно продумай задачу. Оформи свои черновые рассуждения внутри тега " +
@@ -350,8 +369,6 @@ export const SYSTEM_PROMPT =
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // AGENT_SYSTEM_PROMPT — полный промпт агента
-// Структура: <role> → <rules> → <protocols> → <tool_usage> → <error_recovery>
-//             → <completion> → <examples> → <constraints>
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export const AGENT_SYSTEM_PROMPT = `
