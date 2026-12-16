@@ -29,6 +29,30 @@ function markAllResumableStatesAs(status) {
   }
 }
 
+// ─── Классификация типа задачи ───
+// От неё зависит поведение агента: на "привет" / "какая погода?" агент НЕ
+// должен читать файлы проекта. На "добавь кнопку" — должен.
+//
+// Эвристика:
+//   • "вопросные" стартовые слова → question
+//   • модифицирующие глаголы → modify
+//   • по умолчанию → question (безопаснее: не заставлять агента менять код)
+
+const _TASK_QUESTION_START_RE =
+  /^(как|что|зачем|почему|где|когда|кто|какой|какая|какое|какие|сколько|можно\s+ли|стоит\s+ли|помоги\s+понять|объясни|расскажи|help|how|what|why|where|when|who|which|can\s+you|could\s+you|please\s+explain)/i;
+
+const _TASK_MODIFY_RE =
+  /(добавь|добавить|измени|изменить|исправь|исправить|удали|удалить|перепиши|переписать|создай|создать|замени|заменить|обнови|обновить|внедри|внедрить|реализуй|реализовать|поправь|почини|рефакторинг|рефакторь|\bfix\b|\badd\b|\bcreate\b|\bmodify\b|\bupdate\b|\bchange\b|\bdelete\b|\bremove\b|\bwrite\b|\bpatch\b|\brefactor\b)/i;
+
+function _classifyTaskKind(task) {
+  const t = String(task || "").trim();
+  if (!t) return "modify";
+  if (_TASK_QUESTION_START_RE.test(t)) return "question";
+  if (_TASK_MODIFY_RE.test(t)) return "modify";
+  // Короткий вопрос без модифицирующих глаголов → question
+  return "question";
+}
+
 async function runAgent(task, preferredProvider, resumeState = null) {
   const resume =
     resumeState &&
@@ -36,14 +60,23 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     resumeState.task &&
     resumeState.history.length > 0;
 
+  // Тип задачи (см. _classifyTaskKind). От него зависят:
+  //   • формулировка task-напоминания в agent.js;
+  //   • лимиты пинков (для question — снижены);
+  //   • реакция на "не могу" (для question — валидный ответ, не отказ).
+  const taskKind = _classifyTaskKind(task);
+  const isQuestionTask = taskKind === "question";
+
   if (resume) {
     markAllResumableStatesAs("resumed");
   } else {
     markAllResumableStatesAs("abandoned");
   }
 
-  setBusy(true);
+  // ВАЖНО: agentRunning выставляем ДО setBusy(true), чтобы setBusy разрешил
+  // ввод в chatInput во время работы агента (для очереди доп. сообщений).
   agentRunning = true;
+  setBusy(true);
 
   const assistantMsg = addMessage("assistant", "", {
     isPending: true,
@@ -93,6 +126,16 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     const MAX_EMPTY_DONE_NUDGES = 3;
     const DUPLICATE_READ_PROMPT_AT = 2;
     const MAX_STEPS_WITHOUT_WRITE = 10;
+
+    // Эффективные лимиты для question-задач: агент отвечает на вопрос
+    // ("привет", "какая погода?"), не должен упорно читать файлы и получать
+    // 12 пинков "используй apply_patch".
+    const effectiveMaxNudges = isQuestionTask ? 3 : MAX_NUDGES;
+    const effectiveIdleLimit = isQuestionTask ? 6 : IDLE_LIMIT;
+    const effectiveMaxStepsWithoutWrite = isQuestionTask
+      ? 1000
+      : MAX_STEPS_WITHOUT_WRITE;
+    const effectiveMaxTotalReads = isQuestionTask ? 1000 : MAX_TOTAL_READS;
 
     const startedAt = Date.now();
     const fileMap = currentFiles
@@ -217,6 +260,32 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     const freeLlmApi = getFreeLlmApiConfig();
 
     while (!finished) {
+      // ─── Вытягиваем из очереди доп. сообщения пользователя, отправленные
+      //     во время работы агента, и инжектируем их в history.
+      //     Это происходит ПЕРЕД запросом к модели на текущем шаге, чтобы
+      //     модель увидела новую информацию и учла её в планировании.
+      if (
+        Array.isArray(window.agentMessageQueue) &&
+        window.agentMessageQueue.length
+      ) {
+        for (const q of window.agentMessageQueue) {
+          history.push({
+            role: "user",
+            content: `📨 ДОПОЛНЕНИЕ ОТ ПОЛЬЗОВАТЕЛЯ (получено во время твоей работы; учти в своих дальнейших действиях и планах):\n${q.text}`,
+          });
+          // Снимаем с сообщения в chatHistory пометку «в очереди»
+          if (q.msgRef) {
+            q.msgRef.isQueued = false;
+            const qIdx = chatHistory.indexOf(q.msgRef);
+            if (qIdx >= 0) replaceMessageAt(qIdx, q.msgRef);
+          }
+          updateAgentLog(
+            `📨 Получено доп. сообщение: "${String(q.text).slice(0, 80)}"`,
+          );
+        }
+        window.agentMessageQueue.length = 0;
+      }
+
       if (step >= HARD_LIMIT) {
         stopReason = `Достигнут потолок шагов (${HARD_LIMIT}).`;
         break;
@@ -230,14 +299,15 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         break;
       }
 
+      // Пинки "шагов без записи" — только для modify-задач.
       if (
-        stepsWithoutWrite >= MAX_STEPS_WITHOUT_WRITE &&
+        stepsWithoutWrite >= effectiveMaxStepsWithoutWrite &&
         writesPerformed === 0
       ) {
-        if (nudgeCount < MAX_NUDGES) {
+        if (nudgeCount < effectiveMaxNudges) {
           nudgeCount++;
           updateAgentLog(
-            `⚠️ ${stepsWithoutWrite} шагов без записи. Требую план + действие. Пинок ${nudgeCount}/${MAX_NUDGES}.`,
+            `⚠️ ${stepsWithoutWrite} шагов без записи. Требую план + действие. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
           );
           history.push({
             role: "user",
@@ -258,11 +328,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
-      if (totalReads >= MAX_TOTAL_READS && writesPerformed === 0) {
-        if (nudgeCount < MAX_NUDGES) {
+      if (totalReads >= effectiveMaxTotalReads && writesPerformed === 0) {
+        if (nudgeCount < effectiveMaxNudges) {
           nudgeCount++;
           updateAgentLog(
-            `⚠️ Прочитано ${totalReads} фрагментов. Требую действие. Пинок ${nudgeCount}/${MAX_NUDGES}.`,
+            `⚠️ Прочитано ${totalReads} фрагментов. Требую действие. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
           );
           history.push({
             role: "user",
@@ -277,11 +347,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
-      if (idleStreak >= IDLE_LIMIT) {
-        if (nudgeCount < MAX_NUDGES) {
+      if (idleStreak >= effectiveIdleLimit) {
+        if (nudgeCount < effectiveMaxNudges) {
           nudgeCount++;
           updateAgentLog(
-            `⚠️ ${idleStreak} шагов без изменений. Пинок ${nudgeCount}/${MAX_NUDGES}.`,
+            `⚠️ ${idleStreak} шагов без изменений. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
           );
           history.push({
             role: "user",
@@ -291,7 +361,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           recentKeys.length = 0;
           continue;
         } else {
-          stopReason = `Агент ${IDLE_LIMIT} шагов ничего не менял.`;
+          stopReason = `Агент ${effectiveIdleLimit} шагов ничего не менял.`;
           break;
         }
       }
@@ -309,11 +379,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         const tail = recentKeys.slice(-AGENT_LOOP_WINDOW);
         if (tail.every((k) => k === tail[0])) {
           const isReadSameFile = tail[0].startsWith("read_file:");
-          if (isReadSameFile && nudgeCount < MAX_NUDGES) {
+          if (isReadSameFile && nudgeCount < effectiveMaxNudges) {
             nudgeCount++;
             const file = tail[0].split(":")[1];
             updateAgentLog(
-              `⚠️ Зацикливание на read_file("${file}"). Пинок ${nudgeCount}/${MAX_NUDGES}.`,
+              `⚠️ Зацикливание на read_file("${file}"). Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
             );
             history.push({
               role: "user",
@@ -345,6 +415,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         preferredProvider,
         thinking: stepThinking,
         task,
+        // taskKind: "modify" | "question". От него зависит текст напоминания
+        // в agent.js (для вопросов — «НЕ читай файлы, сразу done»).
+        taskKind,
         disabledProviders,
         freeLlmApi,
       });
@@ -370,10 +443,10 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           break;
         }
 
-        if (isDuplicateRead && nudgeCount < MAX_NUDGES) {
+        if (isDuplicateRead && nudgeCount < effectiveMaxNudges) {
           nudgeCount++;
           updateAgentLog(
-            `⚠️ Повторное чтение заблокировано. Пинок ${nudgeCount}/${MAX_NUDGES}.`,
+            `⚠️ Повторное чтение заблокировано. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
           );
           history.push({
             role: "user",
@@ -383,15 +456,22 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           continue;
         }
 
-        if (isInvalidJson && nudgeCount < MAX_NUDGES) {
+        if (isInvalidJson && nudgeCount < effectiveMaxNudges) {
           nudgeCount++;
           updateAgentLog(
-            `⚠️ Модель ответила текстом. Требую JSON. Пинок ${nudgeCount}/${MAX_NUDGES}.`,
+            `⚠️ Модель ответила текстом. Требую JSON. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
           );
-          history.push({
-            role: "user",
-            content: `🚨 Ты ответил обычным текстом. Ты ОБЯЗАН вернуть JSON-объект. Начни с вызова: {"action":"list_dir","path":"."}. Твоя задача: "${task}"`,
-          });
+          if (isQuestionTask) {
+            history.push({
+              role: "user",
+              content: `🚨 Ты ответил обычным текстом. Верни JSON-объект: {"action":"done","message":"<твой ответ на вопрос>"}`,
+            });
+          } else {
+            history.push({
+              role: "user",
+              content: `🚨 Ты ответил обычным текстом. Ты ОБЯЗАН вернуть JSON-объект. Начни с вызова: {"action":"list_dir","path":"."}. Твоя задача: "${task}"`,
+            });
+          }
           if (step > 0) step--;
           continue;
         }
@@ -461,10 +541,12 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           lowerMsg.includes("не имею возможности") ||
           lowerMsg.includes("без доступа");
 
-        if (isRefusal && nudgeCount < MAX_NUDGES) {
+        // ⚠️ Для question-задач "не могу получить погоду — я AI без
+        //     интернета" — это ВАЛИДНЫЙ ответ, а не отказ. Не пинаем.
+        if (isRefusal && !isQuestionTask && nudgeCount < effectiveMaxNudges) {
           nudgeCount++;
           updateAgentLog(
-            `⚠️ Модель отказалась. Пинок ${nudgeCount}/${MAX_NUDGES}.`,
+            `⚠️ Модель отказалась. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
           );
           history.push({
             role: "assistant",
@@ -486,10 +568,17 @@ async function runAgent(task, preferredProvider, resumeState = null) {
             role: "assistant",
             content: JSON.stringify(toolAction),
           });
-          history.push({
-            role: "user",
-            content: `🚨 Ты вернул done с пустым message (попытка ${emptyDoneNudgeCount}). Опиши КОНКРЕТНО: какие файлы изменены, какие проверки выполнены, что осталось. Без этого задача не считается выполненной.`,
-          });
+          if (isQuestionTask) {
+            history.push({
+              role: "user",
+              content: `🚨 Ты вернул done с пустым message. Дай РАЗВЁРНУТЫЙ ответ на вопрос пользователя: "${task}"`,
+            });
+          } else {
+            history.push({
+              role: "user",
+              content: `🚨 Ты вернул done с пустым message (попытка ${emptyDoneNudgeCount}). Опиши КОНКРЕТНО: какие файлы изменены, какие проверки выполнены, что осталось. Без этого задача не считается выполненной.`,
+            });
+          }
           continue;
         }
 
@@ -497,6 +586,43 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           stopReason =
             "Агент вернул пустой done после нескольких пинков — задача не подтверждена.";
           break;
+        }
+
+        // ✅ FIX: если пользователь отправил дополнительные сообщения
+        //    ПОКА агент работал (они в очереди) — НЕ завершаемся.
+        //    Показываем done-ответ в чат, добавляем его в history (чтобы
+        //    модель видела свой предыдущий ответ), сбрасываем счётчики и
+        //    уходим на следующую итерацию — в её начале очередь выльется
+        //    в history как user-сообщения, и модель их обработает.
+        //
+        //    Сценарий: задача «пересылай мне сообщения обратно», агент
+        //    ответил «Понял, жду первое», а пользователь уже прислал
+        //    «1», «2», ..., «лох» во время ответа. Без этого фикса они
+        //    терялись (finally чистил очередь).
+        if (
+          Array.isArray(window.agentMessageQueue) &&
+          window.agentMessageQueue.length > 0
+        ) {
+          addMessage("assistant", toolAction.message || "Готово.", {
+            provider: lastProvider,
+            providerName: lastProviderName,
+            model: lastModel,
+          });
+          history.push({
+            role: "assistant",
+            content: JSON.stringify(toolAction),
+          });
+          updateAgentLog(
+            `✓ Шаг ${step}: Ответ дан. В очереди ${window.agentMessageQueue.length} новых сообщений — продолжаю.`,
+          );
+          // Сброс счётчиков — новая порция информации = свежий старт.
+          idleStreak = 0;
+          stepsWithoutWrite = 0;
+          totalReads = 0;
+          nudgeCount = 0;
+          emptyDoneNudgeCount = 0;
+          recentKeys.length = 0;
+          continue;
         }
 
         updateAgentLog(`✓ Шаг ${step}: Готово.`);
@@ -981,6 +1107,18 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     };
     console.error("runAgent crashed:", e);
   } finally {
+    // Снимаем пометку "в очереди" со всех оставшихся сообщений (агент
+    // завершился или упал — они уже не будут обработаны в этом запуске).
+    if (
+      Array.isArray(window.agentMessageQueue) &&
+      window.agentMessageQueue.length
+    ) {
+      for (const q of window.agentMessageQueue) {
+        if (q.msgRef) q.msgRef.isQueued = false;
+      }
+      window.agentMessageQueue.length = 0;
+    }
+
     stopProgressTimer();
     agentRunning = false;
     setBusy(false);
@@ -999,11 +1137,21 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     const idx = chatHistory.indexOf(assistantMsg);
     if (idx >= 0) {
       chatHistory.splice(idx, 1);
-      renderChat();
     }
+    renderChat();
 
     saveState();
     playNotificationSound();
+
+    // Показываем бейдж на рельсе ИИ, если пользователь сейчас не на секции
+    // "agent". Индикатор снимается при переходе в секцию (switchSection).
+    if (
+      typeof currentSection !== "undefined" &&
+      currentSection !== "agent" &&
+      typeof showAgentRailBadge === "function"
+    ) {
+      showAgentRailBadge();
+    }
   }
 }
 

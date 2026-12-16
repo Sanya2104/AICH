@@ -14,6 +14,11 @@ function switchSection(name, force = false) {
   }
   currentSection = name;
 
+  // При переходе в секцию ИИ снимаем бейдж-индикатор "агент завершился".
+  if (name === "agent" && typeof hideAgentRailBadge === "function") {
+    hideAgentRailBadge();
+  }
+
   document.querySelectorAll(".rail-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.section === name);
   });

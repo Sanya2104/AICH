@@ -483,6 +483,8 @@ async function processIpcMessage(req, webview, appRoot) {
             {
               thinking: !!payload.thinking,
               task: payload.task,
+              // taskKind: "modify" (правка кода) | "question" (вопрос/болтовня)
+              taskKind: payload.taskKind || "modify",
               disabledProviders: payload.disabledProviders || [],
               freeLlmApi: payload.freeLlmApi || null,
             },

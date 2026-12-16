@@ -150,6 +150,18 @@
           <button class="rail-btn" data-section="agent" title="ИИ агент">
             <span class="rail-icon">🤖</span>
             <span class="rail-label">ИИ</span>
+            <span
+              class="rail-badge"
+              id="agentRailBadge"
+              style="
+                display: none;
+                background: #0e639c;
+                color: #fff;
+                font-weight: 700;
+              "
+              title="Агент завершил работу — есть результат"
+              >!</span
+            >
           </button>
           <div class="rail-spacer"></div>
           <button
@@ -537,7 +549,6 @@
                 </div>
               </div>
 
-              <!-- НОВОЕ: логи ИИ (кольцевой буфер последних обращений к моделям) -->
               <div class="agent-logs-section" id="agentLogsSection">
                 <div class="agent-logs-header" onclick="toggleAgentLogs()">
                   <span class="agent-logs-arrow" id="agentLogsArrow">▼</span>

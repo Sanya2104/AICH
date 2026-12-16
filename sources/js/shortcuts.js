@@ -180,6 +180,9 @@ async function refreshProvidersStatus() {
       const baseName = item.dataset.base || item.textContent;
       if (disabled.has(p.id)) {
         item.textContent = baseName;
+      } else if (p.id === "freellmapi" && !freeLlmApi) {
+        // Прокси выключен — не показываем статус, в дропдауне он и так скрыт.
+        item.textContent = baseName;
       } else if (p.available) {
         item.textContent = baseName;
       } else {
@@ -210,7 +213,15 @@ function renderAgentStatusList(providers) {
       ? window.ideSettings.disabledProviders
       : [],
   );
-  const filtered = (providers || []).filter((p) => !disabled.has(p.id));
+  // Прокси-модель (freellmapi) показываем только если прокси включён и настроен
+  // (аналогично applyProviderVisibility в ide-settings.js).
+  const freeCfg =
+    typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
+  const filtered = (providers || []).filter((p) => {
+    if (disabled.has(p.id)) return false;
+    if (p.id === "freellmapi" && !freeCfg) return false;
+    return true;
+  });
   if (!filtered.length) {
     listEl.innerHTML =
       '<div class="agent-empty">Все модели отключены в настройках</div>';
@@ -350,7 +361,6 @@ function renderAILogs(logs) {
     listEl.innerHTML = '<div class="agent-empty">Логов пока нет</div>';
     return;
   }
-  // Новые сверху
   const sorted = [...logs].reverse();
   listEl.innerHTML = "";
   for (const log of sorted) {
@@ -494,7 +504,6 @@ window.clearAILogsUI = clearAILogsUI;
 window.copyAILogs = copyAILogs;
 
 // ============ Поллинг ============
-// Статусы провайдеров: часто при busy (поймать «В работе»), реже в покое.
 setInterval(() => {
   if (document.hidden) return;
   if (busy) refreshProvidersStatus();
@@ -505,7 +514,6 @@ setInterval(() => {
 }, 5000);
 setTimeout(refreshProvidersStatus, 500);
 
-// Логи ИИ: при busy чаще, в покое реже (логи пишутся только при запросах).
 setInterval(() => {
   if (document.hidden) return;
   if (busy && aiLogsOpen) refreshAILogs();
@@ -515,7 +523,6 @@ setInterval(() => {
   if (!busy && aiLogsOpen) refreshAILogs();
 }, 15000);
 
-// Инициализация блока логов (свёрнуто/развёрнуто + первичная загрузка).
 setTimeout(() => {
   applyAILogsOpen();
   if (aiLogsOpen) refreshAILogs();

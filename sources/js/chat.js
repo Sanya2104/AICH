@@ -6,8 +6,10 @@ let editingMessageIdx = -1;
 
 function setBusy(isBusy) {
   busy = isBusy;
-  sendBtn.disabled = isBusy;
-  chatInputEl.disabled = isBusy;
+  // Во время работы агента разрешаем ввод и отправку — сообщения попадают в очередь.
+  const allowInput = !isBusy || agentRunning;
+  sendBtn.disabled = !allowInput;
+  chatInputEl.disabled = !allowInput;
   if (agentModeSelectEl) {
     const ddBtn = agentModeSelectEl.querySelector(".dd-btn");
     if (ddBtn) ddBtn.disabled = isBusy;
@@ -496,6 +498,7 @@ function renderMessage(msg, idx) {
   if (msg.isSummary) el.classList.add("summary-message");
   if (msg.role === "user" && editingMessageIdx === idx)
     el.classList.add("editing");
+  if (msg.isQueued) el.classList.add("queued");
 
   if (msg.role === "user" && editingMessageIdx === idx) {
     const wrap = document.createElement("div");
@@ -576,6 +579,7 @@ function renderMessage(msg, idx) {
     meta.appendChild(right);
   } else {
     const parts = [msg.role === "user" ? "Вы" : "AI"];
+    if (msg.isQueued) parts.push("⏳ в очереди");
     if (timeStr) parts.push(timeStr);
     meta.textContent = parts.join(" · ");
     meta.classList.add("meta-bottom");
@@ -1072,6 +1076,7 @@ function formatMessageForExport(msg, idx) {
   if (msg.isError) flags.push("ERROR");
   if (msg.isPending) flags.push("PENDING");
   if (msg.isSummary) flags.push("SUMMARY");
+  if (msg.isQueued) flags.push("QUEUED");
   if (msg.provider) flags.push(`provider=${msg.provider}`);
   if (msg.providerName) flags.push(`providerName=${msg.providerName}`);
   if (msg.model) flags.push(`model=${msg.model}`);

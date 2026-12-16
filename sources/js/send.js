@@ -182,9 +182,28 @@ async function runChatRequest(opts) {
 }
 
 async function sendMessage() {
-  if (busy) return;
   const text = chatInputEl.value.trim();
   if (!text) return;
+
+  // ─── Очередь доп. сообщений во время работы агента ───
+  // Если агент сейчас работает, новое сообщение попадает в очередь:
+  //   • отображается в чате с пометкой «⏳ в очереди»
+  //   • при завершении текущего шага агента инжектируется в его history
+  //     (см. runAgent → блок «Вытягиваем из очереди доп. сообщения»)
+  //   • агент получает и учитывает новую информацию в дальнейших планах
+  if (busy) {
+    if (agentRunning) {
+      const msg = addMessage("user", text, { isQueued: true });
+      if (!Array.isArray(window.agentMessageQueue)) {
+        window.agentMessageQueue = [];
+      }
+      window.agentMessageQueue.push({ text, msgRef: msg });
+      chatInputEl.value = "";
+      resizeChatInput();
+      return;
+    }
+    return;
+  }
 
   const preferredProvider = getPreferredProvider();
   const thinking = getThinking();

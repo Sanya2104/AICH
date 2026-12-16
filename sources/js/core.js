@@ -212,6 +212,23 @@ let cmReady = false;
 let progressTimer = null;
 let progressStartedAt = 0;
 
+// ============ Agent message queue (для доп. сообщений во время работы агента) ============
+// Каждый элемент: { text: string, msgRef: object } — ссылка на сообщение в chatHistory.
+// Заполняется в sendMessage(), вычитывается в цикле runAgent() на каждом шаге.
+window.agentMessageQueue = [];
+
+// ============ Rail badges ============
+function showAgentRailBadge() {
+  const badge = document.getElementById("agentRailBadge");
+  if (badge) badge.style.display = "";
+}
+function hideAgentRailBadge() {
+  const badge = document.getElementById("agentRailBadge");
+  if (badge) badge.style.display = "none";
+}
+window.showAgentRailBadge = showAgentRailBadge;
+window.hideAgentRailBadge = hideAgentRailBadge;
+
 // ============ Helpers ============
 // Выбор модели — кастомный дропдаун #modelSelect (data-model), в тулбаре чата
 function getModelSelect() {
@@ -637,6 +654,8 @@ async function restoreSession() {
           m.content = "(прервано перезапуском)";
         }
       }
+      // Сохранённые "isQueued" флаги сбрасываем — при рестарте очередь пуста.
+      if (m && m.isQueued) delete m.isQueued;
       chatHistory.push(m);
     }
     renderChat();
@@ -683,16 +702,12 @@ async function restoreSession() {
     applyModelUI();
   }
   if (saved.agentMaxSteps) {
-    // Если поле ещё не создано (пользователь не открывал подтаб «ИИ»),
-    //    значение НЕ теряется — его всё равно прочитает getAgentHardLimit()
-    //    из window.ideSettings.agentMaxSteps.
     const el = document.getElementById("agentMaxSteps");
     if (el) el.value = String(saved.agentMaxSteps);
   }
   if (["off", "read", "ask", "auto"].includes(saved.agentMode)) {
     setAgentMode(saved.agentMode);
   } else if (saved.agentMode === true) {
-    // Миграция со старого булева флага (agentModeEl.checked)
     setAgentMode(saved.autoApprove ? "auto" : "ask");
   }
   if (saved.thinkMode) {
@@ -731,9 +746,6 @@ async function restoreSession() {
   for (const t of wantedTabs) {
     if (!t || !t.path) continue;
     if (t.root === null) {
-      // ФИКС: восстанавливаем внешнюю вкладку через whitelist на сервере.
-      //   При рестарте whitelist пуст — read-absolute-file иначе упадёт с
-      //   «Доступ запрещён. Файл не был выбран через диалог».
       try {
         if (typeof openExternalFile === "function") {
           try {
