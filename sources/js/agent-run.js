@@ -1,154 +1,10 @@
 // sources/js/agent-run.js
 // Цикл агента: retry, самокоррекция, обрезка контекста,
 // защита от зацикливания и пустых done.
+// Хелперы контекста/истории (trimHistoryForModel, buildPriorAgentContext,
+// describeLastAction, _shortHash, _hashPatches) — в agent-context.js.
 
-// Локальный лимит контекста (core.js держит AGENT_CONTEXT_CHARS_LIMIT = 40_000).
-// Здесь даём чуть больше, чтобы большие файлы успевали пожить в контексте.
-const EFFECTIVE_CONTEXT_LIMIT = 60_000;
-
-// Сколько символов сохранять от read_file при сжатии истории.
-// Раньше было 800 — модель «забывала» содержимое и перечитывала файлы.
-// 2500 совпадает с recall_file и позволяет видеть ключевые функции.
-const TRIM_READ_FILE_HEAD = 2500;
-const TRIM_RECALL_FILE_HEAD = 2500;
-
-function trimHistoryForModel(history, maxChars = EFFECTIVE_CONTEXT_LIMIT) {
-  let total = 0;
-  for (const m of history) total += (m.content || "").length;
-  if (total <= maxChars) return history;
-
-  const result = [];
-  const KEEP_END = 10;
-
-  for (let i = 0; i < history.length; i++) {
-    const m = history[i];
-    if (i === 0 || i >= history.length - KEEP_END) {
-      result.push(m);
-      continue;
-    }
-    if (m.role === "user" && typeof m.content === "string") {
-      if (m.content.startsWith("РЕЗУЛЬТАТ read_file:")) {
-        const head = m.content.slice(0, TRIM_READ_FILE_HEAD);
-        result.push({
-          ...m,
-          content:
-            head +
-            `\n... [read_file сжато: было ${m.content.length} симв., показано ${TRIM_READ_FILE_HEAD}. Полный текст — через recall_file]`,
-        });
-      } else if (m.content.startsWith("РЕЗУЛЬТАТ recall_file:")) {
-        // КРИТИЧНО: сохраняем head, чтобы модель видела реальный код,
-        // а не метку "[recall_file сжато]". Иначе recall бесполезен.
-        const head = m.content.slice(0, TRIM_RECALL_FILE_HEAD);
-        result.push({
-          ...m,
-          content:
-            head +
-            `\n... [recall_file сжато: было ${m.content.length} симв., показано ${TRIM_RECALL_FILE_HEAD}]`,
-        });
-      } else if (m.content.startsWith("РЕЗУЛЬТАТ ")) {
-        const kind = m.content.split(":")[0];
-        result.push({
-          ...m,
-          content: `[${kind} — ${m.content.length} симв. (сжато)]`,
-        });
-      } else if (m.content.startsWith("ОШИБКА ")) {
-        result.push({
-          ...m,
-          content: m.content.slice(0, 400) + "\n... [ошибка сжата]",
-        });
-      } else {
-        result.push(m);
-      }
-    } else {
-      result.push(m);
-    }
-  }
-  return result;
-}
-
-// Собирает блок памяти для первого сообщения: имена + фрагменты содержимого.
-function buildPriorAgentContext() {
-  if (!chatHistory.length) return "";
-
-  const recent = chatHistory.slice(0, -1).slice(-30);
-  const readSnippets = new Map();
-  const filesModified = new Set();
-  const recentActions = [];
-
-  for (const msg of recent) {
-    if (
-      msg.kind === "agent-action" &&
-      msg.status === "done" &&
-      msg.toolAction
-    ) {
-      const t = msg.toolAction;
-      if (
-        (t.action === "read_file" || t.action === "recall_file") &&
-        t.path &&
-        msg.resultText
-      ) {
-        if (!readSnippets.has(t.path)) {
-          // resultText может иметь warn-префикс (⚠️ …) перед "Файл …".
-          // Ищем "Файл <path>…" и берём всё после первого \n после него.
-          const fm = msg.resultText.match(
-            /Файл\s+[^\n]*:\n([\s\S]*)$/,
-          );
-          // Раньше было 800 — модель «забывала» и перечитывала.
-          const snippet = fm ? fm[1].slice(0, 1500) : "";
-          if (snippet) readSnippets.set(t.path, snippet);
-        }
-      } else if (t.action === "write_file" && t.path) {
-        filesModified.add(t.path);
-        recentActions.push(`write_file ${t.path}`);
-      } else if (t.action === "apply_patch" && t.path) {
-        filesModified.add(t.path);
-        recentActions.push(`apply_patch ${t.path}`);
-      }
-    }
-  }
-
-  const lines = [];
-  if (readSnippets.size) {
-    lines.push("📖 УЖЕ ПРОЧИТАНО (фрагменты содержимого):");
-    let count = 0;
-    for (const [p, snippet] of readSnippets) {
-      if (count++ >= 5) {
-        lines.push(`  … и ещё ${readSnippets.size - 5} файлов (recall_file)`);
-        break;
-      }
-      lines.push(`  ### ${p}`);
-      lines.push(
-        snippet
-          .split("\n")
-          .map((l) => "    " + l)
-          .join("\n"),
-      );
-      lines.push("");
-    }
-  }
-  if (filesModified.size) {
-    const arr = [...filesModified];
-    const shown = arr.slice(0, 15).join(", ");
-    const more = arr.length > 15 ? ` … и ещё ${arr.length - 15}` : "";
-    lines.push(`✏️ УЖЕ ИЗМЕНЕНО: ${shown}${more}`);
-  }
-  if (recentActions.length) {
-    const shown = recentActions.slice(-5).join("; ");
-    lines.push(`🛠 Последние действия: ${shown}`);
-  }
-
-  if (!lines.length) return "";
-
-  return (
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" +
-    "📋 КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ В ЭТОЙ СЕССИИ:\n" +
-    lines.join("\n") +
-    "\n\n⚠️ ФАЙЛЫ ИЗ СПИСКА УЖЕ ПРОЧИТАНЫ (см. фрагменты выше). " +
-    "Для полного текста используй recall_file. " +
-    "НЕ ПЕРЕЧИТЫВАЙ их через read_file — переходи к apply_patch/write_file/recall_file.\n" +
-    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
-  );
-}
+// ─── Утилиты state ───
 
 function _disabledProvidersArray() {
   const arr = window.ideSettings?.disabledProviders;
@@ -171,45 +27,6 @@ function markAllResumableStatesAs(status) {
       m.agentRunState.status = status;
     }
   }
-}
-
-// Краткое человекочитаемое описание последнего действия агента.
-// Используется в resume-сообщении, чтобы модель не гадала, что делать.
-function describeLastAction(a) {
-  if (!a || typeof a !== "object") return "(нет данных)";
-  const act = String(a.action || "?");
-  if (act === "done") return `done — "${String(a.message || "").slice(0, 120)}"`;
-  if (act === "apply_patch" || act === "write_file")
-    return `${act} ${a.path || "?"}`;
-  if (act === "read_file" || act === "recall_file")
-    return `${act} ${a.path || "?"}${a.offset ? ` (offset=${a.offset})` : ""}`;
-  if (act === "grep")
-    return `grep /${String(a.pattern || "").slice(0, 60)}/ в ${a.path || "."}`;
-  if (act === "run_shell")
-    return `run_shell: ${String(a.command || "").slice(0, 100)}`;
-  if (act === "list_dir") return `list_dir ${a.path || "."}`;
-  if (act === "verify_syntax") return `verify_syntax ${a.path || "?"}`;
-  if (act === "selftest") return `selftest ${a.only || "все"}`;
-  return `${act} ${a.path || ""}`.trim();
-}
-
-// Короткий хеш строки (base36). Нужен для ключей зацикливания —
-// чтобы разные патчи/контент не схлопывались в один ключ.
-function _shortHash(s) {
-  const str = String(s || "");
-  let h = 0;
-  for (let i = 0; i < str.length; i++) {
-    h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-  }
-  return (h >>> 0).toString(36);
-}
-
-function _hashPatches(patches) {
-  if (!Array.isArray(patches)) return "0";
-  const str = patches
-    .map((p) => String(p?.search || "") + "|" + String(p?.replace || ""))
-    .join("\n");
-  return _shortHash(str);
 }
 
 async function runAgent(task, preferredProvider, resumeState = null) {
@@ -255,11 +72,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   let writesPerformed = 0;
   let readFragments = new Set();
   let fileReadCount = {};
-  // Явный набор изменённых файлов — нужен для resume, чтобы модель
-  // не переделывала уже выполненную работу.
   const changedFiles = new Set();
-  // Последний toolAction — сохраняется в agentRunState, чтобы при resume
-  // модель знала, что делала последним, и не начинала с нуля.
   let lastToolAction = null;
 
   try {
@@ -271,19 +84,15 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     );
     const RECON_STEPS = 5;
     const MAX_RETRY_PER_ACTION = 3;
-    const MAX_CONSECUTIVE_ERRORS = 10;
+    const MAX_CONSECUTIVE_ERRORS = 15;
     const MAX_STEP_RETRIES = 4;
     const MAX_FRAGMENT_READS = 8;
-    // СНИЖЕНО: 30 → 18. Агент должен переходить к действию раньше.
-    const MAX_TOTAL_READS = 18;
-    // СНИЖЕНО: 20 → 14. Меньше «топтания на месте».
+    const MAX_TOTAL_READS = 20;
     const IDLE_LIMIT = 14;
-    const MAX_NUDGES = 7;
-    const MAX_EMPTY_DONE_NUDGES = 2;
+    const MAX_NUDGES = 12;
+    const MAX_EMPTY_DONE_NUDGES = 3;
     const DUPLICATE_READ_PROMPT_AT = 2;
-    // НОВОЕ: сколько шагов без записи допускается, прежде чем жёстко
-    // потребовать план + действие. Раньше этого не было вообще.
-    const MAX_STEPS_WITHOUT_WRITE = 8;
+    const MAX_STEPS_WITHOUT_WRITE = 10;
 
     const startedAt = Date.now();
     const fileMap = currentFiles
@@ -339,7 +148,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           : [],
       );
       fileReadCount = { ...(resumeState.fileReadCount || {}) };
-      // Восстанавливаем список уже изменённых файлов
       if (Array.isArray(resumeState.changedFiles)) {
         for (const p of resumeState.changedFiles) changedFiles.add(p);
       }
@@ -349,9 +157,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         ? `\nУЖЕ ИЗМЕНЕНЫ ФАЙЛЫ: ${changedList.join(", ")}. Не переделывай их, если не требуется.`
         : "";
 
-      // НОВОЕ: явно описываем, что делала модель последним, и объясняем
-      // ложные стопы. Без этого модель после «Продолжай» снова уходит
-      // в чтение, чтобы понять, с чего начинать.
       const lastActionDesc = describeLastAction(resumeState.lastAction);
       const stopNote = /Зацикливани/i.test(resumeState.stopReason || "")
         ? `\n⚠️ Прошлый стоп («${resumeState.stopReason}») был ЛОЖНОЙ ТРЕВОГОЙ: ` +
@@ -405,7 +210,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     let sameContentNudgeUsed = false;
     let totalReads = 0;
     let duplicateReadStreak = 0;
-    // НОВОЕ: сколько шагов подряд без write. Сбрасывается при write/run_shell.
     let stepsWithoutWrite = 0;
     const retryByKey = {};
     const recentKeys = [];
@@ -426,8 +230,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         break;
       }
 
-      // НОВОЕ: жёсткий стоп «исследование без действия».
-      // Срабатывает, если агент сделал N шагов и ни одного write.
       if (
         stepsWithoutWrite >= MAX_STEPS_WITHOUT_WRITE &&
         writesPerformed === 0
@@ -606,7 +408,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
         if (writesPerformed > 0) {
           updateAgentLog(
-            `✅ Изменения сохранены (${writesPerformed} опер.). Финальный ответ не получен.`,
+            `✅ Изменения сохранены (${writesPerformed} опер.). Финальный ответ не получен — напишите «продолжи» для завершения.`,
           );
           finished = true;
           break;
@@ -626,7 +428,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
       const toolAction = res.data.action;
       const agentReasoning = res.data.reasoning || "";
-      // Сохраняем последнее действие — пригодится при resume
       lastToolAction = toolAction;
 
       if (toolAction.action === "done") {
@@ -649,7 +450,16 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           lowerMsg.includes("предоставьте") ||
           lowerMsg.includes("необходимо уточнить") ||
           lowerMsg.includes("требуется больше") ||
-          lowerMsg.includes("не хватает данных");
+          lowerMsg.includes("не хватает данных") ||
+          lowerMsg.includes("я не вижу") ||
+          lowerMsg.includes("файлы не прикреплены") ||
+          lowerMsg.includes("нет файлов") ||
+          lowerMsg.includes("нужен доступ") ||
+          lowerMsg.includes("нужно больше информации") ||
+          lowerMsg.includes("дополнительную информацию") ||
+          lowerMsg.includes("недостаточно данных") ||
+          lowerMsg.includes("не имею возможности") ||
+          lowerMsg.includes("без доступа");
 
         if (isRefusal && nudgeCount < MAX_NUDGES) {
           nudgeCount++;
@@ -863,8 +673,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         updateCardStatus(toolAction, "done", execText.slice(0, 300), true);
         updateAgentLog(`✓ Шаг ${step}: Выполнено (${toolAction.action}).`);
 
-        // read_file: инкрементим счётчики ВСЕГДА (даже для isRepeat/fromCache),
-        // иначе MAX_FRAGMENT_READS не сработает и модель будет крутиться.
         if (toolAction.action === "read_file" && toolAction.path) {
           const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
           fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
@@ -872,9 +680,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           readFragments.add(fragKey);
         }
 
-        // КРИТИЧНО: grep БОЛЬШЕ НЕ СБРАСЫВАЕТ totalReads.
-        // Раньше сброс после успешного grep позволял агенту бесконечно
-        // чередовать read/grep и никогда не достигать MAX_TOTAL_READS.
         if (toolAction.action === "grep") {
           totalReads++;
           stepsWithoutWrite++;
@@ -893,10 +698,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           toolAction.action === "selftest"
         ) {
           totalReads = 0;
-          // run_shell — это тоже «действие», сбрасываем счётчик.
           stepsWithoutWrite = 0;
         } else if (toolAction.action === "recall_file") {
-          // Не инкрементим idleStreak, не сбрасываем totalReads.
+          // neutral
         }
 
         if (isCriticalSelfEdit(toolAction)) {
@@ -1086,27 +890,17 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
-      // ─── Ключ для защиты от зацикливания ───
-      // КРИТИЧНО: ключ должен включать ВСЁ, что различает разные вызовы
-      // одного действия. Иначе разные pattern/offset схлопываются в один
-      // ключ → ложное «Зацикливание».
       let key = toolAction.action;
       if (
         toolAction.action === "read_file" ||
         toolAction.action === "recall_file"
       ) {
-        // offset различает фрагменты одного файла
         key += `:${toolAction.path || ""}:${toolAction.offset || 0}`;
       } else if (toolAction.action === "grep") {
-        // ФИКС: pattern и context РАЗЛИЧАЮТ запросы. Без них три разных
-        // grep'а на одном файле (recentKeys / AGENT_LOOP_WINDOW / ...)
-        // схлопываются в «grep:path» → ложное зацикливание.
         key += `:${toolAction.pattern || ""}:${toolAction.path || ""}:${toolAction.context ?? 1}`;
       } else if (toolAction.action === "apply_patch") {
-        // Хеш патчей различает легитимные последовательные правки
         key += `:${toolAction.path || ""}:${_hashPatches(toolAction.patches)}`;
       } else if (toolAction.action === "write_file") {
-        // Хеш контента различает разные записи
         key += `:${toolAction.path || ""}:${_shortHash(toolAction.content)}`;
       } else if (toolAction.action === "list_dir") {
         key += `:${toolAction.path || ""}`;
@@ -1131,9 +925,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         toolAction.action === "verify_syntax" ||
         toolAction.action === "selftest"
       ) {
-        // не инкрементим idleStreak
+        // neutral
       } else if (toolAction.action === "recall_file") {
-        // дешёвое действие — не инкрементим idleStreak
+        // neutral
       } else if (
         toolAction.action === "read_file" ||
         toolAction.action === "list_dir" ||

@@ -1,10 +1,11 @@
 // sources/js/git.js
-// Раздел Git: список изменённых файлов, diff, история коммитов.
+// Раздел Git: список изменённых файлов + чекбоксы, diff, история, КОММИТ.
 
 let gitStatusCache = null;
 let gitSelectedPath = null;
 let gitLoading = false;
 let gitHistoryOpen = true;
+let gitSelectedFiles = new Set();
 
 function updateGitBadge() {
   const badge = document.getElementById("gitRailBadge");
@@ -26,6 +27,7 @@ function updateGitBadge() {
 function clearGitView() {
   gitStatusCache = null;
   gitSelectedPath = null;
+  gitSelectedFiles = new Set();
   const branchEl = document.getElementById("gitBranch");
   const filesEl = document.getElementById("gitFiles");
   const diffTitleEl = document.getElementById("gitDiffTitle");
@@ -42,18 +44,122 @@ function clearGitView() {
   if (historyListEl) {
     historyListEl.innerHTML = '<div class="git-empty">История пуста</div>';
   }
+  renderGitCommitSection();
   updateGitBadge();
 }
 
-// Легковесное обновление только статуса и бейджа (без истории)
+// ═══ Форма коммита ═══
+
+function renderGitCommitSection() {
+  const section = document.getElementById("gitCommitSection");
+  if (!section) return;
+  const show =
+    gitStatusCache &&
+    gitStatusCache.isRepo &&
+    Array.isArray(gitStatusCache.files) &&
+    gitStatusCache.files.length > 0;
+  section.style.display = show ? "" : "none";
+  updateCommitButtonState();
+  updateCommitSelectAllLabel();
+}
+
+function updateCommitButtonState() {
+  const msgEl = document.getElementById("gitCommitMessage");
+  const btn = document.getElementById("gitCommitBtn");
+  const countEl = document.getElementById("gitCommitCount");
+  if (!btn) return;
+  const msg = msgEl ? msgEl.value.trim() : "";
+  const n = gitSelectedFiles.size;
+  if (countEl) {
+    const total = gitStatusCache?.files?.length || 0;
+    countEl.textContent = n > 0 ? `${n} из ${total}` : "";
+  }
+  btn.disabled = !msg || n === 0;
+}
+
+function updateCommitSelectAllLabel() {
+  const btn = document.getElementById("gitCommitSelectAll");
+  if (!btn) return;
+  const total = gitStatusCache?.files?.length || 0;
+  const all = total > 0 && gitSelectedFiles.size === total;
+  btn.textContent = all ? "Снять все" : "Все";
+}
+
+async function doGitCommit() {
+  if (!currentRoot) return;
+  const msgEl = document.getElementById("gitCommitMessage");
+  const btn = document.getElementById("gitCommitBtn");
+  const msg = (msgEl ? msgEl.value : "").trim();
+  const paths = [...gitSelectedFiles];
+  if (!msg) {
+    showAlert("Введите сообщение коммита.");
+    return;
+  }
+  if (!paths.length) {
+    showAlert("Выберите файлы для коммита (чекбоксы в списке слева).");
+    return;
+  }
+
+  const origText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "⏳ Коммит…";
+
+  try {
+    const res = await window.ipcCall("git-commit", {
+      root: currentRoot,
+      message: msg,
+      paths,
+    });
+    if (!res.ok) {
+      showAlert("Ошибка коммита:\n" + res.data);
+      btn.disabled = false;
+      btn.textContent = origText;
+      return;
+    }
+    const d = res.data || {};
+    if (msgEl) msgEl.value = "";
+    gitSelectedFiles.clear();
+    btn.textContent = "✓ Готово";
+    setTimeout(() => {
+      btn.textContent = origText;
+      updateCommitButtonState();
+    }, 1500);
+    await refreshGit();
+  } catch (e) {
+    showAlert("Ошибка: " + (e.message || e));
+    btn.disabled = false;
+    btn.textContent = origText;
+  }
+}
+
+function toggleSelectAllGitFiles() {
+  const files = gitStatusCache?.files || [];
+  if (!files.length) return;
+  if (gitSelectedFiles.size === files.length) {
+    gitSelectedFiles = new Set();
+  } else {
+    gitSelectedFiles = new Set(files.map((f) => f.path));
+  }
+  renderGitFiles();
+}
+
+// ═══ Легковесное обновление статуса и бейджа ═══
+
 async function refreshGitBadgeOnly() {
   if (!currentRoot || gitLoading) return;
   try {
     const res = await window.ipcCall("git-status", { root: currentRoot });
     if (res.ok && res.data) {
       gitStatusCache = res.data;
+      const validPaths = new Set(
+        Array.isArray(gitStatusCache.files)
+          ? gitStatusCache.files.map((f) => f.path)
+          : [],
+      );
+      gitSelectedFiles = new Set(
+        [...gitSelectedFiles].filter((p) => validPaths.has(p)),
+      );
       updateGitBadge();
-      // Если сейчас открыт раздел Git — обновляем и список файлов
       if (currentSection === "git" && gitStatusCache.isRepo) {
         const branchEl = document.getElementById("gitBranch");
         if (branchEl)
@@ -80,11 +186,13 @@ async function refreshGit() {
 
   if (!requestedRoot) {
     gitStatusCache = null;
+    gitSelectedFiles = new Set();
     if (branchEl) branchEl.textContent = "🌿 —";
     filesEl.innerHTML = '<div class="git-empty">Проект не открыт.</div>';
     if (diffContentEl) diffContentEl.innerHTML = "";
     if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
     if (historyListEl) historyListEl.innerHTML = "";
+    renderGitCommitSection();
     updateGitBadge();
     return;
   }
@@ -104,6 +212,8 @@ async function refreshGit() {
       if (historyListEl) historyListEl.innerHTML = "";
       gitStatusCache = null;
       gitSelectedPath = null;
+      gitSelectedFiles = new Set();
+      renderGitCommitSection();
       updateGitBadge();
       return;
     }
@@ -116,6 +226,12 @@ async function refreshGit() {
 
     gitStatusCache = res.data;
     if (!Array.isArray(gitStatusCache.files)) gitStatusCache.files = [];
+
+    // Сохраняем выбранные файлы, но только те, что ещё существуют в статусе
+    const validPaths = new Set(gitStatusCache.files.map((f) => f.path));
+    gitSelectedFiles = new Set(
+      [...gitSelectedFiles].filter((p) => validPaths.has(p)),
+    );
 
     if (gitStatusCache.gitAvailable === false) {
       if (branchEl) branchEl.textContent = "🌿 —";
@@ -131,6 +247,7 @@ async function refreshGit() {
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
       if (historyListEl)
         historyListEl.innerHTML = '<div class="git-empty">Git недоступен</div>';
+      renderGitCommitSection();
       return;
     }
 
@@ -148,6 +265,7 @@ async function refreshGit() {
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
       if (historyListEl)
         historyListEl.innerHTML = '<div class="git-empty">Нет коммитов</div>';
+      renderGitCommitSection();
       return;
     }
 
@@ -173,10 +291,12 @@ async function refreshGit() {
       filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
       gitStatusCache = null;
       gitSelectedPath = null;
+      gitSelectedFiles = new Set();
     }
   } finally {
     if (currentRoot === requestedRoot) {
       gitLoading = false;
+      renderGitCommitSection();
       updateGitBadge();
     }
   }
@@ -286,6 +406,7 @@ function renderGitFiles() {
   if (!gitStatusCache.files.length) {
     filesEl.innerHTML =
       '<div class="git-empty">Нет изменений с момента последнего коммита.</div>';
+    renderGitCommitSection();
     return;
   }
 
@@ -302,6 +423,21 @@ function renderGitFiles() {
     item.className =
       "git-file-item" + (f.path === gitSelectedPath ? " selected" : "");
     item.dataset.path = f.path;
+
+    // Чекбокс для выбора файла в коммит
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "git-file-checkbox";
+    cb.checked = gitSelectedFiles.has(f.path);
+    cb.title = "Выбрать файл для коммита";
+    cb.onclick = (e) => e.stopPropagation();
+    cb.onchange = () => {
+      if (cb.checked) gitSelectedFiles.add(f.path);
+      else gitSelectedFiles.delete(f.path);
+      updateCommitButtonState();
+      updateCommitSelectAllLabel();
+    };
+    item.appendChild(cb);
 
     const st = document.createElement("span");
     st.className = "git-file-status git-status-" + f.status;
@@ -326,6 +462,8 @@ function renderGitFiles() {
     item.onclick = () => selectGitFile(f.path);
     filesEl.appendChild(item);
   }
+
+  renderGitCommitSection();
 }
 
 async function selectGitFile(path) {
@@ -471,9 +609,30 @@ function renderGitDiff(container, diffText) {
   container.appendChild(frag);
 }
 
+// ═══ Привязки ═══
+
 (function () {
   const btn = document.getElementById("gitRefreshBtn");
   if (btn) btn.addEventListener("click", () => refreshGit());
+
+  const commitBtn = document.getElementById("gitCommitBtn");
+  if (commitBtn) commitBtn.addEventListener("click", doGitCommit);
+
+  const commitMsg = document.getElementById("gitCommitMessage");
+  if (commitMsg) {
+    commitMsg.addEventListener("input", updateCommitButtonState);
+    commitMsg.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        if (!commitBtn?.disabled) doGitCommit();
+      }
+    });
+  }
+
+  const selectAllBtn = document.getElementById("gitCommitSelectAll");
+  if (selectAllBtn) {
+    selectAllBtn.addEventListener("click", toggleSelectAllGitFiles);
+  }
 })();
 
 window.refreshGit = refreshGit;
@@ -481,3 +640,4 @@ window.refreshGitBadgeOnly = refreshGitBadgeOnly;
 window.clearGitView = clearGitView;
 window.updateGitBadge = updateGitBadge;
 window.toggleGitHistory = toggleGitHistory;
+window.doGitCommit = doGitCommit;

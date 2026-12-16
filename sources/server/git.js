@@ -1,6 +1,6 @@
 // sources/server/git.js
-// Git: чтение статуса, diff и истории через системный git.
-// Только чтение. Никаких изменений в репозитории.
+// Git: чтение статуса, diff, история коммитов + коммит.
+// Чтение — только read-only; коммит — по явному действию пользователя через UI.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -21,8 +21,6 @@ async function gitRun(root, args) {
   });
 }
 
-// ФИКС №24: отдельно проверяем наличие git в PATH.
-//    Иначе «git не установлен» маскируется под «не репозиторий».
 let _gitAvailabilityCache = null;
 async function checkGitAvailable() {
   if (_gitAvailabilityCache !== null) return _gitAvailabilityCache;
@@ -57,7 +55,6 @@ async function getBranch(root) {
     const b = stdout.trim();
     return b || "(no branch)";
   } catch {
-    // Пустой репозиторий без коммитов
     return "(no commits yet)";
   }
 }
@@ -68,7 +65,6 @@ function parsePorcelainStatus(porcelain) {
     if (!raw) continue;
     const xy = raw.slice(0, 2);
     let p = raw.slice(3);
-    // rename: "old -> new"
     if (p.includes(" -> ")) {
       p = p.split(" -> ").pop();
     }
@@ -86,8 +82,6 @@ function parsePorcelainStatus(porcelain) {
 }
 
 async function applyNumstat(root, files) {
-  // Пытаемся получить статистику добавленных/удалённых строк относительно HEAD.
-  // Если HEAD нет (пустой репо) — молча выходим.
   let stdout;
   try {
     const r = await gitRun(root, ["diff", "--numstat", "HEAD"]);
@@ -118,7 +112,6 @@ async function applyNumstat(root, files) {
 export async function getGitStatus(root) {
   if (!root) throw new Error("Не указан корень проекта");
 
-  // ФИКС №24: различаем «git не установлен» и «не репозиторий».
   const gitAvailable = await checkGitAvailable();
   if (!gitAvailable) {
     return {
@@ -144,7 +137,6 @@ export async function getGitStatus(root) {
 
   await applyNumstat(root, files);
 
-  // Сортируем по пути для стабильности
   files.sort((a, b) => a.path.localeCompare(b.path));
 
   return { isRepo: true, branch, files, gitAvailable: true };
@@ -162,15 +154,9 @@ export async function getGitDiff(root, relPath) {
   if (!root) throw new Error("Не указан корень проекта");
   if (!relPath) throw new Error("Не указан путь файла");
 
-  if (!(await checkGitAvailable())) {
-    return "";
-  }
+  if (!(await checkGitAvailable())) return "";
+  if (!(await isGitRepo(root))) return "";
 
-  if (!(await isGitRepo(root))) {
-    return "";
-  }
-
-  // Проверяем, отслеживается ли файл
   let isTracked = false;
   try {
     await gitRun(root, ["ls-files", "--error-unmatch", "--", relPath]);
@@ -180,7 +166,6 @@ export async function getGitDiff(root, relPath) {
   }
 
   if (isTracked) {
-    // Сначала diff рабочего дерева против HEAD
     try {
       const { stdout } = await gitRun(root, [
         "diff",
@@ -192,7 +177,6 @@ export async function getGitDiff(root, relPath) {
       if (stdout.trim()) return stdout;
     } catch {}
 
-    // Fallback: diff staged
     try {
       const { stdout } = await gitRun(root, [
         "diff",
@@ -204,7 +188,6 @@ export async function getGitDiff(root, relPath) {
       if (stdout.trim()) return stdout;
     } catch {}
 
-    // Fallback: diff unstaged
     try {
       const { stdout } = await gitRun(root, [
         "diff",
@@ -218,7 +201,6 @@ export async function getGitDiff(root, relPath) {
     return "";
   }
 
-  // Untracked — читаем файл и показываем как сплошные добавления
   const fullPath = path.resolve(root, relPath);
   const rootResolved = path.resolve(root);
   if (
@@ -267,4 +249,91 @@ export async function getGitLog(root, limit = 50) {
   } catch {
     return [];
   }
+}
+
+// ═══ КОММИТ ═══
+// gitCommit(root, message, paths):
+//   1. git add -- <paths>
+//   2. git commit -m <message> -- <paths>  (только указанные пути)
+//   3. git rev-parse --short HEAD → короткий хеш
+//
+// Возвращает { ok, hash, message, stdout }. Бросает Error с понятным текстом при проблемах.
+export async function gitCommit(root, message, paths) {
+  if (!root) throw new Error("Не указан корень проекта");
+
+  if (!(await checkGitAvailable())) {
+    throw new Error(
+      "git не установлен в системе. Установите git и добавьте в PATH.",
+    );
+  }
+  if (!(await isGitRepo(root))) {
+    throw new Error(
+      "Проект не является git-репозиторием. Выполните 'git init' в корне проекта.",
+    );
+  }
+
+  const msg = String(message || "").trim();
+  if (!msg) throw new Error("Пустое сообщение коммита.");
+
+  if (!Array.isArray(paths) || !paths.length) {
+    throw new Error("Не выбрано ни одного файла для коммита.");
+  }
+
+  const rootResolved = path.resolve(root);
+  const cleanPaths = [];
+  for (const raw of paths) {
+    const p = String(raw || "").trim();
+    if (!p) continue;
+    const full = path.resolve(rootResolved, p);
+    if (!full.startsWith(rootResolved + path.sep) && full !== rootResolved) {
+      throw new Error("Путь вне проекта: " + p);
+    }
+    cleanPaths.push(p);
+  }
+  if (!cleanPaths.length) {
+    throw new Error("Не выбрано ни одного валидного файла для коммита.");
+  }
+
+  // 1) stage
+  try {
+    await gitRun(root, ["add", "--", ...cleanPaths]);
+  } catch (e) {
+    const errText = (e.stderr || e.message || "").trim();
+    throw new Error("Не удалось добавить файлы в индекс: " + errText);
+  }
+
+  // 2) commit only those paths
+  let commitOut = "";
+  try {
+    const r = await gitRun(root, ["commit", "-m", msg, "--", ...cleanPaths]);
+    commitOut = r.stdout || "";
+  } catch (e) {
+    const errText = (e.stderr || e.message || "").trim();
+    if (/nothing to commit/i.test(errText)) {
+      throw new Error(
+        "Нечего коммитить: в выбранных файлах нет изменений (возможно, уже закоммичены).",
+      );
+    }
+    if (/Please tell me who you are/i.test(errText)) {
+      throw new Error(
+        "Git не настроен: не указаны user.name / user.email.\n" +
+          "Выполните в терминале проекта:\n" +
+          '  git config user.name "Ваше Имя"\n' +
+          '  git config user.email "you@example.com"',
+      );
+    }
+    if (/Initial commit/i.test(errText) && /nothing/i.test(errText)) {
+      throw new Error("Нечего коммитить (пустой репозиторий).");
+    }
+    throw new Error("Ошибка коммита: " + errText);
+  }
+
+  // 3) hash (best effort)
+  let hash = "";
+  try {
+    const { stdout } = await gitRun(root, ["rev-parse", "--short", "HEAD"]);
+    hash = stdout.trim();
+  } catch {}
+
+  return { ok: true, hash, message: msg, stdout: commitOut };
 }

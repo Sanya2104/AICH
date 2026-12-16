@@ -1,0 +1,415 @@
+// sources/server/ai-providers.js
+// Провайдеры, health/cooldowns/логи, HTTP-запросы и ping.
+// Основной fallback-цикл — в ai.js.
+
+import https from "node:https";
+import http from "node:http";
+import {
+  AI_PROVIDERS,
+  AI_BAD_REQUEST_COOLDOWN_MS,
+  AI_NOT_FOUND_COOLDOWN_MS,
+  AI_NETWORK_HARD_COOLDOWN_MS,
+  AI_NETWORK_SOFT_COOLDOWN_MS,
+} from "./config.js";
+
+export const providerCooldowns = new Map();
+export const providerHealth = new Map();
+
+// Активный провайдер сейчас (для UI «В работе»). Пишет ai.js через setActiveProvider().
+export const aiState = {
+  activeProviderId: null,
+};
+
+// ═══ ЛОГИ ИИ ═══
+const AI_LOGS_MAX = 200;
+const aiLogs = [];
+
+function pushAILog(entry) {
+  aiLogs.push(entry);
+  if (aiLogs.length > AI_LOGS_MAX) {
+    aiLogs.splice(0, aiLogs.length - AI_LOGS_MAX);
+  }
+}
+
+export function logAI({
+  provider,
+  model,
+  operation,
+  status,
+  latencyMs,
+  requestChars,
+  responseChars,
+  finishReason,
+  errorMessage,
+  afterTruncateChars,
+}) {
+  pushAILog({
+    ts: Date.now(),
+    providerId: provider?.id || "?",
+    providerName: provider?.name || provider?.id || "?",
+    model: model || provider?.model || "",
+    operation: operation || "chat",
+    status,
+    latencyMs: latencyMs ?? null,
+    requestChars: requestChars ?? 0,
+    afterTruncateChars: afterTruncateChars ?? null,
+    responseChars: responseChars ?? null,
+    finishReason: finishReason ?? null,
+    errorMessage: errorMessage ?? null,
+  });
+}
+
+export function getAILogs(limit = 200) {
+  const n = Math.max(1, Math.min(AI_LOGS_MAX, Number(limit) || 200));
+  return aiLogs.slice(-n);
+}
+
+export function clearAILogs() {
+  aiLogs.length = 0;
+}
+
+const NETWORK_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "ERR_SOCKET_CLOSED",
+  "UND_ERR_SOCKET",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+const NETWORK_HARD_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+
+const NETWORK_ERROR_RE =
+  /socket hang up|enotfound|econnrefused|econnreset|getaddrinfo|network error|unreachable|dns lookup failed|connect etimedout/i;
+
+export function isNetworkError(e) {
+  if (!e) return false;
+  if (e.code && NETWORK_ERROR_CODES.has(e.code)) return true;
+  if (NETWORK_ERROR_RE.test(String(e.message || ""))) return true;
+  return false;
+}
+
+export function isNetworkHard(e) {
+  if (!e) return false;
+  if (e.code && NETWORK_HARD_CODES.has(e.code)) return true;
+  if (
+    /enotfound|econnrefused|dns lookup failed|getaddrinfo/i.test(
+      String(e.message || ""),
+    )
+  )
+    return true;
+  return false;
+}
+
+export function isProviderAvailable(id) {
+  const u = providerCooldowns.get(id);
+  return !u || Date.now() > u;
+}
+
+export function setCooldown(id, ms) {
+  providerCooldowns.set(id, Date.now() + ms);
+}
+
+function updateHealth(id, patch) {
+  const prev = providerHealth.get(id) || {};
+  providerHealth.set(id, {
+    ...prev,
+    ...patch,
+    lastCheckedAt: Date.now(),
+  });
+}
+
+export function recordFailure(id, kind, errorMsg, latencyMs) {
+  const prev = providerHealth.get(id) || {};
+  const newFail = (prev.consecutiveFailures || 0) + 1;
+
+  let status;
+  if (kind === "network") {
+    status = "offline";
+  } else if (newFail >= 3 && (kind === "error" || kind === "timeout")) {
+    status = "offline";
+  } else {
+    status = kind;
+  }
+
+  updateHealth(id, {
+    status,
+    consecutiveFailures: newFail,
+    lastError: errorMsg || null,
+    lastLatencyMs: latencyMs ?? null,
+  });
+}
+
+export function recordSuccess(id, latencyMs) {
+  updateHealth(id, {
+    status: "ok",
+    consecutiveFailures: 0,
+    lastSuccessAt: Date.now(),
+    lastError: null,
+    lastLatencyMs: latencyMs ?? null,
+  });
+}
+
+export function recordCooldown(id, errorMsg, latencyMs) {
+  updateHealth(id, {
+    status: "cooldown",
+    lastError: errorMsg || null,
+    lastLatencyMs: latencyMs ?? null,
+  });
+}
+
+export function getProviderStatusList(options = {}) {
+  const now = Date.now();
+  const list = [];
+  const providers = buildProviderList(options);
+
+  for (const p of providers) {
+    const h = providerHealth.get(p.id) || {};
+    const cd = providerCooldowns.get(p.id);
+    const inCooldown = cd && cd > now;
+
+    list.push({
+      id: p.id,
+      name: p.id === "freellmapi" ? "FreeLLMAPI (прокси)" : p.name,
+      status: h.status || "unknown",
+      consecutiveFailures: h.consecutiveFailures || 0,
+      available: !inCooldown,
+      cooldownLeftMs: inCooldown ? cd - now : 0,
+      isActive: aiState.activeProviderId === p.id,
+      lastCheckedAt: h.lastCheckedAt || null,
+      lastSuccessAt: h.lastSuccessAt || null,
+      lastError: h.lastError || null,
+      lastLatencyMs: h.lastLatencyMs || null,
+    });
+  }
+  return list;
+}
+
+export function requestUrl(url, headers, body, timeoutMs, signal) {
+  return new Promise((resolve, reject) => {
+    let urlObj;
+    try {
+      urlObj = new URL(url);
+    } catch {
+      return reject(new Error(`Некорректный URL: ${url}`));
+    }
+
+    const lib = urlObj.protocol === "https:" ? https : http;
+    let settled = false;
+    let hardTimeout;
+
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      if (hardTimeout) clearTimeout(hardTimeout);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      fn(arg);
+    };
+
+    const req = lib.request(
+      {
+        hostname: urlObj.hostname,
+        port: urlObj.port || (urlObj.protocol === "https:" ? 443 : 80),
+        path: urlObj.pathname + urlObj.search,
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        let data = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          data += chunk;
+        });
+        res.on("end", () =>
+          finish(resolve, { status: res.statusCode, text: data }),
+        );
+        res.on("error", (e) => finish(reject, e));
+      },
+    );
+
+    const onAbort = () => {
+      finish(reject, Object.assign(new Error("ABORTED"), { isAborted: true }));
+      try {
+        req.destroy();
+      } catch {}
+    };
+    if (signal) {
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    hardTimeout = setTimeout(() => {
+      finish(reject, new Error("TIMEOUT"));
+      try {
+        req.destroy();
+      } catch {}
+    }, timeoutMs);
+
+    req.on("error", (e) => finish(reject, e));
+
+    req.write(body);
+    req.end();
+  });
+}
+
+export function buildProviderList(options) {
+  const list = AI_PROVIDERS.slice();
+  const free = options.freeLlmApi;
+  if (free && free.baseUrl && free.apiKey) {
+    const base = String(free.baseUrl).replace(/\/+$/, "");
+    const endpoint = /\/v1$/i.test(base)
+      ? `${base}/chat/completions`
+      : `${base}/v1/chat/completions`;
+    for (const p of list) {
+      if (p.id === "freellmapi") {
+        p.endpoint = endpoint;
+        p.auth = `Bearer ${free.apiKey}`;
+        p.model = free.model || p.model || "openrouter/free";
+      }
+    }
+  }
+  return list.filter((p) => {
+    if (p.id === "freellmapi" && !p.endpoint) return false;
+    return true;
+  });
+}
+
+export async function pingAllProviders(options = {}) {
+  const providers = buildProviderList(options);
+  await Promise.all(
+    providers.map(async (p) => {
+      if (!p.endpoint) return;
+      if (!isProviderAvailable(p.id)) {
+        updateHealth(p.id, {
+          status: "cooldown",
+          lastError: "в кулдауне",
+        });
+        return;
+      }
+      const reqStart = Date.now();
+      const pingBody = JSON.stringify({
+        model: p.model,
+        messages: [{ role: "user", content: "ping" }],
+        max_tokens: 1,
+        temperature: 0,
+      });
+      try {
+        const headers = { "Content-Type": "application/json" };
+        if (p.auth) headers["Authorization"] = p.auth;
+        const res = await requestUrl(
+          p.endpoint,
+          headers,
+          pingBody,
+          15_000,
+          null,
+        );
+        const latency = Date.now() - reqStart;
+        if (res.status === 200) {
+          recordSuccess(p.id, latency);
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "ok",
+            latencyMs: latency,
+            requestChars: pingBody.length,
+            responseChars: res.text.length,
+          });
+        } else if (res.status === 429 || res.status === 402) {
+          setCooldown(p.id, p.cooldownMs);
+          recordCooldown(p.id, `${res.status}: лимит`, latency);
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "cooldown",
+            latencyMs: latency,
+            requestChars: pingBody.length,
+            errorMessage: `${res.status}: лимит`,
+          });
+        } else if (res.status === 400) {
+          setCooldown(p.id, AI_BAD_REQUEST_COOLDOWN_MS);
+          recordFailure(p.id, "error", "HTTP 400", latency);
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "error",
+            latencyMs: latency,
+            requestChars: pingBody.length,
+            errorMessage: "HTTP 400",
+          });
+        } else if (res.status === 404) {
+          setCooldown(p.id, AI_NOT_FOUND_COOLDOWN_MS);
+          recordFailure(p.id, "error", "HTTP 404", latency);
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "error",
+            latencyMs: latency,
+            requestChars: pingBody.length,
+            errorMessage: "HTTP 404",
+          });
+        } else {
+          recordFailure(p.id, "error", `HTTP ${res.status}`, latency);
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "error",
+            latencyMs: latency,
+            requestChars: pingBody.length,
+            errorMessage: `HTTP ${res.status}`,
+          });
+        }
+      } catch (e) {
+        if (isNetworkError(e)) {
+          const hard = isNetworkHard(e);
+          setCooldown(
+            p.id,
+            hard ? AI_NETWORK_HARD_COOLDOWN_MS : AI_NETWORK_SOFT_COOLDOWN_MS,
+          );
+          recordFailure(p.id, "network", e.message);
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "network",
+            requestChars: pingBody.length,
+            errorMessage: `${e.code || "network"}: ${e.message}`,
+          });
+        } else if (e.message === "TIMEOUT") {
+          recordFailure(p.id, "timeout", "таймаут ping (15с)");
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "timeout",
+            requestChars: pingBody.length,
+            errorMessage: "таймаут ping (15с)",
+          });
+        } else {
+          recordFailure(p.id, "error", e.message);
+          logAI({
+            provider: p,
+            model: p.model,
+            operation: "ping",
+            status: "error",
+            requestChars: pingBody.length,
+            errorMessage: e.message,
+          });
+        }
+      }
+    }),
+  );
+  return getProviderStatusList(options);
+}

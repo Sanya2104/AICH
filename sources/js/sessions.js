@@ -1,5 +1,6 @@
 // sources/js/sessions.js
 // Сессии чата: список в панели агента, создание, переключение, rename, удаление.
+// ВАЖНО: удалять можно даже последнюю сессию — автоматически создаётся пустая.
 
 function renderSessionsList() {
   if (!sessionsListEl) return;
@@ -86,33 +87,33 @@ function switchSession(id) {
 
 async function deleteSession(id) {
   const sessions = loadSessions();
-  if (sessions.length <= 1) {
-    showAlert("Нельзя удалить последнюю сессию.");
-    return;
-  }
   const s = sessions.find((x) => x.id === id);
   if (!s) return;
+
   const ok = await showConfirm(`Удалить сессию "${s.name}"?`);
   if (!ok) return;
+
   const filtered = sessions.filter((x) => x.id !== id);
   saveSessions(filtered);
 
-  // ФИКС: проверка наличия filtered[0]
   if (id === currentSessionId) {
     if (filtered.length > 0) {
+      // Переключаемся на другую существующую сессию
       currentSessionId = filtered[0].id;
       const messages = loadSessionMessages(currentSessionId);
       chatHistory.length = 0;
       for (const m of messages) chatHistory.push(m);
       renderChat();
       const cur = filtered.find((x) => x.id === currentSessionId);
-      if (sessionNameEl) sessionNameEl.textContent = cur.name;
+      if (sessionNameEl) sessionNameEl.textContent = cur ? cur.name : "Чат";
     } else {
-      // Теоретически невозможно из-за проверки выше, но на всякий случай
-      currentSessionId = "";
+      // Удалена последняя сессия — создаём новую пустую
+      const fresh = createSession();
+      currentSessionId = fresh.id;
       chatHistory.length = 0;
+      editingMessageIdx = -1;
       renderChat();
-      if (sessionNameEl) sessionNameEl.textContent = "Чат";
+      if (sessionNameEl) sessionNameEl.textContent = fresh.name;
     }
   }
   renderSessionsList();

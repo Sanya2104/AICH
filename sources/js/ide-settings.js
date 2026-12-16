@@ -291,13 +291,14 @@ function renderAISettings(root) {
   const providerGroup = document.createElement("div");
   providerGroup.className = "ide-settings-group";
 
-  const stepsRow = makeNumberRow(
+  const stepsRow = makeRangeRow(
     "agentMaxSteps",
     "Лимит шагов агента",
-    "5–100 шагов за один запуск агента",
+    "5–300 шагов за один запуск агента (ползунок)",
     5,
-    100,
+    300,
     5,
+    (v) => `${v} шагов`,
   );
   providerGroup.appendChild(stepsRow);
 
@@ -590,6 +591,7 @@ function makeRangeRow(key, label, hint, min, max, step, formatter) {
 
   const inp = document.createElement("input");
   inp.type = "range";
+  inp.id = key;
   inp.min = String(min);
   inp.max = String(max);
   inp.step = String(step);

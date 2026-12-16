@@ -33,7 +33,7 @@ import {
 } from "./fs.js";
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
 import { searchInProject, replaceInFile, replaceInProject } from "./search.js";
-import { getGitStatus, getGitDiff, getGitLog } from "./git.js";
+import { getGitStatus, getGitDiff, getGitLog, gitCommit } from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
@@ -516,6 +516,9 @@ async function processIpcMessage(req, webview, appRoot) {
       case "git-log":
         result = await getGitLog(payload.root);
         break;
+      case "git-commit":
+        result = await gitCommit(payload.root, payload.message, payload.paths);
+        break;
       case "npm-scripts-list": {
         const root = await validateRoot(payload.root);
         result = await listNpmScripts(root);
@@ -575,7 +578,6 @@ async function processIpcMessage(req, webview, appRoot) {
         result = await pingAllProviders({ freeLlmApi: customFree || null });
         break;
       }
-      // НОВОЕ: логи ИИ (кольцевой буфер последних 200 обращений).
       case "ai-logs-get": {
         const limit = payload && payload.limit ? Number(payload.limit) : 200;
         result = { logs: getAILogs(limit) };
