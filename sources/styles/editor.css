@@ -296,10 +296,6 @@
 .code-mirror-host .cm-scroller {
   padding: 0 4px;
 }
-.code-mirror-host .cm-gutters {
-  background: #252526;
-  border-right: 1px solid #333;
-}
 
 #codeInput.cm-hidden {
   display: none !important;
@@ -477,7 +473,7 @@
 
 /* ============ XML Layout preview (светлая тема, телефон) ============ */
 .xml-device-frame {
-  width: 360px; /* Симулируем телефон 360dp */
+  width: 360px;
   flex-shrink: 0;
   background: #000;
   border-radius: 24px;
@@ -493,14 +489,13 @@
   color: #1c1b1f;
   font-family: "Roboto", "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
-  border-radius: 14px; /* Внутренний радиус экрана */
+  border-radius: 14px;
   overflow: hidden;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
 }
 
-/* Ключевой фикс: элементы не должны сжиматься в 1px */
 .xml-layout-node,
 .xml-view-node {
   box-sizing: border-box;
@@ -519,10 +514,9 @@
 
 .xml-view-text {
   padding: 4px 0;
-  min-width: max-content; /* Текст не сжимается в 1 символ */
+  min-width: max-content;
 }
 
-/* --- Button (Material 3 filled) --- */
 .xml-view-button {
   background: #6750a4;
   color: #ffffff;
@@ -550,7 +544,6 @@
   color: #6750a4;
 }
 
-/* --- EditText (Material outline) --- */
 .xml-view-edittext {
   background: #ffffff;
   border: 1px solid #79747e;
@@ -565,7 +558,6 @@
   font-style: normal;
 }
 
-/* --- Checkable --- */
 .xml-view-checkable {
   padding: 6px 0;
   font-size: 16px;
@@ -580,7 +572,6 @@
   flex-shrink: 0;
 }
 
-/* --- Chip --- */
 .xml-view-chip {
   background: #f7f2fa;
   color: #1c1b1f;
@@ -593,7 +584,6 @@
   margin: 4px;
 }
 
-/* --- Image --- */
 .xml-view-image {
   display: flex;
   align-items: center;
@@ -615,7 +605,6 @@
   word-break: break-all;
 }
 
-/* --- Card --- */
 .xml-view-card {
   background: #f7f2fa;
   border-radius: 12px;
@@ -623,7 +612,6 @@
   margin: 4px 0;
 }
 
-/* --- Toolbar --- */
 .xml-view-toolbar {
   background: #6750a4;
   color: #ffffff;
@@ -637,7 +625,6 @@
   box-sizing: border-box;
 }
 
-/* --- FAB --- */
 .xml-view-fab {
   width: 56px;
   height: 56px;
@@ -652,7 +639,6 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
-/* --- BottomNav / Tabs --- */
 .xml-view-bottomnav {
   background: #f3edf7;
   color: #49454f;
@@ -670,7 +656,6 @@
   border-bottom: 1px solid #cac4d0;
 }
 
-/* --- Placeholders --- */
 .xml-placeholder {
   color: #7c4dff;
   opacity: 0.85;

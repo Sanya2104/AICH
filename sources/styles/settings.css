@@ -182,7 +182,6 @@
   border-color: #0e639c;
 }
 
-/* Выпадающий список провайдера в «Настройки IDE → ИИ» */
 .ide-provider-select {
   min-width: 200px;
   padding: 6px 10px;
@@ -226,4 +225,24 @@
   color: #aaa;
   font-family: "Consolas", monospace;
   font-size: 11px;
+}
+
+/* Текстовые поля в настройках (FreeLLMAPI Base URL / API Key) */
+.ide-settings-text-input {
+  width: 220px;
+  padding: 4px 8px;
+  background: #1e1e1e;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 3px;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  outline: none;
+  box-sizing: border-box;
+}
+.ide-settings-text-input:focus {
+  border-color: #0e639c;
+}
+.ide-settings-text-input::placeholder {
+  color: #666;
 }
