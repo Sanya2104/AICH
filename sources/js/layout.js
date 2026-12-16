@@ -40,6 +40,9 @@ function switchSection(name, force = false) {
   if (name === "agent" && typeof renderSessionsList === "function") {
     renderSessionsList();
   }
+  if (name === "terminal" && typeof updateTerminalCwd === "function") {
+    updateTerminalCwd();
+  }
 
   saveLayoutState();
 }
@@ -51,6 +54,7 @@ function updateTopbarTitle(name) {
     project: "Проект",
     search: "Поиск",
     git: "Git — изменения",
+    terminal: "Терминал",
     agent: "ИИ агент",
     settings: "Настройки IDE",
   };
@@ -170,7 +174,14 @@ function restoreLayoutState() {
     if (raw) state = JSON.parse(raw);
   } catch {}
 
-  const knownSections = ["project", "search", "git", "agent", "settings"];
+  const knownSections = [
+    "project",
+    "search",
+    "git",
+    "terminal",
+    "agent",
+    "settings",
+  ];
   currentSection = knownSections.includes(state?.section)
     ? state.section
     : "project";

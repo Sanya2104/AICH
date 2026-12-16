@@ -41,6 +41,9 @@ if (typeof ensureIdeSettingsRendered === "function") {
     if (typeof setupPanelResizers === "function") {
       setupPanelResizers();
     }
+    if (typeof initTerminal === "function") {
+      initTerminal();
+    }
   } catch (e) {
     console.warn("Restore:", e);
   }

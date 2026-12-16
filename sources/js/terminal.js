@@ -1,0 +1,256 @@
+// sources/js/terminal.js
+// Встроенный терминал: запуск команд в корне проекта, потоковый вывод,
+// история команд (↑/↓), очистка, остановка.
+
+const TERMINAL_HISTORY_KEY = "aich.terminalHistory.v1";
+const TERMINAL_HISTORY_MAX = 100;
+const TERMINAL_OUTPUT_MAX = 500 * 1024; // 500 KB видимого вывода
+
+let terminalCurrentRun = null;
+let terminalHistory = [];
+let terminalHistoryIndex = -1;
+let terminalInputBuffer = "";
+let terminalBytes = 0;
+
+function loadTerminalHistory() {
+  try {
+    const raw = localStorage.getItem(TERMINAL_HISTORY_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTerminalHistory() {
+  try {
+    localStorage.setItem(
+      TERMINAL_HISTORY_KEY,
+      JSON.stringify(terminalHistory.slice(-TERMINAL_HISTORY_MAX)),
+    );
+  } catch {}
+}
+
+function appendTerminalOutput(text, cls) {
+  const out = document.getElementById("terminalOutput");
+  if (!out) return;
+  const empty = out.querySelector(".terminal-empty");
+  if (empty) empty.remove();
+
+  const s = String(text ?? "");
+  terminalBytes += s.length;
+  if (terminalBytes > TERMINAL_OUTPUT_MAX) {
+    if (terminalBytes - s.length <= TERMINAL_OUTPUT_MAX) {
+      const notice = document.createElement("span");
+      notice.className = "terminal-notice";
+      notice.textContent =
+        "\n[вывод обрезан — превышен лимит видимой области]\n";
+      out.appendChild(notice);
+    }
+    out.scrollTop = out.scrollHeight;
+    return;
+  }
+
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = s;
+  out.appendChild(span);
+  out.scrollTop = out.scrollHeight;
+}
+
+function setTerminalRunning(isRunning) {
+  const runBtn = document.getElementById("terminalRunBtn");
+  const stopBtn = document.getElementById("terminalStopBtn");
+  if (runBtn) runBtn.disabled = isRunning || !currentRoot;
+  if (stopBtn) {
+    stopBtn.style.display = isRunning ? "" : "none";
+    if (isRunning) {
+      stopBtn.disabled = false;
+      stopBtn.textContent = "■ Остановить";
+    }
+  }
+}
+
+function updateTerminalCwd() {
+  const cwdEl = document.getElementById("terminalCwd");
+  if (cwdEl) {
+    cwdEl.textContent = currentRoot || "—";
+    cwdEl.title = currentRoot || "";
+  }
+  const input = document.getElementById("terminalInput");
+  const runBtn = document.getElementById("terminalRunBtn");
+  const hasRoot = !!currentRoot;
+  if (input) input.disabled = !hasRoot;
+  if (runBtn && !terminalCurrentRun) runBtn.disabled = !hasRoot;
+}
+
+function clearTerminalOutput() {
+  const out = document.getElementById("terminalOutput");
+  if (out) out.innerHTML = '<div class="terminal-empty">Очищено</div>';
+  terminalBytes = 0;
+}
+
+async function runTerminalCommand() {
+  if (!currentRoot) {
+    showAlert("Сначала откройте проект.");
+    return;
+  }
+  if (terminalCurrentRun) {
+    showAlert(
+      "Команда уже выполняется. Дождитесь завершения или остановите её.",
+    );
+    return;
+  }
+  const input = document.getElementById("terminalInput");
+  if (!input) return;
+  const cmd = input.value.trim();
+  if (!cmd) return;
+
+  // История
+  terminalHistory.push(cmd);
+  if (terminalHistory.length > TERMINAL_HISTORY_MAX) terminalHistory.shift();
+  saveTerminalHistory();
+  terminalHistoryIndex = -1;
+  terminalInputBuffer = "";
+  input.value = "";
+
+  appendTerminalOutput("$ " + cmd + "\n", "terminal-cmd-echo");
+
+  const runId = "term_" + Date.now();
+  terminalCurrentRun = { runId, cmd };
+
+  window._onTerminalOutput = (id, text) => {
+    if (!terminalCurrentRun || terminalCurrentRun.runId !== runId) return;
+    appendTerminalOutput(String(text ?? ""));
+  };
+
+  setTerminalRunning(true);
+  try {
+    const res = await window.ipcCall("terminal-run", {
+      root: currentRoot,
+      command: cmd,
+    });
+    if (!res.ok) {
+      appendTerminalOutput(
+        "\n[ошибка] " + String(res.data || "") + "\n",
+        "terminal-error",
+      );
+    }
+  } catch (e) {
+    appendTerminalOutput(
+      "\n[ошибка] " + (e.message || e) + "\n",
+      "terminal-error",
+    );
+  } finally {
+    if (terminalCurrentRun && terminalCurrentRun.runId === runId) {
+      terminalCurrentRun = null;
+      window._onTerminalOutput = null;
+      setTerminalRunning(false);
+      updateTerminalCwd();
+      if (
+        typeof currentSection !== "undefined" &&
+        currentSection === "terminal"
+      ) {
+        try {
+          input.focus();
+        } catch {}
+      }
+    }
+  }
+}
+
+async function stopTerminalCommand() {
+  if (!terminalCurrentRun) return;
+  const stopBtn = document.getElementById("terminalStopBtn");
+  if (stopBtn) {
+    stopBtn.disabled = true;
+    stopBtn.textContent = "⏳ Остановка…";
+  }
+  try {
+    window.ipcCall("terminal-stop").catch(() => {});
+  } catch {}
+}
+
+function initTerminalInput() {
+  const input = document.getElementById("terminalInput");
+  if (!input) return;
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      runTerminalCommand();
+      return;
+    }
+    if (e.key === "ArrowUp") {
+      if (!terminalHistory.length) return;
+      e.preventDefault();
+      if (terminalHistoryIndex === -1) {
+        terminalInputBuffer = input.value;
+        terminalHistoryIndex = terminalHistory.length - 1;
+      } else if (terminalHistoryIndex > 0) {
+        terminalHistoryIndex--;
+      }
+      input.value = terminalHistory[terminalHistoryIndex] || "";
+      setTimeout(() => {
+        try {
+          input.setSelectionRange(input.value.length, input.value.length);
+        } catch {}
+      }, 0);
+      return;
+    }
+    if (e.key === "ArrowDown") {
+      if (terminalHistoryIndex === -1) return;
+      e.preventDefault();
+      if (terminalHistoryIndex < terminalHistory.length - 1) {
+        terminalHistoryIndex++;
+        input.value = terminalHistory[terminalHistoryIndex] || "";
+      } else {
+        terminalHistoryIndex = -1;
+        input.value = terminalInputBuffer || "";
+      }
+      setTimeout(() => {
+        try {
+          input.setSelectionRange(input.value.length, input.value.length);
+        } catch {}
+      }, 0);
+      return;
+    }
+  });
+}
+
+function initTerminal() {
+  terminalHistory = loadTerminalHistory();
+
+  initTerminalInput();
+
+  const runBtn = document.getElementById("terminalRunBtn");
+  if (runBtn) runBtn.addEventListener("click", runTerminalCommand);
+
+  const stopBtn = document.getElementById("terminalStopBtn");
+  if (stopBtn) stopBtn.addEventListener("click", stopTerminalCommand);
+
+  const clearBtn = document.getElementById("terminalClearBtn");
+  if (clearBtn) clearBtn.addEventListener("click", clearTerminalOutput);
+
+  updateTerminalCwd();
+
+  // Отслеживаем изменение rootPath (loadRoot/closeProject) — обновляем cwd.
+  const rp = document.getElementById("rootPath");
+  if (rp && window.MutationObserver) {
+    try {
+      const mo = new MutationObserver(() => {
+        try {
+          updateTerminalCwd();
+        } catch {}
+      });
+      mo.observe(rp, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    } catch {}
+  }
+}
+
+window.initTerminal = initTerminal;
+window.updateTerminalCwd = updateTerminalCwd;

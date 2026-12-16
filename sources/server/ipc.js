@@ -43,11 +43,39 @@ import {
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
+import { runTerminalCommand } from "./terminal.js";
 
 const execFileAsync = promisify(execFile);
 
 const activeJobs = new Map();
 let activeIpcCount = 0;
+
+// Останавливает все активные процессы с заданным `kind` ("npm" | "terminal")
+// или все сразу, если kind не передан.
+function stopJobsWithProc(kindFilter = null) {
+  let stopped = 0;
+  for (const j of activeJobs.values()) {
+    if (!j || !j.proc) continue;
+    if (kindFilter && j.kind !== kindFilter) continue;
+    try {
+      if (platform() === "win32") {
+        spawn("taskkill", ["/pid", j.proc.pid, "/T", "/F"], {
+          windowsHide: true,
+        });
+      } else {
+        j.proc.kill("SIGKILL");
+      }
+      stopped++;
+    } catch {}
+    j.proc = null;
+    if (j.controller) {
+      try {
+        j.controller.abort();
+      } catch {}
+    }
+  }
+  return stopped;
+}
 
 async function pickFolderWindows() {
   const script = `
@@ -537,7 +565,11 @@ async function processIpcMessage(req, webview, appRoot) {
       }
       case "npm-run-script": {
         const root = await validateRoot(payload.root);
-        const job = { controller: new AbortController(), proc: null };
+        const job = {
+          controller: new AbortController(),
+          proc: null,
+          kind: "npm",
+        };
         activeJobs.set(id, job);
         try {
           result = await runNpmScript(root, payload.name, job, progress);
@@ -547,28 +579,31 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "npm-stop-script": {
-        let stopped = 0;
-        for (const j of activeJobs.values()) {
-          if (j && j.proc) {
-            try {
-              if (platform() === "win32") {
-                spawn("taskkill", ["/pid", j.proc.pid, "/T", "/F"], {
-                  windowsHide: true,
-                });
-              } else {
-                j.proc.kill("SIGKILL");
-              }
-              stopped++;
-            } catch {}
-            j.proc = null;
-            if (j.controller) {
-              try {
-                j.controller.abort();
-              } catch {}
-            }
-          }
+        result = { stopped: stopJobsWithProc("npm") };
+        break;
+      }
+      case "terminal-run": {
+        const root = await validateRoot(payload.root);
+        const job = {
+          controller: new AbortController(),
+          proc: null,
+          kind: "terminal",
+        };
+        activeJobs.set(id, job);
+        try {
+          result = await runTerminalCommand(
+            root,
+            payload.command,
+            job,
+            progress,
+          );
+        } finally {
+          activeJobs.delete(id);
         }
-        result = { stopped };
+        break;
+      }
+      case "terminal-stop": {
+        result = { stopped: stopJobsWithProc("terminal") };
         break;
       }
       case "selftest": {

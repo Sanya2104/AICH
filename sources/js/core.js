@@ -481,6 +481,16 @@ window.onIpcProgress = (id, phase, msg) => {
     return;
   }
 
+  // Терминал: отдельный канал вывода (в секцию «Терминал»).
+  if (phase === "terminal-output") {
+    if (typeof window._onTerminalOutput === "function") {
+      try {
+        window._onTerminalOutput(id, msg);
+      } catch {}
+    }
+    return;
+  }
+
   if (projectProgressEl) projectProgressEl.textContent = msg;
 
   for (let i = chatHistory.length - 1; i >= 0; i--) {

@@ -26,6 +26,7 @@ import {
   RUN_SHELL_BLOCKED_RE,
 } from "./config.js";
 import { listFiles, resolveInsideRoot, syntaxCheck } from "./fs.js";
+import { decodeShellChunk } from "./shell-output.js";
 
 // ─── Кэш содержимого файлов ───
 const fileContentCache = new Map();
@@ -712,7 +713,12 @@ function doRunShell(root, toolAction, signal) {
 
     const isWin = process.platform === "win32";
     const shell = isWin ? process.env.ComSpec || "cmd.exe" : "/bin/bash";
-    const args = isWin ? ["/c", command] : ["-c", command];
+    // chcp 65001 — чтобы утилиты, уважающие кодовую страницу консоли
+    // (node, git, python), писали в UTF-8. Встроенные ошибки cmd.exe и
+    // ipconfig всё равно идут в CP866 при редиректе → их декодирует
+    // decodeShellChunk().
+    const fullCommand = isWin ? `chcp 65001 >nul 2>&1 & ${command}` : command;
+    const args = isWin ? ["/c", fullCommand] : ["-c", command];
 
     let proc;
     try {
@@ -744,7 +750,7 @@ function doRunShell(root, toolAction, signal) {
         truncated = true;
         return;
       }
-      const s = String(chunk);
+      const s = decodeShellChunk(chunk);
       if (stdout.length + s.length > RUN_SHELL_OUTPUT_MAX) {
         stdout += s.slice(0, RUN_SHELL_OUTPUT_MAX - stdout.length);
         truncated = true;
@@ -757,7 +763,7 @@ function doRunShell(root, toolAction, signal) {
         truncated = true;
         return;
       }
-      const s = String(chunk);
+      const s = decodeShellChunk(chunk);
       if (stderr.length + s.length > RUN_SHELL_OUTPUT_MAX) {
         stderr += s.slice(0, RUN_SHELL_OUTPUT_MAX - stderr.length);
         truncated = true;
