@@ -1,9 +1,12 @@
 // sources/js/git.js
 // Раздел Git: список изменённых файлов + чекбоксы, diff, история, КОММИТ, СИНХРОНИЗАЦИЯ.
-// Видимость формы коммита и кнопки синхронизации управляется состоянием репо:
-//   - files.length > 0                       → показать форму коммита
-//   - hasRemote && (ahead > 0 || unpushed>0) → показать кнопку синхронизации
-//   - если оба условия ложны                → скрыть всю секцию
+// Видимость:
+//   - files.length > 0              → показать форму коммита
+//   - !hasChanges && hasCommits     → показать кнопку синхронизации
+//   - всё остальное                 → скрыть секцию
+// Фолбэк: если сервер не отдаёт hasRemote (старая сборка, не перезапущен),
+// показываем синхронизацию при чистом дереве, чтобы пользователь мог
+// запушить коммит. Если новый сервер явно сказал hasRemote=false — скрываем.
 
 let gitStatusCache = null;
 let gitSelectedPath = null;
@@ -62,10 +65,25 @@ function renderGitCommitSection() {
   const files =
     isRepo && Array.isArray(gitStatusCache.files) ? gitStatusCache.files : [];
   const hasChanges = files.length > 0;
-  const ahead = isRepo ? Number(gitStatusCache.ahead) || 0 : 0;
-  const unpushed = isRepo ? Number(gitStatusCache.unpushed) || 0 : 0;
-  const hasRemote = isRepo ? !!gitStatusCache.hasRemote : false;
-  const showSync = hasRemote && (ahead > 0 || unpushed > 0);
+
+  const branch = (gitStatusCache && gitStatusCache.branch) || "";
+  const hasCommits = isRepo && branch !== "(no commits yet)";
+
+  // Показываем синхронизацию, когда рабочее дерево чистое и есть коммиты.
+  // Исключение: новый сервер явно сказал hasRemote=false — remote не настроен,
+  // показывать нечего (git всё равно вернёт ошибку).
+  let showSync = false;
+  if (isRepo && !hasChanges && hasCommits) {
+    const remoteKnown =
+      gitStatusCache && typeof gitStatusCache.hasRemote === "boolean";
+    if (remoteKnown && gitStatusCache.hasRemote === false) {
+      showSync = false;
+    } else {
+      // remoteKnown === true && hasRemote === true → показываем
+      // remoteKnown === false (старый сервер)          → показываем (фолбэк)
+      showSync = true;
+    }
+  }
 
   const formEl = document.getElementById("gitCommitForm");
   if (formEl) formEl.style.display = hasChanges ? "" : "none";
@@ -127,20 +145,22 @@ async function doGitCommit() {
       paths,
     });
     if (!res.ok) {
-      showAlert("Ошибка коммита:\n" + res.data);
       btn.disabled = false;
       btn.textContent = origText;
+      showAlert("Ошибка коммита:\n" + res.data);
       return;
     }
     if (msgEl) msgEl.value = "";
     gitSelectedFiles.clear();
-    // После коммита обновляем git-status: files станет пустым,
-    // ahead/unpushed > 0 → форма коммита скроется, покажется Sync.
-    await refreshGit();
-  } catch (e) {
-    showAlert("Ошибка: " + (e.message || e));
     btn.disabled = false;
     btn.textContent = origText;
+    // После коммита обновляем git-status: files станет пустым,
+    // секция переключится на кнопку синхронизации.
+    await refreshGit();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = origText;
+    showAlert("Ошибка: " + (e.message || e));
   }
 }
 
