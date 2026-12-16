@@ -1,11 +1,12 @@
 // sources/js/ide-settings.js
 // Раздел «Настройки IDE»: меню слева, контент справа.
-// Хранит настройки в localStorage, применяет к редактору, звуку и т.д.
+// Хранит настройки в localStorage, применяет к редактору, звуку, теме.
 
 const IDE_SETTINGS_KEY = "aich.ideSettings.v1";
 
 const DEFAULT_IDE_SETTINGS = {
   // Основное
+  theme: "dark",
   soundEnabled: true,
   soundVolume: 0.08,
   autosaveOnBlur: false,
@@ -28,8 +29,6 @@ const DEFAULT_IDE_SETTINGS = {
 
 window.ideSettings = { ...DEFAULT_IDE_SETTINGS };
 
-// Список всех моделей на фронте. Должен совпадать с AI_PROVIDERS на бэкенде
-// (по id). Имена — для отображения в настройках.
 const IDE_MODEL_LIST = [
   { id: "kilo-auto", name: "Kilo Auto" },
   { id: "pollinations-openai", name: "Pollinations" },
@@ -60,17 +59,19 @@ function loadIdeSettings() {
   } catch (e) {
     console.warn("loadIdeSettings:", e);
   }
-  // Гарантируем, что disabledProviders — массив
   if (!Array.isArray(window.ideSettings.disabledProviders)) {
     window.ideSettings.disabledProviders = [];
   }
-  // Тумблер «Показывать размышления» удалён из UI — нормализуем в true,
-  // иначе пользователи с сохранённым false не смогут вернуть блок 💭.
   window.ideSettings.showReasoning = true;
+  const validThemes = ["dark", "light", "system"];
+  if (!validThemes.includes(window.ideSettings.theme)) {
+    window.ideSettings.theme = "dark";
+  }
   const el = document.getElementById("agentMaxSteps");
   if (el && window.ideSettings.agentMaxSteps) {
     el.value = String(window.ideSettings.agentMaxSteps);
   }
+  if (typeof applyTheme === "function") applyTheme();
 }
 
 function saveIdeSettings() {
@@ -91,9 +92,6 @@ function getDisabledProvidersArray() {
   return Array.isArray(arr) ? arr.slice() : [];
 }
 
-// Скрывает/показывает пункты в дропдауне #modelSelect (тулбар чата).
-// FreeLLMAPI показывается только при настроенном прокси.
-// Если выбранная модель оказалась выключенной — переключаем на "auto".
 function applyProviderVisibility() {
   const ms = getModelSelect();
   if (!ms) return;
@@ -119,6 +117,7 @@ function applyProviderVisibility() {
 }
 
 function applyIdeSettings() {
+  if (typeof applyTheme === "function") applyTheme();
   const stepsEl = document.getElementById("agentMaxSteps");
   if (stepsEl && window.ideSettings.agentMaxSteps) {
     stepsEl.value = String(window.ideSettings.agentMaxSteps);
@@ -215,6 +214,21 @@ function renderMainSettings(root) {
   wrap.appendChild(makeHeader("Основное", "Общие настройки приложения"));
 
   wrap.appendChild(
+    makeGroup("Оформление", [
+      makeSelectRow(
+        "theme",
+        "Тема оформления",
+        "Светлая / Тёмная / Системная",
+        [
+          { value: "dark", label: "Тёмная" },
+          { value: "light", label: "Светлая" },
+          { value: "system", label: "Системная" },
+        ],
+      ),
+    ]),
+  );
+
+  wrap.appendChild(
     makeGroup("Поведение", [
       makeToggleRow(
         "soundEnabled",
@@ -287,7 +301,6 @@ function renderAISettings(root) {
 
   wrap.appendChild(makeHeader("ИИ", "Настройки агента и моделей"));
 
-  // Выбор модели перенесён в тулбар чата (дропдаун #modelSelect)
   const providerGroup = document.createElement("div");
   providerGroup.className = "ide-settings-group";
 
@@ -304,7 +317,6 @@ function renderAISettings(root) {
 
   wrap.appendChild(providerGroup);
 
-  // ─── Блок «Модели ИИ» ───
   const modelsGroup = document.createElement("div");
   modelsGroup.className = "ide-settings-group";
 
@@ -342,10 +354,8 @@ function renderAISettings(root) {
       window.ideSettings.disabledProviders = [...cur];
       saveIdeSettings();
       applyProviderVisibility();
-      // Обновить счётчик в заголовке
       const newCount = IDE_MODEL_LIST.length - cur.size;
       modelsH.textContent = `Модели ИИ — включено ${newCount} из ${IDE_MODEL_LIST.length}`;
-      // Обновить панель «Статус ИИ» в разделе агента
       if (typeof refreshProvidersStatus === "function") {
         try {
           refreshProvidersStatus();
@@ -378,7 +388,6 @@ function renderProxySettings(root) {
   const freeGroup = document.createElement("div");
   freeGroup.className = "ide-settings-group";
 
-  // Обновить статус на бэкенде после изменения прокси.
   const refreshAfterProxyChange = () => {
     applyProviderVisibility();
     if (typeof refreshProvidersStatus === "function") {
@@ -388,7 +397,6 @@ function renderProxySettings(root) {
     }
   };
 
-  // Включение
   const enableRow = document.createElement("div");
   enableRow.className = "ide-settings-row";
   const enableLeft = document.createElement("div");
@@ -419,7 +427,6 @@ function renderProxySettings(root) {
   enableRow.appendChild(enableRight);
   freeGroup.appendChild(enableRow);
 
-  // Base URL
   const urlRow = document.createElement("div");
   urlRow.className = "ide-settings-row";
   const urlLeft = document.createElement("div");
@@ -451,7 +458,6 @@ function renderProxySettings(root) {
   urlRow.appendChild(urlRight);
   freeGroup.appendChild(urlRow);
 
-  // API Key
   const keyRow = document.createElement("div");
   keyRow.className = "ide-settings-row";
   const keyLeft = document.createElement("div");
@@ -553,8 +559,6 @@ function makeNumberRow(key, label, hint, min, max, step) {
 
   const inp = document.createElement("input");
   inp.type = "number";
-  // id обязателен: getAgentHardLimit() (core.js) и applyIdeSettings()
-  // ищут поле по document.getElementById(key) — без него лимит всегда 40.
   inp.id = key;
   inp.min = String(min);
   inp.max = String(max);
@@ -613,6 +617,39 @@ function makeRangeRow(key, label, hint, min, max, step, formatter) {
 
   right.appendChild(inp);
   right.appendChild(val);
+  row.appendChild(left);
+  row.appendChild(right);
+  return row;
+}
+
+function makeSelectRow(key, label, hint, options) {
+  const row = document.createElement("div");
+  row.className = "ide-settings-row";
+  const left = document.createElement("div");
+  left.className = "ide-settings-row-label";
+  left.innerHTML =
+    `<span class="ide-settings-row-title">${label}</span>` +
+    (hint ? `<span class="ide-settings-row-hint">${hint}</span>` : "");
+  const right = document.createElement("div");
+  right.className = "ide-settings-row-control";
+
+  const sel = document.createElement("select");
+  sel.className = "ide-provider-select";
+  sel.id = key;
+  for (const o of options) {
+    const opt = document.createElement("option");
+    opt.value = o.value;
+    opt.textContent = o.label;
+    if (window.ideSettings[key] === o.value) opt.selected = true;
+    sel.appendChild(opt);
+  }
+  sel.onchange = () => {
+    window.ideSettings[key] = sel.value;
+    saveIdeSettings();
+    applyIdeSettings();
+  };
+
+  right.appendChild(sel);
   row.appendChild(left);
   row.appendChild(right);
   return row;

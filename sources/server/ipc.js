@@ -33,7 +33,13 @@ import {
 } from "./fs.js";
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
 import { searchInProject, replaceInFile, replaceInProject } from "./search.js";
-import { getGitStatus, getGitDiff, getGitLog, gitCommit } from "./git.js";
+import {
+  getGitStatus,
+  getGitDiff,
+  getGitLog,
+  gitCommit,
+  gitSync,
+} from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
@@ -518,6 +524,9 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       case "git-commit":
         result = await gitCommit(payload.root, payload.message, payload.paths);
+        break;
+      case "git-sync":
+        result = await gitSync(payload.root);
         break;
       case "npm-scripts-list": {
         const root = await validateRoot(payload.root);

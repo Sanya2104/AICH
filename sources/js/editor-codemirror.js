@@ -1,8 +1,7 @@
 // sources/js/editor-codemirror.js
 // CodeMirror 6 с подсветкой синтаксиса. Загружается как ESM.
 // Bare specifiers @codemirror/* разрешаются через <script type="importmap"> в index.html.
-// Загружает ~15 языков с CDN esm.sh + smali через StreamLanguage.
-// Тема — VS Code Dark+ с усиленной насыщенностью.
+// Поддерживает тёмную и светлую темы (переключение через setThemeMode).
 
 import {
   EditorView,
@@ -219,7 +218,7 @@ const cmPhrases = EditorState.phrases.of({
   "on line": "в строке",
 });
 
-// ─── Палитра VS Code Dark+ с усиленной яркостью ───
+// ─── Палитра VS Code Dark+ (тёмная) ───
 const vsCodeHighlight = HighlightStyle.define([
   { tag: t.comment, color: "#7ea86c", fontStyle: "italic" },
   {
@@ -254,16 +253,125 @@ const vsCodeHighlight = HighlightStyle.define([
   { tag: t.labelName, color: "#e06ce0" },
 ]);
 
-function makeTheme(fontSize) {
+// ─── Палитра светлой темы ───
+const vsCodeLightHighlight = HighlightStyle.define([
+  { tag: t.comment, color: "#6a737d", fontStyle: "italic" },
+  {
+    tag: [t.keyword, t.operatorKeyword],
+    color: "#cf222e",
+    fontWeight: "500",
+  },
+  { tag: [t.controlKeyword, t.moduleKeyword], color: "#8250df" },
+  { tag: [t.typeName, t.className, t.namespace], color: "#116329" },
+  {
+    tag: [t.function(t.variableName), t.function(t.propertyName)],
+    color: "#8250df",
+  },
+  { tag: [t.variableName, t.propertyName], color: "#24292e" },
+  {
+    tag: [t.definition(t.variableName), t.definition(t.propertyName)],
+    color: "#24292e",
+  },
+  { tag: [t.string, t.special(t.string)], color: "#0a3069" },
+  { tag: [t.number, t.integer, t.float], color: "#0550ae" },
+  { tag: [t.bool, t.null, t.atom], color: "#0550ae" },
+  { tag: [t.operator, t.punctuation, t.separator], color: "#24292e" },
+  { tag: t.tagName, color: "#116329" },
+  { tag: t.attributeName, color: "#0550ae" },
+  { tag: t.attributeValue, color: "#0a3069" },
+  { tag: t.heading, color: "#0550ae", fontWeight: "bold" },
+  { tag: [t.link, t.url], color: "#0550ae", textDecoration: "underline" },
+  { tag: t.emphasis, fontStyle: "italic" },
+  { tag: t.strong, fontWeight: "bold" },
+  { tag: [t.meta, t.special(t.variableName)], color: "#8250df" },
+  { tag: t.invalid, color: "#cf222e" },
+  { tag: t.labelName, color: "#8250df" },
+]);
+
+function makeTheme(fontSize, dark = true) {
   const size = Math.max(8, Math.min(48, parseInt(fontSize, 10) || 13));
   const gut = Math.max(10, size - 1);
+  const C = dark
+    ? {
+        bg: "#1e1e1e",
+        fg: "#e0e0e0",
+        gutterBg: "#252526",
+        gutterFg: "#9a9a9a",
+        gutterBorder: "#333",
+        activeLine: "#2a2d2e",
+        activeGutterBg: "#2a2d2e",
+        activeGutterFg: "#d4d4d4",
+        cursor: "#d4d4d4",
+        selection: "#2c5a99",
+        selectionMatch: "#3a3d41",
+        matchingBg: "#1a4a7a",
+        matchingOutline: "#4fc1ff",
+        matchingFg: "#fff",
+        nonmatching: "#f44747",
+        panelsBg: "#1e1e1e",
+        panelsFg: "#ccc",
+        panelsBorder: "#333",
+        inputBg: "#252526",
+        inputFg: "#eee",
+        inputBorder: "#444",
+        btnBg: "#333",
+        btnFg: "#ccc",
+        btnBorder: "#444",
+        btnHoverBg: "#444",
+        btnHoverFg: "#fff",
+        searchMatchBg: "#5a431a",
+        searchMatchOutline: "#ffd966",
+        searchMatchSel: "#7a5a2a",
+        tooltipBg: "#252526",
+        tooltipFg: "#ccc",
+        tooltipBorder: "#333",
+        autocompleteSelBg: "#094771",
+        autocompleteSelFg: "#fff",
+      }
+    : {
+        bg: "#ffffff",
+        fg: "#1f2328",
+        gutterBg: "#f6f8fa",
+        gutterFg: "#6e7781",
+        gutterBorder: "#d0d7de",
+        activeLine: "#f3f4f6",
+        activeGutterBg: "#eaeef2",
+        activeGutterFg: "#1f2328",
+        cursor: "#1f2328",
+        selection: "#b6d7ff",
+        selectionMatch: "#ffe58f",
+        matchingBg: "#cce4f7",
+        matchingOutline: "#0e639c",
+        matchingFg: "#1f2328",
+        nonmatching: "#cf222e",
+        panelsBg: "#f6f8fa",
+        panelsFg: "#1f2328",
+        panelsBorder: "#d0d7de",
+        inputBg: "#ffffff",
+        inputFg: "#1f2328",
+        inputBorder: "#d0d7de",
+        btnBg: "#f3f4f6",
+        btnFg: "#1f2328",
+        btnBorder: "#d0d7de",
+        btnHoverBg: "#e5e7eb",
+        btnHoverFg: "#000",
+        searchMatchBg: "#ffe58f",
+        searchMatchOutline: "#bf8700",
+        searchMatchSel: "#ffd33d",
+        tooltipBg: "#ffffff",
+        tooltipFg: "#1f2328",
+        tooltipBorder: "#d0d7de",
+        autocompleteSelBg: "#cce4f7",
+        autocompleteSelFg: "#000",
+      };
+
   return EditorView.theme(
     {
       "&": {
         height: "100%",
         fontSize: size + "px",
-        backgroundColor: "#1e1e1e",
-        color: "#e0e0e0",
+        backgroundColor: C.bg,
+        color: C.fg,
       },
       ".cm-scroller": {
         overflow: "auto",
@@ -273,58 +381,58 @@ function makeTheme(fontSize) {
       ".cm-content": {
         fontFamily: '"Consolas", "Courier New", monospace',
         padding: "8px 0",
-        caretColor: "#d4d4d4",
+        caretColor: C.cursor,
       },
       ".cm-gutters": {
-        backgroundColor: "#252526",
-        color: "#9a9a9a",
+        backgroundColor: C.gutterBg,
+        color: C.gutterFg,
         border: "none",
-        borderRight: "1px solid #333",
+        borderRight: "1px solid " + C.gutterBorder,
         fontFamily: '"Consolas", "Courier New", monospace',
         fontSize: gut + "px",
       },
       ".cm-activeLineGutter": {
-        backgroundColor: "#2a2d2e",
-        color: "#d4d4d4",
+        backgroundColor: C.activeGutterBg,
+        color: C.activeGutterFg,
       },
       ".cm-activeLine": {
-        backgroundColor: "#2a2d2e",
+        backgroundColor: C.activeLine,
       },
       ".cm-cursor, .cm-dropCursor": {
-        borderLeftColor: "#d4d4d4",
+        borderLeftColor: C.cursor,
         borderLeftWidth: "2px",
       },
       "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
         {
-          backgroundColor: "#2c5a99",
+          backgroundColor: C.selection,
         },
       ".cm-selectionMatch": {
-        backgroundColor: "#3a3d41",
+        backgroundColor: C.selectionMatch,
       },
       ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
-        backgroundColor: "#1a4a7a",
-        outline: "1px solid #4fc1ff",
-        color: "#fff",
+        backgroundColor: C.matchingBg,
+        outline: "1px solid " + C.matchingOutline,
+        color: C.matchingFg,
       },
       ".cm-nonmatchingBracket": {
-        color: "#f44747",
+        color: C.nonmatching,
       },
       "&.cm-focused": { outline: "none" },
 
       ".cm-panels": {
-        backgroundColor: "#1e1e1e",
-        color: "#ccc",
-        borderTop: "1px solid #333",
-        borderBottom: "1px solid #333",
+        backgroundColor: C.panelsBg,
+        color: C.panelsFg,
+        borderTop: "1px solid " + C.panelsBorder,
+        borderBottom: "1px solid " + C.panelsBorder,
         fontFamily: '"Segoe UI", sans-serif',
       },
       ".cm-panels.cm-panels-top": {
-        borderBottom: "1px solid #333",
+        borderBottom: "1px solid " + C.panelsBorder,
       },
       ".cm-panels input, .cm-panels textarea": {
-        backgroundColor: "#252526",
-        color: "#eee",
-        border: "1px solid #444",
+        backgroundColor: C.inputBg,
+        color: C.inputFg,
+        border: "1px solid " + C.inputBorder,
         borderRadius: "3px",
         padding: "4px 8px",
         fontFamily: '"Segoe UI", sans-serif',
@@ -335,9 +443,9 @@ function makeTheme(fontSize) {
         borderColor: "#0e639c",
       },
       ".cm-panels button": {
-        backgroundColor: "#333",
-        color: "#ccc",
-        border: "1px solid #444",
+        backgroundColor: C.btnBg,
+        color: C.btnFg,
+        border: "1px solid " + C.btnBorder,
         borderRadius: "3px",
         padding: "4px 10px",
         cursor: "pointer",
@@ -345,11 +453,11 @@ function makeTheme(fontSize) {
         fontSize: "12px",
       },
       ".cm-panels button:hover": {
-        backgroundColor: "#444",
-        color: "#fff",
+        backgroundColor: C.btnHoverBg,
+        color: C.btnHoverFg,
       },
       ".cm-panels label": {
-        color: "#ccc",
+        color: C.panelsFg,
         fontSize: "12px",
         display: "inline-flex",
         alignItems: "center",
@@ -371,9 +479,9 @@ function makeTheme(fontSize) {
         display: "none",
       },
       ".cm-search .cm-textfield": {
-        backgroundColor: "#1e1e1e",
-        color: "#eee",
-        border: "1px solid #444",
+        backgroundColor: C.inputBg,
+        color: C.inputFg,
+        border: "1px solid " + C.inputBorder,
         borderRadius: "4px",
         padding: "4px 8px",
         fontSize: "12px",
@@ -386,9 +494,9 @@ function makeTheme(fontSize) {
       },
       ".cm-search .cm-button": {
         backgroundImage: "none",
-        backgroundColor: "#333",
-        color: "#ccc",
-        border: "1px solid #444",
+        backgroundColor: C.btnBg,
+        color: C.btnFg,
+        border: "1px solid " + C.btnBorder,
         borderRadius: "4px",
         padding: "4px 10px",
         cursor: "pointer",
@@ -396,15 +504,15 @@ function makeTheme(fontSize) {
         fontFamily: '"Segoe UI", sans-serif',
       },
       ".cm-search .cm-button:hover": {
-        backgroundColor: "#444",
-        color: "#fff",
+        backgroundColor: C.btnHoverBg,
+        color: C.btnHoverFg,
       },
       ".cm-search label": {
         display: "inline-flex",
         alignItems: "center",
         gap: "4px",
         fontSize: "12px",
-        color: "#aaa",
+        color: C.panelsFg,
         cursor: "pointer",
         userSelect: "none",
       },
@@ -416,34 +524,51 @@ function makeTheme(fontSize) {
       ".cm-search button[name=close]": {
         backgroundColor: "transparent",
         border: "none",
-        color: "#888",
+        color: C.panelsFg,
         fontSize: "16px",
         padding: "0 4px",
         marginLeft: "auto",
       },
       ".cm-search button[name=close]:hover": {
-        color: "#fff",
+        color: dark ? "#fff" : "#000",
       },
 
       ".cm-searchMatch": {
-        backgroundColor: "#5a431a",
-        outline: "1px solid #ffd966",
+        backgroundColor: C.searchMatchBg,
+        outline: "1px solid " + C.searchMatchOutline,
       },
       ".cm-searchMatch.cm-searchMatch-selected": {
-        backgroundColor: "#7a5a2a",
+        backgroundColor: C.searchMatchSel,
       },
       ".cm-tooltip": {
-        backgroundColor: "#252526",
-        color: "#ccc",
-        border: "1px solid #333",
+        backgroundColor: C.tooltipBg,
+        color: C.tooltipFg,
+        border: "1px solid " + C.tooltipBorder,
       },
       ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
-        backgroundColor: "#094771",
-        color: "#fff",
+        backgroundColor: C.autocompleteSelBg,
+        color: C.autocompleteSelFg,
       },
     },
-    { dark: true },
+    { dark: !!dark },
   );
+}
+
+function _initialDark() {
+  try {
+    const ds = document.documentElement.dataset.theme;
+    if (ds === "light") return false;
+    if (ds === "dark") return true;
+  } catch {}
+  const pref = (window.ideSettings && window.ideSettings.theme) || "dark";
+  if (pref === "light") return false;
+  if (pref === "dark") return true;
+  try {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    return mq ? mq.matches : true;
+  } catch {
+    return true;
+  }
 }
 
 // ─── Создание ───
@@ -453,15 +578,21 @@ function createEditor(host, opts = {}) {
   const initialTabSize = Number(cfg.editorTabSize) || 2;
   const initialWordWrap = !!cfg.editorWordWrap;
   const initialLineNumbers = cfg.editorLineNumbers !== false;
+  const initialDark = _initialDark();
 
   const languageCompartment = new Compartment();
   const themeCompartment = new Compartment();
+  const highlightCompartment = new Compartment();
   const tabSizeCompartment = new Compartment();
   const lineWrapCompartment = new Compartment();
   const lineNumbersCompartment = new Compartment();
 
   const initialLang = getLanguageForPath(opts.initialPath || "");
-  const bridge = { _programmatic: false };
+  const bridge = {
+    _programmatic: false,
+    _dark: initialDark,
+    _fontSize: initialFontSize,
+  };
 
   const startState = EditorState.create({
     doc: opts.initialText || "",
@@ -475,7 +606,12 @@ function createEditor(host, opts = {}) {
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
       indentOnInput(),
-      syntaxHighlighting(vsCodeHighlight, { fallback: true }),
+      highlightCompartment.of(
+        syntaxHighlighting(
+          initialDark ? vsCodeHighlight : vsCodeLightHighlight,
+          { fallback: true },
+        ),
+      ),
       bracketMatching(),
       closeBrackets(),
       autocompletion(),
@@ -495,7 +631,7 @@ function createEditor(host, opts = {}) {
       ]),
       tabSizeCompartment.of(indentUnit.of(" ".repeat(initialTabSize))),
       lineWrapCompartment.of(initialWordWrap ? EditorView.lineWrapping : []),
-      themeCompartment.of(makeTheme(initialFontSize)),
+      themeCompartment.of(makeTheme(initialFontSize, initialDark)),
       languageCompartment.of(initialLang),
       EditorView.updateListener.of((update) => {
         if (
@@ -522,6 +658,7 @@ function createEditor(host, opts = {}) {
     view,
     languageCompartment,
     themeCompartment,
+    highlightCompartment,
     tabSizeCompartment,
     lineWrapCompartment,
     lineNumbersCompartment,
@@ -546,10 +683,33 @@ function createEditor(host, opts = {}) {
       }
     },
     setFontSize: (px) => {
+      const size = Math.max(8, Math.min(48, parseInt(px, 10) || 13));
+      bridge._fontSize = size;
       bridge._programmatic = true;
       try {
         view.dispatch({
-          effects: themeCompartment.reconfigure(makeTheme(px)),
+          effects: themeCompartment.reconfigure(makeTheme(size, bridge._dark)),
+        });
+      } finally {
+        bridge._programmatic = false;
+      }
+    },
+    setThemeMode: (dark) => {
+      bridge._dark = !!dark;
+      bridge._programmatic = true;
+      try {
+        view.dispatch({
+          effects: [
+            themeCompartment.reconfigure(
+              makeTheme(bridge._fontSize, bridge._dark),
+            ),
+            highlightCompartment.reconfigure(
+              syntaxHighlighting(
+                bridge._dark ? vsCodeHighlight : vsCodeLightHighlight,
+                { fallback: true },
+              ),
+            ),
+          ],
         });
       } finally {
         bridge._programmatic = false;
@@ -661,5 +821,5 @@ window.cm = {
 })();
 
 console.log(
-  "[CM6] Loaded with syntax highlighting for ~15 languages + smali, VS Code Dark+ theme, RU search panel, dynamic fontSize/tabSize/wrap/lineNumbers",
+  "[CM6] Loaded with syntax highlighting, dark/light themes, RU search panel",
 );

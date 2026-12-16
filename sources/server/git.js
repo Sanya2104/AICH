@@ -1,6 +1,5 @@
 // sources/server/git.js
-// Git: чтение статуса, diff, история коммитов + коммит.
-// Чтение — только read-only; коммит — по явному действию пользователя через UI.
+// Git: чтение статуса, diff, история коммитов + коммит + синхронизация.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -57,6 +56,67 @@ async function getBranch(root) {
   } catch {
     return "(no commits yet)";
   }
+}
+
+// ═══ Состояние синхронизации с remote ═══
+// Возвращает { hasRemote, hasUpstream, ahead, behind, unpushed }.
+//   ahead    — коммиты впереди upstream (при hasUpstream).
+//   behind   — коммиты позади upstream (при hasUpstream).
+//   unpushed — коммиты, не достижимые из любых remote-tracking веток
+//              (при hasRemote, но без upstream) — первый push.
+async function getGitSyncInfo(root) {
+  const info = {
+    hasRemote: false,
+    hasUpstream: false,
+    ahead: 0,
+    behind: 0,
+    unpushed: 0,
+  };
+
+  try {
+    const r = await gitRun(root, ["remote"]);
+    info.hasRemote = !!r.stdout.trim();
+  } catch {
+    return info;
+  }
+  if (!info.hasRemote) return info;
+
+  try {
+    const u = await gitRun(root, [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}",
+    ]);
+    info.hasUpstream = !!u.stdout.trim();
+  } catch {
+    info.hasUpstream = false;
+  }
+
+  try {
+    if (info.hasUpstream) {
+      const a = await gitRun(root, ["rev-list", "--count", "@{u}..HEAD"]);
+      info.ahead = parseInt(a.stdout.trim(), 10) || 0;
+      const b = await gitRun(root, ["rev-list", "--count", "HEAD..@{u}"]);
+      info.behind = parseInt(b.stdout.trim(), 10) || 0;
+    } else {
+      // Есть remote, но текущая ветка не имеет upstream —
+      // считаем все локальные коммиты, не лежащие ни в одной
+      // remote-tracking ветке (первый push -u origin HEAD).
+      const c = await gitRun(root, [
+        "rev-list",
+        "--count",
+        "--all",
+        "--not",
+        "--remotes",
+      ]);
+      info.unpushed = parseInt(c.stdout.trim(), 10) || 0;
+    }
+  } catch {
+    // best effort
+  }
+
+  return info;
 }
 
 function parsePorcelainStatus(porcelain) {
@@ -119,11 +179,26 @@ export async function getGitStatus(root) {
       branch: "",
       files: [],
       gitAvailable: false,
+      hasRemote: false,
+      hasUpstream: false,
+      ahead: 0,
+      behind: 0,
+      unpushed: 0,
     };
   }
 
   if (!(await isGitRepo(root))) {
-    return { isRepo: false, branch: "", files: [], gitAvailable: true };
+    return {
+      isRepo: false,
+      branch: "",
+      files: [],
+      gitAvailable: true,
+      hasRemote: false,
+      hasUpstream: false,
+      ahead: 0,
+      behind: 0,
+      unpushed: 0,
+    };
   }
 
   const branch = await getBranch(root);
@@ -139,7 +214,19 @@ export async function getGitStatus(root) {
 
   files.sort((a, b) => a.path.localeCompare(b.path));
 
-  return { isRepo: true, branch, files, gitAvailable: true };
+  const sync = await getGitSyncInfo(root);
+
+  return {
+    isRepo: true,
+    branch,
+    files,
+    gitAvailable: true,
+    hasRemote: sync.hasRemote,
+    hasUpstream: sync.hasUpstream,
+    ahead: sync.ahead,
+    behind: sync.behind,
+    unpushed: sync.unpushed,
+  };
 }
 
 function buildUntrackedDiff(content) {
@@ -252,12 +339,6 @@ export async function getGitLog(root, limit = 50) {
 }
 
 // ═══ КОММИТ ═══
-// gitCommit(root, message, paths):
-//   1. git add -- <paths>
-//   2. git commit -m <message> -- <paths>  (только указанные пути)
-//   3. git rev-parse --short HEAD → короткий хеш
-//
-// Возвращает { ok, hash, message, stdout }. Бросает Error с понятным текстом при проблемах.
 export async function gitCommit(root, message, paths) {
   if (!root) throw new Error("Не указан корень проекта");
 
@@ -294,7 +375,6 @@ export async function gitCommit(root, message, paths) {
     throw new Error("Не выбрано ни одного валидного файла для коммита.");
   }
 
-  // 1) stage
   try {
     await gitRun(root, ["add", "--", ...cleanPaths]);
   } catch (e) {
@@ -302,7 +382,6 @@ export async function gitCommit(root, message, paths) {
     throw new Error("Не удалось добавить файлы в индекс: " + errText);
   }
 
-  // 2) commit only those paths
   let commitOut = "";
   try {
     const r = await gitRun(root, ["commit", "-m", msg, "--", ...cleanPaths]);
@@ -328,7 +407,6 @@ export async function gitCommit(root, message, paths) {
     throw new Error("Ошибка коммита: " + errText);
   }
 
-  // 3) hash (best effort)
   let hash = "";
   try {
     const { stdout } = await gitRun(root, ["rev-parse", "--short", "HEAD"]);
@@ -336,4 +414,110 @@ export async function gitCommit(root, message, paths) {
   } catch {}
 
   return { ok: true, hash, message: msg, stdout: commitOut };
+}
+
+// ═══ СИНХРОНИЗАЦИЯ ═══
+export async function gitSync(root) {
+  if (!root) throw new Error("Не указан корень проекта");
+
+  if (!(await checkGitAvailable())) {
+    throw new Error(
+      "git не установлен в системе. Установите git и добавьте в PATH.",
+    );
+  }
+  if (!(await isGitRepo(root))) {
+    throw new Error(
+      "Проект не является git-репозиторием. Выполните 'git init' в корне проекта.",
+    );
+  }
+
+  const results = [];
+
+  try {
+    const r = await gitRun(root, ["fetch", "--all", "--prune"]);
+    results.push("fetch: OK" + (r.stdout ? "\n" + r.stdout.trim() : ""));
+  } catch (e) {
+    const errText = (e.stderr || e.message || "").trim();
+    if (
+      /no remote|does not appear to be a git repository|Could not read from remote/i.test(
+        errText,
+      )
+    ) {
+      throw new Error(
+        "Нет настроенного удалённого репозитория (remote).\n" +
+          "Добавьте origin:\n  git remote add origin <url>\n  git push -u origin HEAD",
+      );
+    }
+    throw new Error("git fetch: " + errText);
+  }
+
+  let hasUpstream = false;
+  try {
+    await gitRun(root, [
+      "rev-parse",
+      "--abbrev-ref",
+      "--symbolic-full-name",
+      "@{u}",
+    ]);
+    hasUpstream = true;
+  } catch {
+    hasUpstream = false;
+  }
+
+  if (hasUpstream) {
+    try {
+      const r = await gitRun(root, ["pull", "--rebase"]);
+      results.push("pull: OK" + (r.stdout ? "\n" + r.stdout.trim() : ""));
+    } catch (e) {
+      const errText = (e.stderr || e.message || "").trim();
+      if (/CONFLICT|could not apply|Resolve all conflicts/i.test(errText)) {
+        try {
+          await gitRun(root, ["rebase", "--abort"]);
+        } catch {}
+        throw new Error(
+          "Конфликт при pull --rebase. Rebase прерван, изменения не применены.\n" +
+            errText,
+        );
+      }
+      throw new Error("git pull: " + errText);
+    }
+
+    try {
+      const r = await gitRun(root, ["push"]);
+      results.push("push: OK" + (r.stdout ? "\n" + r.stdout.trim() : ""));
+    } catch (e) {
+      const errText = (e.stderr || e.message || "").trim();
+      if (/has no upstream branch|set-upstream/i.test(errText)) {
+        const r = await gitRun(root, ["push", "-u", "origin", "HEAD"]);
+        results.push(
+          "push -u origin HEAD: OK" + (r.stdout ? "\n" + r.stdout.trim() : ""),
+        );
+      } else {
+        throw new Error("git push: " + errText);
+      }
+    }
+  } else {
+    try {
+      const r = await gitRun(root, ["push", "-u", "origin", "HEAD"]);
+      results.push(
+        "push -u origin HEAD: OK" + (r.stdout ? "\n" + r.stdout.trim() : ""),
+      );
+    } catch (e) {
+      const errText = (e.stderr || e.message || "").trim();
+      if (
+        /does not appear to be a git repository|No such remote|origin/i.test(
+          errText,
+        )
+      ) {
+        throw new Error(
+          "Нет удалённого репозитория origin.\n" +
+            "Настройте remote:\n  git remote add origin <url>\n  git push -u origin HEAD\n\n" +
+            errText,
+        );
+      }
+      throw new Error("git push: " + errText);
+    }
+  }
+
+  return { ok: true, output: results.join("\n\n") };
 }

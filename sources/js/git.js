@@ -1,5 +1,9 @@
 // sources/js/git.js
-// Раздел Git: список изменённых файлов + чекбоксы, diff, история, КОММИТ.
+// Раздел Git: список изменённых файлов + чекбоксы, diff, история, КОММИТ, СИНХРОНИЗАЦИЯ.
+// Видимость формы коммита и кнопки синхронизации управляется состоянием репо:
+//   - files.length > 0                       → показать форму коммита
+//   - hasRemote && (ahead > 0 || unpushed>0) → показать кнопку синхронизации
+//   - если оба условия ложны                → скрыть всю секцию
 
 let gitStatusCache = null;
 let gitSelectedPath = null;
@@ -48,17 +52,29 @@ function clearGitView() {
   updateGitBadge();
 }
 
-// ═══ Форма коммита ═══
+// ═══ Форма коммита + кнопка синхронизации ═══
 
 function renderGitCommitSection() {
   const section = document.getElementById("gitCommitSection");
   if (!section) return;
-  const show =
-    gitStatusCache &&
-    gitStatusCache.isRepo &&
-    Array.isArray(gitStatusCache.files) &&
-    gitStatusCache.files.length > 0;
-  section.style.display = show ? "" : "none";
+
+  const isRepo = !!(gitStatusCache && gitStatusCache.isRepo);
+  const files =
+    isRepo && Array.isArray(gitStatusCache.files) ? gitStatusCache.files : [];
+  const hasChanges = files.length > 0;
+  const ahead = isRepo ? Number(gitStatusCache.ahead) || 0 : 0;
+  const unpushed = isRepo ? Number(gitStatusCache.unpushed) || 0 : 0;
+  const hasRemote = isRepo ? !!gitStatusCache.hasRemote : false;
+  const showSync = hasRemote && (ahead > 0 || unpushed > 0);
+
+  const formEl = document.getElementById("gitCommitForm");
+  if (formEl) formEl.style.display = hasChanges ? "" : "none";
+
+  const syncBlockEl = document.getElementById("gitSyncBlock");
+  if (syncBlockEl) syncBlockEl.style.display = showSync ? "" : "none";
+
+  section.style.display = hasChanges || showSync ? "" : "none";
+
   updateCommitButtonState();
   updateCommitSelectAllLabel();
 }
@@ -116,19 +132,51 @@ async function doGitCommit() {
       btn.textContent = origText;
       return;
     }
-    const d = res.data || {};
     if (msgEl) msgEl.value = "";
     gitSelectedFiles.clear();
-    btn.textContent = "✓ Готово";
-    setTimeout(() => {
-      btn.textContent = origText;
-      updateCommitButtonState();
-    }, 1500);
+    // После коммита обновляем git-status: files станет пустым,
+    // ahead/unpushed > 0 → форма коммита скроется, покажется Sync.
     await refreshGit();
   } catch (e) {
     showAlert("Ошибка: " + (e.message || e));
     btn.disabled = false;
     btn.textContent = origText;
+  }
+}
+
+async function doGitSync() {
+  if (!currentRoot) return;
+  const btn = document.getElementById("gitSyncBtn");
+  const origText = btn ? btn.textContent : "🔄 Синхронизировать изменения";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Синхронизация…";
+  }
+  try {
+    const res = await window.ipcCall("git-sync", { root: currentRoot });
+    if (!res.ok) {
+      showAlert("Ошибка синхронизации:\n" + res.data, {
+        title: "Git Sync",
+        type: "error",
+      });
+    } else {
+      const d = res.data || {};
+      showAlert("Синхронизация выполнена.\n\n" + (d.output || ""), {
+        title: "Git Sync",
+        type: "success",
+      });
+      await refreshGit();
+    }
+  } catch (e) {
+    showAlert("Ошибка синхронизации: " + (e.message || e), {
+      title: "Git Sync",
+      type: "error",
+    });
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
   }
 }
 
@@ -227,7 +275,6 @@ async function refreshGit() {
     gitStatusCache = res.data;
     if (!Array.isArray(gitStatusCache.files)) gitStatusCache.files = [];
 
-    // Сохраняем выбранные файлы, но только те, что ещё существуют в статусе
     const validPaths = new Set(gitStatusCache.files.map((f) => f.path));
     gitSelectedFiles = new Set(
       [...gitSelectedFiles].filter((p) => validPaths.has(p)),
@@ -424,7 +471,6 @@ function renderGitFiles() {
       "git-file-item" + (f.path === gitSelectedPath ? " selected" : "");
     item.dataset.path = f.path;
 
-    // Чекбокс для выбора файла в коммит
     const cb = document.createElement("input");
     cb.type = "checkbox";
     cb.className = "git-file-checkbox";
@@ -618,6 +664,9 @@ function renderGitDiff(container, diffText) {
   const commitBtn = document.getElementById("gitCommitBtn");
   if (commitBtn) commitBtn.addEventListener("click", doGitCommit);
 
+  const syncBtn = document.getElementById("gitSyncBtn");
+  if (syncBtn) syncBtn.addEventListener("click", doGitSync);
+
   const commitMsg = document.getElementById("gitCommitMessage");
   if (commitMsg) {
     commitMsg.addEventListener("input", updateCommitButtonState);
@@ -641,3 +690,4 @@ window.clearGitView = clearGitView;
 window.updateGitBadge = updateGitBadge;
 window.toggleGitHistory = toggleGitHistory;
 window.doGitCommit = doGitCommit;
+window.doGitSync = doGitSync;

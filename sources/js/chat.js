@@ -52,10 +52,6 @@ function resizeChatInput() {
   updateTokenCounter();
 }
 
-// Чип контекста: показывает, какой открытый файл будет передан ИИ.
-// В агентном режиме файл не прикладывается — чип скрыт.
-// ФИКС: для картинок чип НЕ показываем — код картинки ИИ не передаётся
-//   (getEditorValue() вернул бы содержимое старого textarea).
 function updateChatAttachChip() {
   const chip = document.getElementById("chatAttachChip");
   if (!chip) return;
@@ -106,9 +102,6 @@ async function restartApp() {
 }
 
 // ============ Самопроверка AICH ============
-// Ручной запуск встроенной самопроверки из тулбара. Результат — в чат,
-// чтобы отчёт был виден и сохранёлся в истории сессии.
-
 async function runSelftestFromUI(only = null) {
   const btn = document.getElementById("selftestBtn");
   if (busy) return;
@@ -123,29 +116,36 @@ async function runSelftestFromUI(only = null) {
       btn.textContent = "🔬 Проверить";
       btn.classList.add(res.ok ? "ok" : "fail");
       setTimeout(() => btn.classList.remove("ok", "fail"), 6000);
+      btn.disabled = false;
     }
     if (!res.ok) {
-      addMessage(
-        "assistant",
-        "🔬 " + (res.data?.text || "Самопроверка не вернула отчёт"),
-        { isError: true },
-      );
+      const text = res.data?.text || "Самопроверка не вернула отчёт";
+      addMessage("assistant", "🔬 " + text, { isError: true });
+      showAlert(text, { title: "Самопроверка AICH — ошибка", type: "error" });
       return;
     }
     const d = res.data || {};
+    const groups = (d.groups || []).map((g) => g.name).join(", ");
+    const summary =
+      `🔬 Самопроверка пройдена — ${d.passed} проверок, ${d.skipped || 0} пропущено.\n\n` +
+      `Группы: ${groups}`;
     addMessage(
       "assistant",
       `🔬 **Самопроверка пройдена** — ${d.passed} проверок, ${d.skipped || 0} пропущено.\n\n` +
         "Группы: " +
-        (d.groups || []).map((g) => g.name).join(", ") +
+        groups +
         "\n\nПолный отчёт доступен агенту действием `selftest`.",
     );
+    showAlert(summary, { title: "Самопроверка AICH", type: "success" });
   } catch (e) {
     if (btn) {
       btn.disabled = false;
       btn.textContent = "🔬 Проверить";
     }
-    showAlert("Самопроверка не запустилась: " + (e.message || e));
+    showAlert("Самопроверка не запустилась: " + (e.message || e), {
+      title: "Самопроверка AICH",
+      type: "error",
+    });
   }
 }
 
@@ -195,8 +195,6 @@ function escapeHtml(s) {
 function safeMarkdownUrl(url) {
   const u = String(url || "").trim();
   if (!u) return null;
-  // Запрещаем кавычки/пробелы/управляющие символы: url уже прошёл escapeHtml,
-  // но &quot; внутри href="..." браузер декодирует обратно в кавычку.
   if (
     /[\s"'<>`\u0000-\u001f\u007f]/.test(u) ||
     /&quot;|&#39;|&lt;|&gt;/i.test(u)
@@ -321,16 +319,12 @@ function renderMarkdown(text) {
 
   for (let i = 0; i < codeBlocks.length; i++) {
     const block = codeBlocks[i];
-    // Функция-заменитель обязательна: в строке-заменителе $&, $', $$, $1
-    // интерпретируются спец. образом и портят код с $-последовательностями.
     src = src.replace(`\x00CODE${i}\x00`, () => block);
   }
 
   return src;
 }
 
-// Обходит все <pre> внутри контейнера, добавляет заголовок с языком
-// и кнопку «Копировать». Оборачивает в .code-block-inner.
 function enhanceCodeBlocks(container) {
   if (!container) return;
   container.querySelectorAll("pre").forEach((pre) => {
@@ -503,7 +497,6 @@ function renderMessage(msg, idx) {
   if (msg.role === "user" && editingMessageIdx === idx)
     el.classList.add("editing");
 
-  // --- Inline-редактор для user ---
   if (msg.role === "user" && editingMessageIdx === idx) {
     const wrap = document.createElement("div");
     wrap.className = "msg-edit-wrap";
@@ -551,9 +544,6 @@ function renderMessage(msg, idx) {
     return el;
   }
 
-  // --- Мета-строка: тихий подвал в стиле Koda ---
-  // Assistant: «🤖 AI · model · Provider ————— время» (время справа)
-  // User: «Вы · время»
   const meta = document.createElement("div");
   meta.className = "meta";
   const timeStr = msg.timestamp
@@ -592,7 +582,6 @@ function renderMessage(msg, idx) {
   }
   el.appendChild(meta);
 
-  // --- Thinking block (💭 Размышления) ---
   const showReasoning = !(
     window.ideSettings && window.ideSettings.showReasoning === false
   );
@@ -609,7 +598,6 @@ function renderMessage(msg, idx) {
     el.appendChild(details);
   }
 
-  // --- Основной контент ---
   const body = document.createElement("div");
   body.className = "content";
   if (msg.role === "user" || msg.isError) {
@@ -626,7 +614,6 @@ function renderMessage(msg, idx) {
     enhanceCodeBlocks(body);
   }
 
-  // --- Progress log (🛠 Шаги) ---
   if (hasLogs) {
     const logWrap = document.createElement("details");
     logWrap.className = "progress-log-details";
@@ -683,7 +670,6 @@ function renderMessage(msg, idx) {
 
   el.appendChild(body);
 
-  // --- Файлы ---
   if (msg.filesUsed && msg.filesUsed.length) {
     const fu = document.createElement("div");
     fu.className = "files-used";
@@ -691,7 +677,6 @@ function renderMessage(msg, idx) {
     el.appendChild(fu);
   }
 
-  // --- Кнопки действий (сверху; под сообщением — только тихая мета-строка) ---
   if (msg.role === "user" && !msg.isPending && idx >= 0) {
     const actions = document.createElement("div");
     actions.className = "msg-actions msg-actions-top";

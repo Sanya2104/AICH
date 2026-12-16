@@ -1,14 +1,35 @@
 // sources/js/editor-tabs.js
 // Вкладки редактора: рендер таб-бара, сохранение/восстановление состояния
 // вкладки, переключение, закрытие, открытие файла с диска.
+// Плюс: стрелки прокрутки, скрытый скроллбар, wheel-прокрутка.
+
+function updateTabBarNavState() {
+  const prev = document.getElementById("editorTabPrev");
+  const next = document.getElementById("editorTabNext");
+  if (!editorTabBar) return;
+  const max = Math.max(0, editorTabBar.scrollWidth - editorTabBar.clientWidth);
+  const hasOverflow = max > 1;
+  if (prev) prev.disabled = !hasOverflow || editorTabBar.scrollLeft <= 0;
+  if (next) next.disabled = !hasOverflow || editorTabBar.scrollLeft >= max - 1;
+}
+
+function scrollTabsBy(dx) {
+  if (!editorTabBar) return;
+  editorTabBar.scrollLeft += dx;
+  updateTabBarNavState();
+}
 
 function renderTabBar() {
   if (!editorTabBar) return;
+  const wrap = document.getElementById("editorTabBarWrap");
   if (!openTabs.length) {
+    if (wrap) wrap.style.display = "none";
     editorTabBar.style.display = "none";
     editorTabBar.innerHTML = "";
+    updateTabBarNavState();
     return;
   }
+  if (wrap) wrap.style.display = "";
   editorTabBar.style.display = "";
   editorTabBar.innerHTML = "";
   for (let i = 0; i < openTabs.length; i++) {
@@ -53,7 +74,9 @@ function renderTabBar() {
   requestAnimationFrame(() => {
     const active = editorTabBar.querySelector(".editor-tab.active");
     if (active) active.scrollIntoView({ block: "nearest", inline: "nearest" });
+    updateTabBarNavState();
   });
+  setTimeout(updateTabBarNavState, 0);
 }
 
 function saveCurrentTabState() {
@@ -218,3 +241,44 @@ async function openFile(relPath, opts = {}) {
     if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
   });
 }
+
+// ═══ Прокрутка таб-бара: стрелки + wheel ═══
+(function setupEditorTabNav() {
+  const prev = document.getElementById("editorTabPrev");
+  const next = document.getElementById("editorTabNext");
+
+  if (prev) {
+    prev.addEventListener("click", () => {
+      const step = Math.max(120, (editorTabBar?.clientWidth || 300) * 0.7);
+      scrollTabsBy(-step);
+    });
+  }
+  if (next) {
+    next.addEventListener("click", () => {
+      const step = Math.max(120, (editorTabBar?.clientWidth || 300) * 0.7);
+      scrollTabsBy(step);
+    });
+  }
+
+  if (editorTabBar) {
+    editorTabBar.addEventListener(
+      "wheel",
+      (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+          editorTabBar.scrollLeft += e.deltaY;
+          e.preventDefault();
+        } else if (e.deltaX) {
+          editorTabBar.scrollLeft += e.deltaX;
+          e.preventDefault();
+        }
+      },
+      { passive: false },
+    );
+    editorTabBar.addEventListener("scroll", updateTabBarNavState, {
+      passive: true,
+    });
+  }
+
+  window.addEventListener("resize", updateTabBarNavState);
+  setTimeout(updateTabBarNavState, 0);
+})();
