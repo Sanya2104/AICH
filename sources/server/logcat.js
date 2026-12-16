@@ -1,0 +1,302 @@
+// sources/server/logcat.js
+// Logcat: список устройств через `adb devices -l` и потоковый `adb logcat`.
+// Поддерживает автопоиск adb (PATH, ANDROID_HOME, стандартные пути) и
+// явный путь из настроек IDE (payload.adbPath).
+
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
+import path from "node:path";
+import os from "node:os";
+import { access, constants } from "node:fs/promises";
+import { decodeShellChunk } from "./shell-output.js";
+
+const execFileP = promisify(execFile);
+
+const LOGCAT_FLUSH_MS = 100;
+const LOGCAT_FLUSH_LINES = 200;
+
+// ─── Резолв пути к adb ───
+
+let _adbPathCache = null;
+let _adbPathCacheExplicit = null;
+
+function adbBinaryName() {
+  return process.platform === "win32" ? "adb.exe" : "adb";
+}
+
+async function fileExists(p) {
+  if (!p) return false;
+  try {
+    await access(p, constants.F_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function commonAdbCandidates() {
+  const name = adbBinaryName();
+  const list = [];
+  const home = os.homedir();
+
+  for (const envName of ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
+    const v = process.env[envName];
+    if (v) list.push(path.join(v, "platform-tools", name));
+  }
+
+  if (process.platform === "win32") {
+    const localAppData =
+      process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    const programFiles = process.env.ProgramFiles || "C:\\Program Files";
+    const programFilesX86 =
+      process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+    list.push(
+      path.join(localAppData, "Android", "Sdk", "platform-tools", name),
+      path.join(
+        home,
+        "AppData",
+        "Local",
+        "Android",
+        "Sdk",
+        "platform-tools",
+        name,
+      ),
+      "C:\\Android\\platform-tools\\adb.exe",
+      "C:\\platform-tools\\adb.exe",
+      "C:\\adb\\adb.exe",
+      path.join(programFiles, "Android", "platform-tools", name),
+      path.join(programFilesX86, "Android", "platform-tools", name),
+    );
+  } else if (process.platform === "darwin") {
+    list.push(
+      path.join(home, "Library", "Android", "sdk", "platform-tools", name),
+      "/usr/local/bin/adb",
+      "/opt/homebrew/bin/adb",
+    );
+  } else {
+    list.push(
+      path.join(home, "Android", "Sdk", "platform-tools", name),
+      "/usr/local/bin/adb",
+      "/usr/bin/adb",
+      "/opt/android-sdk/platform-tools/adb",
+      "/snap/bin/adb",
+    );
+  }
+  return list;
+}
+
+async function resolveAdbPath(explicitPath) {
+  const exp = String(explicitPath || "").trim();
+
+  if (exp !== _adbPathCacheExplicit) {
+    _adbPathCache = null;
+    _adbPathCacheExplicit = exp;
+  }
+  if (_adbPathCache) return _adbPathCache;
+
+  if (exp) {
+    if (await fileExists(exp)) {
+      _adbPathCache = exp;
+      return exp;
+    }
+    if (process.platform === "win32" && !/\.exe$/i.test(exp)) {
+      if (await fileExists(exp + ".exe")) {
+        _adbPathCache = exp + ".exe";
+        return _adbPathCache;
+      }
+    }
+    throw new Error(
+      `Указанный путь к adb не существует: ${exp}\n` +
+        `Проверьте «Настройки → Android» (поле «Путь к adb»).`,
+    );
+  }
+
+  for (const c of commonAdbCandidates()) {
+    if (await fileExists(c)) {
+      _adbPathCache = c;
+      return c;
+    }
+  }
+
+  try {
+    await execFileP(adbBinaryName(), ["version"], {
+      windowsHide: true,
+      timeout: 3000,
+    });
+    _adbPathCache = adbBinaryName();
+    return _adbPathCache;
+  } catch (e) {
+    if (e && e.code && e.code !== "ENOENT") {
+      _adbPathCache = adbBinaryName();
+      return _adbPathCache;
+    }
+  }
+
+  const checked = commonAdbCandidates()
+    .map((p) => "  " + p)
+    .join("\n");
+  throw new Error(
+    "adb не найден в PATH и стандартных местах Android SDK.\n\n" +
+      "Проверены пути:\n" +
+      checked +
+      "\n  и PATH.\n\n" +
+      "Решения:\n" +
+      "  1. Установите Android platform-tools и добавьте папку platform-tools в PATH,\n" +
+      "  2. или откройте «Настройки → Android» и укажите путь к adb.exe вручную.",
+  );
+}
+
+// ─── Список устройств ───
+
+function execAdb(adbPath, args, timeoutMs) {
+  return execFileP(adbPath, args, {
+    windowsHide: true,
+    timeout: timeoutMs,
+  });
+}
+
+export async function listAdbDevices(opts = {}) {
+  const adb = await resolveAdbPath(opts.adbPath);
+
+  try {
+    await execAdb(adb, ["version"], 3000);
+  } catch (e) {
+    throw new Error(
+      "Не удалось запустить adb (" + adb + "): " + (e.message || e),
+    );
+  }
+
+  let stdout;
+  try {
+    const r = await execAdb(adb, ["devices", "-l"], 5000);
+    stdout = r.stdout || "";
+  } catch (e) {
+    throw new Error(
+      "adb devices: " + ((e.stderr || e.message || "").trim() || e),
+    );
+  }
+
+  const lines = stdout.split("\n").slice(1);
+  const devices = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    const parts = line.split(/\s+/);
+    if (parts.length < 2) continue;
+    const serial = parts[0];
+    const state = parts[1];
+    let model = "";
+    for (let i = 2; i < parts.length; i++) {
+      if (parts[i].startsWith("model:")) {
+        model = parts[i].slice("model:".length);
+        break;
+      }
+    }
+    devices.push({ serial, state, model });
+  }
+  return devices;
+}
+
+// ─── Потоковый logcat ───
+
+export async function runLogcat(opts, job, progress) {
+  const serial = String((opts && opts.serial) || "").trim();
+  if (!serial) throw new Error("Не выбрано устройство.");
+  const adb = await resolveAdbPath(opts && opts.adbPath);
+  const args = ["-s", serial, "logcat", "-v", "threadtime"];
+
+  return new Promise((resolve, reject) => {
+    let proc;
+    try {
+      proc = spawn(adb, args, { windowsHide: true });
+    } catch (e) {
+      reject(new Error("Не удалось запустить adb: " + e.message));
+      return;
+    }
+    job.proc = proc;
+
+    let aborted = false;
+    let pendingLines = [];
+    let flushTimer = null;
+    let buf = "";
+
+    const flush = () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      if (!pendingLines.length) return;
+      progress("logcat-output", pendingLines.join("\n") + "\n");
+      pendingLines = [];
+    };
+
+    const scheduleFlush = () => {
+      if (!flushTimer) {
+        flushTimer = setTimeout(flush, LOGCAT_FLUSH_MS);
+      }
+    };
+
+    const onAbort = () => {
+      aborted = true;
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
+      try {
+        if (process.platform === "win32") {
+          spawn("taskkill", ["/pid", proc.pid, "/T", "/F"], {
+            windowsHide: true,
+          });
+        } else {
+          proc.kill("SIGKILL");
+        }
+      } catch {}
+    };
+
+    if (job.controller) {
+      if (job.controller.signal.aborted) onAbort();
+      else
+        job.controller.signal.addEventListener("abort", onAbort, {
+          once: true,
+        });
+    }
+
+    const handleData = (chunk) => {
+      buf += decodeShellChunk(chunk);
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      if (!lines.length) return;
+      for (const l of lines) pendingLines.push(l);
+      if (pendingLines.length >= LOGCAT_FLUSH_LINES) flush();
+      else scheduleFlush();
+    };
+
+    proc.stdout?.on("data", handleData);
+    proc.stderr?.on("data", handleData);
+
+    proc.on("close", (code) => {
+      job.proc = null;
+      if (job.controller) {
+        try {
+          job.controller.signal.removeEventListener("abort", onAbort);
+        } catch {}
+      }
+      if (buf) {
+        pendingLines.push(buf);
+        buf = "";
+      }
+      flush();
+      resolve({ ok: true, stopped: aborted, exitCode: code });
+    });
+
+    proc.on("error", (e) => {
+      job.proc = null;
+      if (job.controller) {
+        try {
+          job.controller.signal.removeEventListener("abort", onAbort);
+        } catch {}
+      }
+      reject(new Error("Ошибка adb: " + e.message));
+    });
+  });
+}

@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="sources/styles/git.css?v=8" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=3" />
     <link rel="stylesheet" href="sources/styles/terminal.css?v=1" />
+    <link rel="stylesheet" href="sources/styles/logcat.css?v=2" />
     <link rel="stylesheet" href="sources/styles/themes.css?v=3" />
 
     <script type="importmap">
@@ -151,6 +152,10 @@
           <button class="rail-btn" data-section="terminal" title="Терминал">
             <span class="rail-icon">💻</span>
             <span class="rail-label">Терминал</span>
+          </button>
+          <button class="rail-btn" data-section="logcat" title="Logcat">
+            <span class="rail-icon">📋</span>
+            <span class="rail-label">Logcat</span>
           </button>
           <button class="rail-btn" data-section="agent" title="ИИ агент">
             <span class="rail-icon">🤖</span>
@@ -584,6 +589,159 @@
                   ■ Остановить
                 </button>
               </div>
+            </div>
+          </section>
+
+          <section class="section" id="section-logcat" data-section="logcat">
+            <div class="logcat-panel">
+              <div class="logcat-toolbar">
+                <div
+                  id="logcatDeviceSelect"
+                  class="dd dd-logcat-device"
+                  data-value=""
+                  title="Устройство"
+                >
+                  <button
+                    type="button"
+                    class="dd-btn"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                  >
+                    <span class="dd-label">Загрузка…</span>
+                    <span class="dd-arrow">▾</span>
+                  </button>
+                  <div class="dd-menu" role="listbox"></div>
+                </div>
+                <button
+                  id="logcatRefreshBtn"
+                  class="logcat-btn"
+                  type="button"
+                  title="Обновить список устройств"
+                >
+                  ↻
+                </button>
+                <span class="logcat-sep"></span>
+                <div
+                  id="logcatMinLevel"
+                  class="dd dd-logcat-level"
+                  data-value="I"
+                  title="Минимальный уровень"
+                >
+                  <button
+                    type="button"
+                    class="dd-btn"
+                    aria-haspopup="listbox"
+                    aria-expanded="false"
+                  >
+                    <span class="dd-label">I · Info</span>
+                    <span class="dd-arrow">▾</span>
+                  </button>
+                  <div class="dd-menu" role="listbox">
+                    <button
+                      type="button"
+                      class="dd-item"
+                      data-value="V"
+                      role="option"
+                    >
+                      V · Verbose
+                    </button>
+                    <button
+                      type="button"
+                      class="dd-item"
+                      data-value="D"
+                      role="option"
+                    >
+                      D · Debug
+                    </button>
+                    <button
+                      type="button"
+                      class="dd-item selected"
+                      data-value="I"
+                      role="option"
+                    >
+                      I · Info
+                    </button>
+                    <button
+                      type="button"
+                      class="dd-item"
+                      data-value="W"
+                      role="option"
+                    >
+                      W · Warn
+                    </button>
+                    <button
+                      type="button"
+                      class="dd-item"
+                      data-value="E"
+                      role="option"
+                    >
+                      E · Error
+                    </button>
+                    <button
+                      type="button"
+                      class="dd-item"
+                      data-value="F"
+                      role="option"
+                    >
+                      F · Fatal
+                    </button>
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  id="logcatTagFilter"
+                  class="logcat-input"
+                  placeholder="Tag (contains)…"
+                  title="Фильтр по тегу (подстрока, без учёта регистра)"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <input
+                  type="text"
+                  id="logcatTextFilter"
+                  class="logcat-input"
+                  placeholder="Текст в сообщении…"
+                  title="Фильтр по тексту сообщения (подстрока)"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <span class="logcat-spacer"></span>
+                <button
+                  id="logcatStartBtn"
+                  class="logcat-btn logcat-btn-start"
+                  type="button"
+                  title="Запустить поток logcat"
+                >
+                  ▶ Старт
+                </button>
+                <button
+                  id="logcatStopBtn"
+                  class="logcat-btn logcat-btn-stop"
+                  type="button"
+                  title="Остановить поток"
+                  disabled
+                >
+                  ■ Стоп
+                </button>
+                <button
+                  id="logcatPauseBtn"
+                  class="logcat-btn"
+                  type="button"
+                  title="Пауза отображения (поток продолжает идти в буфер)"
+                >
+                  ⏸ Пауза
+                </button>
+                <button
+                  id="logcatClearBtn"
+                  class="logcat-btn"
+                  type="button"
+                  title="Очистить буфер"
+                >
+                  🗑️ Очистить
+                </button>
+              </div>
+              <div class="logcat-output" id="logcatOutput"></div>
+              <div class="logcat-status" id="logcatStatus">Готов к запуску</div>
             </div>
           </section>
 
@@ -1141,7 +1299,7 @@
     ></div>
 
     <script src="sources/js/highlight.min.js?v=4"></script>
-    <script src="sources/js/core.js?v=26"></script>
+    <script src="sources/js/core.js?v=27"></script>
     <script src="sources/js/dialogs.js?v=2"></script>
     <script src="sources/js/editor.js?v=16"></script>
     <script src="sources/js/editor-tabs.js?v=6"></script>
@@ -1162,11 +1320,12 @@
     <script src="sources/js/palette.js?v=7"></script>
     <script src="sources/js/sessions.js?v=8"></script>
     <script src="sources/js/shortcuts.js?v=16"></script>
-    <script src="sources/js/layout.js?v=7"></script>
+    <script src="sources/js/layout.js?v=8"></script>
     <script src="sources/js/ide-settings.js?v=9"></script>
     <script src="sources/js/theme.js?v=1"></script>
     <script src="sources/js/terminal.js?v=1"></script>
-    <script src="sources/js/boot.js?v=11"></script>
+    <script src="sources/js/logcat.js?v=2"></script>
+    <script src="sources/js/boot.js?v=12"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=11"></script>
   </body>
 </html>

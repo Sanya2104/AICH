@@ -44,6 +44,9 @@ if (typeof ensureIdeSettingsRendered === "function") {
     if (typeof initTerminal === "function") {
       initTerminal();
     }
+    if (typeof initLogcat === "function") {
+      initLogcat();
+    }
   } catch (e) {
     console.warn("Restore:", e);
   }

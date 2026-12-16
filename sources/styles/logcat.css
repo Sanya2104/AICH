@@ -1,0 +1,351 @@
+/* ============================================================
+   logcat.css — встроенный Logcat (секция «Logcat»).
+   ============================================================ */
+
+#section-logcat {
+  flex-direction: column;
+}
+
+.logcat-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: #1e1e1e;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* ============ Toolbar ============ */
+.logcat-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: #252526;
+  border-bottom: 1px solid #333;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.logcat-input {
+  padding: 4px 8px;
+  background: #1e1e1e;
+  color: #eee;
+  border: 1px solid #444;
+  border-radius: 3px;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  outline: none;
+  transition: border-color 0.12s ease;
+  min-width: 150px;
+  max-width: 260px;
+}
+.logcat-input:focus {
+  border-color: #0e639c;
+}
+.logcat-input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.logcat-input::placeholder {
+  color: #666;
+}
+
+.logcat-btn {
+  padding: 4px 10px;
+  background: #333;
+  color: #ccc;
+  border: 1px solid #444;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 12px;
+  font-family: "Segoe UI", sans-serif;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+  white-space: nowrap;
+}
+.logcat-btn:hover:not(:disabled) {
+  background: #444;
+  color: #fff;
+}
+.logcat-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.logcat-btn-start {
+  background: #0e639c;
+  border-color: #0e639c;
+  color: #fff;
+  font-weight: 600;
+}
+.logcat-btn-start:hover:not(:disabled) {
+  background: #1177bb;
+  border-color: #1177bb;
+}
+
+.logcat-btn-stop {
+  background: #8b1a1a;
+  border-color: #8b1a1a;
+  color: #fff;
+  font-weight: 600;
+}
+.logcat-btn-stop:hover:not(:disabled) {
+  background: #b02525;
+  border-color: #b02525;
+}
+
+.logcat-sep {
+  width: 1px;
+  height: 18px;
+  background: #3a3a3a;
+  margin: 0 4px;
+  flex-shrink: 0;
+}
+.logcat-spacer {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ============ Dropdown (единый стиль с чатом) ============ */
+#section-logcat .dd {
+  flex-shrink: 0;
+}
+#section-logcat .dd-menu {
+  bottom: auto;
+  top: calc(100% + 6px);
+  max-height: 300px;
+  overflow-y: auto;
+}
+#section-logcat .dd-logcat-device .dd-btn {
+  min-width: 180px;
+  max-width: 320px;
+}
+#section-logcat .dd-logcat-device .dd-menu {
+  min-width: 220px;
+  max-width: 420px;
+}
+#section-logcat .dd-logcat-level .dd-btn {
+  min-width: 110px;
+}
+#section-logcat .dd-logcat-level .dd-menu {
+  min-width: 140px;
+}
+
+/* ============ Output ============ */
+.logcat-output {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  background: #1e1e1e;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #d4d4d4;
+}
+
+.logcat-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 1px 0;
+}
+.logcat-line .lc-ts {
+  color: #6a9955;
+  margin-right: 6px;
+}
+.logcat-line .lc-pid {
+  color: #888;
+  display: inline-block;
+  min-width: 56px;
+  text-align: right;
+  margin-right: 6px;
+}
+.logcat-line .lc-tid {
+  color: #888;
+  display: inline-block;
+  min-width: 56px;
+  text-align: right;
+  margin-right: 8px;
+}
+.logcat-line .lc-lvl {
+  display: inline-block;
+  min-width: 14px;
+  text-align: center;
+  font-weight: 700;
+  margin-right: 8px;
+}
+.logcat-line .lc-tag {
+  color: #4fc1ff;
+  margin-right: 8px;
+}
+.logcat-line .lc-msg {
+  color: #d4d4d4;
+}
+
+.logcat-line.logcat-level-V .lc-lvl {
+  color: #888;
+}
+.logcat-line.logcat-level-D .lc-lvl {
+  color: #4fc1ff;
+}
+.logcat-line.logcat-level-I .lc-lvl {
+  color: #6a9955;
+}
+.logcat-line.logcat-level-W .lc-lvl {
+  color: #e8b543;
+}
+.logcat-line.logcat-level-E .lc-lvl {
+  color: #e8a0a0;
+}
+.logcat-line.logcat-level-F .lc-lvl {
+  color: #ff5a5a;
+}
+.logcat-line.logcat-level-A .lc-lvl {
+  color: #ff5a5a;
+}
+
+.logcat-line.logcat-level-E {
+  background: rgba(200, 50, 50, 0.08);
+}
+.logcat-line.logcat-level-F {
+  background: rgba(255, 50, 50, 0.16);
+}
+
+.logcat-empty {
+  color: #666;
+  font-style: italic;
+  text-align: center;
+  padding: 40px 20px;
+  font-size: 12px;
+  font-family: "Segoe UI", sans-serif;
+}
+
+.logcat-empty.logcat-error {
+  color: #e8a0a0;
+  white-space: pre-wrap;
+  text-align: left;
+  font-family: "Consolas", "Courier New", monospace;
+  font-style: normal;
+  padding: 12px 16px;
+  line-height: 1.5;
+}
+
+/* ============ Status ============ */
+.logcat-status {
+  padding: 4px 10px;
+  background: #252526;
+  border-top: 1px solid #333;
+  font-family: "Consolas", monospace;
+  font-size: 11px;
+  color: #888;
+  flex-shrink: 0;
+}
+
+/* ============ Светлая тема ============ */
+html[data-theme="light"] .logcat-panel {
+  background: #ffffff;
+}
+html[data-theme="light"] .logcat-toolbar {
+  background: #f3f3f3;
+  border-bottom-color: #d0d0d0;
+}
+html[data-theme="light"] .logcat-input {
+  background: #ffffff;
+  color: #1f2328;
+  border-color: #d0d0d0;
+}
+html[data-theme="light"] .logcat-input:focus {
+  border-color: #0969da;
+}
+html[data-theme="light"] .logcat-input::placeholder {
+  color: #888;
+}
+html[data-theme="light"] .logcat-btn {
+  background: #e8e8e8;
+  color: #333;
+  border-color: #c8c8c8;
+}
+html[data-theme="light"] .logcat-btn:hover:not(:disabled) {
+  background: #dcdcdc;
+  color: #000;
+}
+html[data-theme="light"] .logcat-btn-start {
+  background: #0969da;
+  border-color: #0969da;
+  color: #fff;
+}
+html[data-theme="light"] .logcat-btn-start:hover:not(:disabled) {
+  background: #0b5cad;
+  border-color: #0b5cad;
+}
+html[data-theme="light"] .logcat-btn-stop {
+  background: #cf222e;
+  border-color: #cf222e;
+  color: #fff;
+}
+html[data-theme="light"] .logcat-btn-stop:hover:not(:disabled) {
+  background: #b31d28;
+  border-color: #b31d28;
+}
+html[data-theme="light"] .logcat-sep {
+  background: #d0d0d0;
+}
+html[data-theme="light"] .logcat-output {
+  background: #ffffff;
+  color: #1f2328;
+}
+html[data-theme="light"] .logcat-line .lc-ts {
+  color: #2e7d32;
+}
+html[data-theme="light"] .logcat-line .lc-pid,
+html[data-theme="light"] .logcat-line .lc-tid {
+  color: #666;
+}
+html[data-theme="light"] .logcat-line .lc-tag {
+  color: #0550ae;
+}
+html[data-theme="light"] .logcat-line .lc-msg {
+  color: #1f2328;
+}
+html[data-theme="light"] .logcat-line.logcat-level-V .lc-lvl {
+  color: #666;
+}
+html[data-theme="light"] .logcat-line.logcat-level-D .lc-lvl {
+  color: #0550ae;
+}
+html[data-theme="light"] .logcat-line.logcat-level-I .lc-lvl {
+  color: #1a7f37;
+}
+html[data-theme="light"] .logcat-line.logcat-level-W .lc-lvl {
+  color: #9a6700;
+}
+html[data-theme="light"] .logcat-line.logcat-level-E .lc-lvl {
+  color: #b31d28;
+}
+html[data-theme="light"] .logcat-line.logcat-level-F .lc-lvl {
+  color: #cf222e;
+}
+html[data-theme="light"] .logcat-line.logcat-level-A .lc-lvl {
+  color: #cf222e;
+}
+html[data-theme="light"] .logcat-line.logcat-level-E {
+  background: rgba(255, 0, 0, 0.05);
+}
+html[data-theme="light"] .logcat-line.logcat-level-F {
+  background: rgba(255, 0, 0, 0.12);
+}
+html[data-theme="light"] .logcat-empty {
+  color: #888;
+}
+html[data-theme="light"] .logcat-empty.logcat-error {
+  color: #b31d28;
+}
+html[data-theme="light"] .logcat-status {
+  background: #f3f3f3;
+  border-top-color: #d0d0d0;
+  color: #666;
+}

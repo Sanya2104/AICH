@@ -44,13 +44,14 @@ import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
 import { runTerminalCommand } from "./terminal.js";
+import { listAdbDevices, runLogcat } from "./logcat.js";
 
 const execFileAsync = promisify(execFile);
 
 const activeJobs = new Map();
 let activeIpcCount = 0;
 
-// Останавливает все активные процессы с заданным `kind` ("npm" | "terminal")
+// Останавливает все активные процессы с заданным `kind` ("npm" | "terminal" | "logcat")
 // или все сразу, если kind не передан.
 function stopJobsWithProc(kindFilter = null) {
   let stopped = 0;
@@ -260,6 +261,7 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       case "close-app":
         reply(true, { closing: true });
+        stopJobsWithProc();
         setTimeout(() => process.exit(0), 300);
         return;
       case "register-allowed-path": {
@@ -397,6 +399,7 @@ async function processIpcMessage(req, webview, appRoot) {
       }
       case "restart-app": {
         reply(true, { restarting: true });
+        stopJobsWithProc();
         setTimeout(() => {
           try {
             const isPkg = typeof process.pkg !== "undefined";
@@ -604,6 +607,37 @@ async function processIpcMessage(req, webview, appRoot) {
       }
       case "terminal-stop": {
         result = { stopped: stopJobsWithProc("terminal") };
+        break;
+      }
+      case "logcat-devices": {
+        result = await listAdbDevices({
+          adbPath: payload && payload.adbPath,
+        });
+        break;
+      }
+      case "logcat-run": {
+        const job = {
+          controller: new AbortController(),
+          proc: null,
+          kind: "logcat",
+        };
+        activeJobs.set(id, job);
+        try {
+          result = await runLogcat(
+            {
+              serial: payload && payload.serial,
+              adbPath: payload && payload.adbPath,
+            },
+            job,
+            progress,
+          );
+        } finally {
+          activeJobs.delete(id);
+        }
+        break;
+      }
+      case "logcat-stop": {
+        result = { stopped: stopJobsWithProc("logcat") };
         break;
       }
       case "selftest": {

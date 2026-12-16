@@ -491,6 +491,16 @@ window.onIpcProgress = (id, phase, msg) => {
     return;
   }
 
+  // Logcat: отдельный канал вывода (в секцию «Logcat»).
+  if (phase === "logcat-output") {
+    if (typeof window._onLogcatOutput === "function") {
+      try {
+        window._onLogcatOutput(id, msg);
+      } catch {}
+    }
+    return;
+  }
+
   if (projectProgressEl) projectProgressEl.textContent = msg;
 
   for (let i = chatHistory.length - 1; i >= 0; i--) {

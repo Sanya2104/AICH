@@ -43,6 +43,9 @@ function switchSection(name, force = false) {
   if (name === "terminal" && typeof updateTerminalCwd === "function") {
     updateTerminalCwd();
   }
+  if (name === "logcat" && typeof refreshLogcatDevices === "function") {
+    refreshLogcatDevices().catch(() => {});
+  }
 
   saveLayoutState();
 }
@@ -55,6 +58,7 @@ function updateTopbarTitle(name) {
     search: "Поиск",
     git: "Git — изменения",
     terminal: "Терминал",
+    logcat: "Logcat",
     agent: "ИИ агент",
     settings: "Настройки IDE",
   };
@@ -179,6 +183,7 @@ function restoreLayoutState() {
     "search",
     "git",
     "terminal",
+    "logcat",
     "agent",
     "settings",
   ];
