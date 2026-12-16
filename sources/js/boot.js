@@ -38,6 +38,9 @@ if (typeof ensureIdeSettingsRendered === "function") {
     if (typeof applyIdeSettings === "function") {
       applyIdeSettings();
     }
+    if (typeof setupPanelResizers === "function") {
+      setupPanelResizers();
+    }
   } catch (e) {
     console.warn("Restore:", e);
   }

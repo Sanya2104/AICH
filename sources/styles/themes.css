@@ -1843,3 +1843,12 @@ html[data-theme="light"] .hljs-class .hljs-title,
 html[data-theme="light"] .hljs-title.class_ {
   color: #8250df;
 }
+
+/* ============ Вертикальные ресайзеры (светлая тема) ============ */
+html[data-theme="light"] .v-resizer {
+  background: #d0d0d0;
+}
+html[data-theme="light"] .v-resizer:hover,
+html[data-theme="light"] body.vresizing .v-resizer {
+  background: #0969da;
+}

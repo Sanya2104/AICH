@@ -486,7 +486,159 @@ if (fileListEl) {
   window.addEventListener("blur", hideTreeContextMenu);
 }
 
+// ═══ Вертикальные ресайзеры скрывающихся блоков ═══
+//
+// Все 4 блока (npm-скрипты, git-история, статус ИИ, логи ИИ) расположены
+// НИЖЕ своего ресайзера — ресайзер является верхней границей панели.
+// Поэтому перетаскивание ресайзера ВВЕРХ должно УВЕЛИЧИВАТЬ высоту панели,
+// а ВНИЗ — уменьшать. Соответственно: newHeight = startHeight - delta.
+
+function applyPanelHeight(panelEl, height, collapsed) {
+  if (!panelEl) return;
+  if (collapsed) {
+    panelEl.style.height = "";
+    panelEl.style.maxHeight = "";
+  } else if (Number.isFinite(height) && height > 0) {
+    panelEl.style.height = height + "px";
+    panelEl.style.maxHeight = "none";
+  } else {
+    panelEl.style.height = "";
+    panelEl.style.maxHeight = "";
+  }
+}
+
+function setupVerticalResizer(resizerEl, panelEl, opts = {}) {
+  if (!resizerEl || !panelEl) return;
+  const minHeight = opts.minHeight || 40;
+  const getMaxHeight =
+    typeof opts.getMaxHeight === "function"
+      ? opts.getMaxHeight
+      : function () {
+          const parent = panelEl.parentElement;
+          const parentH = parent ? parent.clientHeight : window.innerHeight;
+          return Math.max(minHeight, parentH - 120);
+        };
+  const onResizeEnd =
+    typeof opts.onResizeEnd === "function" ? opts.onResizeEnd : function () {};
+
+  let dragging = false;
+  let startY = 0;
+  let startHeight = 0;
+
+  resizerEl.addEventListener("mousedown", function (e) {
+    if (e.button !== 0) return;
+    if (panelEl.classList.contains("collapsed")) return;
+    dragging = true;
+    startY = e.clientY;
+    startHeight = panelEl.offsetHeight;
+    document.body.classList.add("vresizing");
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+    e.preventDefault();
+  });
+
+  document.addEventListener("mousemove", function (e) {
+    if (!dragging) return;
+    const delta = e.clientY - startY;
+    // ИНВЕРСИЯ: ресайзер — верхняя граница панели. Тянем вверх (delta<0) —
+    // панель растёт. Тянем вниз (delta>0) — панель сжимается.
+    let newHeight = startHeight - delta;
+    const maxH = getMaxHeight();
+    newHeight = Math.max(minHeight, Math.min(maxH, newHeight));
+    panelEl.style.height = newHeight + "px";
+    panelEl.style.maxHeight = "none";
+  });
+
+  document.addEventListener("mouseup", function () {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove("vresizing");
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    onResizeEnd(panelEl.offsetHeight);
+  });
+}
+
+function observePanelCollapse(panelEl, resizerEl, getHeight) {
+  if (!panelEl || !resizerEl) return;
+  const update = function () {
+    const collapsed = panelEl.classList.contains("collapsed");
+    resizerEl.style.display = collapsed ? "none" : "";
+    applyPanelHeight(panelEl, getHeight ? getHeight() : null, collapsed);
+  };
+  try {
+    const mo = new MutationObserver(update);
+    mo.observe(panelEl, { attributes: true, attributeFilter: ["class"] });
+  } catch (e) {
+    console.warn("MutationObserver:", e);
+  }
+  update();
+}
+
+function setupPanelResizers() {
+  const npmSec = document.getElementById("npmScriptsSection");
+  const npmRes = document.getElementById("npmScriptsResizer");
+  if (npmSec && npmRes) {
+    setupVerticalResizer(npmRes, npmSec, {
+      minHeight: 40,
+      onResizeEnd: function (h) {
+        savedNpmScriptsHeight = h;
+        saveState();
+      },
+    });
+    observePanelCollapse(npmSec, npmRes, function () {
+      return savedNpmScriptsHeight;
+    });
+  }
+
+  const gitHist = document.getElementById("gitHistorySection");
+  const gitRes = document.getElementById("gitHistoryResizer");
+  if (gitHist && gitRes) {
+    setupVerticalResizer(gitRes, gitHist, {
+      minHeight: 40,
+      onResizeEnd: function (h) {
+        savedGitHistoryHeight = h;
+        saveState();
+      },
+    });
+    observePanelCollapse(gitHist, gitRes, function () {
+      return savedGitHistoryHeight;
+    });
+  }
+
+  const stSec = document.getElementById("agentStatusSection");
+  const stRes = document.getElementById("agentStatusResizer");
+  if (stSec && stRes) {
+    setupVerticalResizer(stRes, stSec, {
+      minHeight: 40,
+      onResizeEnd: function (h) {
+        savedAgentStatusHeight = h;
+        saveState();
+      },
+    });
+    observePanelCollapse(stSec, stRes, function () {
+      return savedAgentStatusHeight;
+    });
+  }
+
+  const logSec = document.getElementById("agentLogsSection");
+  const logRes = document.getElementById("agentLogsResizer");
+  if (logSec && logRes) {
+    setupVerticalResizer(logRes, logSec, {
+      minHeight: 40,
+      onResizeEnd: function (h) {
+        savedAgentLogsHeight = h;
+        saveState();
+      },
+    });
+    observePanelCollapse(logSec, logRes, function () {
+      return savedAgentLogsHeight;
+    });
+  }
+}
+
 window.setupSidebarResizer = setupSidebarResizer;
 window.setupGitResizer = setupGitResizer;
 window.setupAgentResizer = setupAgentResizer;
 window.setupIdeSettingsResizer = setupIdeSettingsResizer;
+window.setupPanelResizers = setupPanelResizers;

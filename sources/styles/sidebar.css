@@ -466,3 +466,21 @@ body.resizing {
   background: #b02525 !important;
   border-color: #b02525 !important;
 }
+
+/* ============ Вертикальные ресайзеры скрывающихся блоков ============ */
+.v-resizer {
+  height: 4px;
+  flex: 0 0 4px;
+  cursor: row-resize;
+  background: #333;
+  transition: background 0.15s ease;
+  z-index: 1;
+}
+.v-resizer:hover,
+body.vresizing .v-resizer {
+  background: #0e639c;
+}
+body.vresizing {
+  cursor: row-resize;
+  user-select: none;
+}

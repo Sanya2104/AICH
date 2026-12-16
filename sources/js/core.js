@@ -170,6 +170,10 @@ let currentSessionId = "";
 let savedSidebarWidth = null;
 let savedGitSidebarWidth = null;
 let savedAgentSessionsWidth = null;
+let savedNpmScriptsHeight = null;
+let savedGitHistoryHeight = null;
+let savedAgentStatusHeight = null;
+let savedAgentLogsHeight = null;
 
 const SELF_CRITICAL_BASENAMES = new Set([
   "index.js",
@@ -585,6 +589,10 @@ function saveState() {
       sidebarWidth: savedSidebarWidth,
       gitSidebarWidth: savedGitSidebarWidth,
       agentSessionsWidth: savedAgentSessionsWidth,
+      npmScriptsHeight: savedNpmScriptsHeight,
+      gitHistoryHeight: savedGitHistoryHeight,
+      agentStatusHeight: savedAgentStatusHeight,
+      agentLogsHeight: savedAgentLogsHeight,
       xmlPreviewOpen: !!xmlPreviewOpen,
       mdPreviewOpen: !!mdPreviewOpen,
     };
@@ -688,6 +696,18 @@ async function restoreSession() {
     savedAgentSessionsWidth = w;
     const el = document.getElementById("agentSessions");
     if (el) el.style.width = w + "px";
+  }
+  if (Number.isFinite(saved.npmScriptsHeight) && saved.npmScriptsHeight > 0) {
+    savedNpmScriptsHeight = saved.npmScriptsHeight;
+  }
+  if (Number.isFinite(saved.gitHistoryHeight) && saved.gitHistoryHeight > 0) {
+    savedGitHistoryHeight = saved.gitHistoryHeight;
+  }
+  if (Number.isFinite(saved.agentStatusHeight) && saved.agentStatusHeight > 0) {
+    savedAgentStatusHeight = saved.agentStatusHeight;
+  }
+  if (Number.isFinite(saved.agentLogsHeight) && saved.agentLogsHeight > 0) {
+    savedAgentLogsHeight = saved.agentLogsHeight;
   }
 
   const ms = getModelSelect();

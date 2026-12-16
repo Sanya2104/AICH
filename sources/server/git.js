@@ -12,7 +12,9 @@ const GIT_TIMEOUT_MS = 15_000;
 const GIT_MAX_BUFFER = 8 * 1024 * 1024;
 
 async function gitRun(root, args) {
-  return execFileP("git", args, {
+  // core.quotepath=false — отключает восьмеричное экранирование
+  // не-ASCII путей (например, кириллицы) и лишние кавычки в выводе git.
+  return execFileP("git", ["-c", "core.quotepath=false", ...args], {
     cwd: root,
     windowsHide: true,
     timeout: GIT_TIMEOUT_MS,
