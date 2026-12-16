@@ -1,0 +1,14 @@
+{
+  "id": "terminal",
+  "name": "Терминал",
+  "label": "Терминал",
+  "icon": "💻",
+  "section": "terminal",
+  "order": 40,
+  "description": "Встроенный терминал (запуск shell-команд в корне проекта)",
+  "styles": ["frontend/terminal.css"],
+  "html": "frontend/section.html",
+  "entry": "frontend/index.js",
+  "backend": "backend/index.js",
+  "ipcActions": ["terminal-run", "terminal-stop"]
+}

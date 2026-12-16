@@ -41,6 +41,24 @@ function buildPaletteItems() {
     action: () => switchSection("settings"),
   });
 
+  // Команды плагинов (Терминал, Logcat, …)
+  if (window.AICH && window.AICH.plugins) {
+    try {
+      const pluginCmds = window.AICH.plugins.getPaletteCommands();
+      for (const cmd of pluginCmds) {
+        items.push({
+          type: "command",
+          label: cmd.label,
+          hint: cmd.hint || "",
+          action: cmd.action,
+          disabled: !!cmd.disabled,
+        });
+      }
+    } catch (e) {
+      console.warn("palette: plugin commands failed:", e);
+    }
+  }
+
   items.push({
     type: "command",
     label: "📁 Открыть проект",
@@ -76,7 +94,6 @@ function buildPaletteItems() {
     action: () => clearChat(),
   });
 
-  // ФИКС: проверки на существование элементов
   items.push({
     type: "command",
     label: thinkingEnabled
@@ -89,7 +106,6 @@ function buildPaletteItems() {
     },
   });
 
-  // Режим агента (сегмент в тулбаре ввода)
   {
     const modeLabels = {
       off: "🤖 Включить агента",
@@ -133,7 +149,6 @@ function buildPaletteItems() {
     });
   }
 
-  // ФИКС: проверка currentFiles
   if (Array.isArray(currentFiles)) {
     for (const f of currentFiles) {
       items.push({

@@ -1,6 +1,6 @@
 // sources/js/layout.js
 // Каркас: переключение секций (рельс), переключатель раскладки,
-// выпадающие меню верхней панели.
+// выпадающие меню верхней панели. Знает о плагинах через window.AICH.plugins.
 
 const LAYOUT_STORAGE_KEY = "aich.layout.v1";
 
@@ -9,12 +9,20 @@ let currentLayout = "hsplit";
 
 function switchSection(name, force = false) {
   if (!name) return;
-  if (currentSection === name && !force) {
-    return;
-  }
+  if (currentSection === name && !force) return;
+
+  const prevSection = currentSection;
   currentSection = name;
 
-  // При переходе в секцию ИИ снимаем бейдж-индикатор "агент завершился".
+  // Плагин-деактивация предыдущей секции
+  if (prevSection && prevSection !== name) {
+    try {
+      window.AICH?.plugins?.onSectionDeactivate?.(prevSection);
+    } catch (e) {
+      console.warn("onSectionDeactivate:", e);
+    }
+  }
+
   if (name === "agent" && typeof hideAgentRailBadge === "function") {
     hideAgentRailBadge();
   }
@@ -34,17 +42,19 @@ function switchSection(name, force = false) {
   updateTopbarTitle(name);
   updateLayoutSwitcherVisibility(name);
 
+  // Ядровые секции
   if (name === "git" && typeof refreshGit === "function") {
     refreshGit();
   }
   if (name === "agent" && typeof renderSessionsList === "function") {
     renderSessionsList();
   }
-  if (name === "terminal" && typeof updateTerminalCwd === "function") {
-    updateTerminalCwd();
-  }
-  if (name === "logcat" && typeof refreshLogcatDevices === "function") {
-    refreshLogcatDevices().catch(() => {});
+
+  // Плагин-активация новой секции
+  try {
+    window.AICH?.plugins?.onSectionActivate?.(name);
+  } catch (e) {
+    console.warn("onSectionActivate:", e);
   }
 
   saveLayoutState();
@@ -57,12 +67,16 @@ function updateTopbarTitle(name) {
     project: "Проект",
     search: "Поиск",
     git: "Git — изменения",
-    terminal: "Терминал",
-    logcat: "Logcat",
     agent: "ИИ агент",
     settings: "Настройки IDE",
   };
-  titleEl.textContent = "AICH · " + (map[name] || name);
+  let label = map[name];
+  if (!label) {
+    const manifests = window.AICH?.plugins?.getManifests?.() || [];
+    const m = manifests.find((x) => x.section === name);
+    label = m ? m.name || m.label || name : name;
+  }
+  titleEl.textContent = "AICH · " + label;
 }
 
 function updateLayoutSwitcherVisibility(name) {
@@ -86,7 +100,6 @@ function setLayout(mode) {
     sec.classList.add("layout-" + mode);
   }
 
-  // ФИКС: проверка window.cm и requestMeasure
   if (
     typeof window !== "undefined" &&
     window.cm &&
@@ -149,13 +162,22 @@ function closeAllMenus() {
 }
 
 function setupRailAndLayout() {
-  document.querySelectorAll(".rail-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      switchSection(btn.dataset.section);
+  // Делегирование на #rail — клики по динамически добавленным
+  // кнопкам плагинов работают без перепривязки.
+  const rail = document.getElementById("rail");
+  if (rail && !rail.dataset.railBound) {
+    rail.dataset.railBound = "1";
+    rail.addEventListener("click", (e) => {
+      const btn = e.target.closest(".rail-btn");
+      if (!btn) return;
+      const section = btn.dataset.section;
+      if (section) switchSection(section);
     });
-  });
+  }
 
   document.querySelectorAll(".layout-btn").forEach((btn) => {
+    if (btn.dataset.layoutBound) return;
+    btn.dataset.layoutBound = "1";
     btn.addEventListener("click", () => {
       setLayout(btn.dataset.layout);
     });
@@ -178,15 +200,10 @@ function restoreLayoutState() {
     if (raw) state = JSON.parse(raw);
   } catch {}
 
-  const knownSections = [
-    "project",
-    "search",
-    "git",
-    "terminal",
-    "logcat",
-    "agent",
-    "settings",
-  ];
+  const coreSections = ["project", "search", "git", "agent", "settings"];
+  const pluginSections = window.AICH?.plugins?.getSectionIds?.() || [];
+  const knownSections = [...coreSections, ...pluginSections];
+
   currentSection = knownSections.includes(state?.section)
     ? state.section
     : "project";

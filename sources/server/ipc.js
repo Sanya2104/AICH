@@ -1,5 +1,6 @@
 // sources/server/ipc.js
-// IPC-роутер.
+// IPC-роутер. Плагинные действия (terminal-*, logcat-*) обрабатываются
+// через plugin-registry (tryPluginAction) до основного switch.
 
 import path from "path";
 import { platform } from "node:os";
@@ -43,16 +44,19 @@ import {
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
-import { runTerminalCommand } from "./terminal.js";
-import { listAdbDevices, runLogcat } from "./logcat.js";
+import {
+  ensurePluginsLoaded,
+  listPluginManifests,
+  readPluginFile,
+  hasPluginAction,
+  tryPluginAction,
+} from "./plugin-registry.js";
 
 const execFileAsync = promisify(execFile);
 
 const activeJobs = new Map();
 let activeIpcCount = 0;
 
-// Останавливает все активные процессы с заданным `kind` ("npm" | "terminal" | "logcat")
-// или все сразу, если kind не передан.
 function stopJobsWithProc(kindFilter = null) {
   let stopped = 0;
   for (const j of activeJobs.values()) {
@@ -220,6 +224,28 @@ async function validateRoot(rawRoot) {
   return resolved;
 }
 
+function makePluginCtx(id, progress, appRoot) {
+  return {
+    id,
+    appRoot,
+    progress,
+    createJob: (opts) => {
+      const job = {
+        controller: new AbortController(),
+        proc: null,
+        kind: (opts && opts.kind) || "plugin",
+      };
+      activeJobs.set(id, job);
+      return job;
+    },
+    releaseJob: () => {
+      activeJobs.delete(id);
+    },
+    stopJobsWithProc,
+    signal: () => activeJobs.get(id)?.controller?.signal || null,
+  };
+}
+
 async function processIpcMessage(req, webview, appRoot) {
   const { id, action, payload } = req;
 
@@ -251,8 +277,33 @@ async function processIpcMessage(req, webview, appRoot) {
   };
 
   try {
+    // ─── Плагинные действия (terminal-*, logcat-*, …) ───
+    if (hasPluginAction(action)) {
+      const ctx = makePluginCtx(id, progress, appRoot);
+      const pres = await tryPluginAction(action, payload || {}, ctx);
+      if (pres.handled) {
+        if (pres.ok) {
+          reply(true, pres.result);
+        } else {
+          reply(false, String(pres.error || "plugin error"));
+        }
+        return;
+      }
+    }
+
     let result;
     switch (action) {
+      case "plugins-list":
+        await ensurePluginsLoaded();
+        result = listPluginManifests();
+        break;
+      case "plugin-file": {
+        await ensurePluginsLoaded();
+        const p = String(payload && payload.path ? payload.path : "").trim();
+        if (!p) throw new Error("Пустой путь");
+        result = await readPluginFile(p);
+        break;
+      }
       case "pick-folder":
         result = await pickFolder();
         break;
@@ -448,7 +499,6 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "analyze-project": {
-        console.log("[IPC] Running analyze-project (Quick)");
         const job = { controller: new AbortController() };
         activeJobs.set(id, job);
         try {
@@ -470,7 +520,6 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "analyze-project-full": {
-        console.log("[IPC] Running analyze-project-full (Full)");
         const job = { controller: new AbortController() };
         activeJobs.set(id, job);
         try {
@@ -492,7 +541,6 @@ async function processIpcMessage(req, webview, appRoot) {
         break;
       }
       case "cancel-analysis":
-        console.log("[IPC] cancel-analysis received");
         for (const job of activeJobs.values()) {
           try {
             job.controller.abort();
@@ -502,7 +550,6 @@ async function processIpcMessage(req, webview, appRoot) {
         result = { cancelled: true };
         break;
       case "agent-step": {
-        console.log("[IPC] agent-step START");
         const job = { controller: new AbortController() };
         activeJobs.set(id, job);
         try {
@@ -514,16 +561,11 @@ async function processIpcMessage(req, webview, appRoot) {
             {
               thinking: !!payload.thinking,
               task: payload.task,
-              // taskKind: "modify" (правка кода) | "question" (вопрос/болтовня)
               taskKind: payload.taskKind || "modify",
               disabledProviders: payload.disabledProviders || [],
               freeLlmApi: payload.freeLlmApi || null,
             },
           );
-          console.log("[IPC] agent-step OK");
-        } catch (e) {
-          console.error("[IPC] agent-step ERROR:", e.message);
-          throw e;
         } finally {
           activeJobs.delete(id);
         }
@@ -585,61 +627,6 @@ async function processIpcMessage(req, webview, appRoot) {
         result = { stopped: stopJobsWithProc("npm") };
         break;
       }
-      case "terminal-run": {
-        const root = await validateRoot(payload.root);
-        const job = {
-          controller: new AbortController(),
-          proc: null,
-          kind: "terminal",
-        };
-        activeJobs.set(id, job);
-        try {
-          result = await runTerminalCommand(
-            root,
-            payload.command,
-            job,
-            progress,
-          );
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "terminal-stop": {
-        result = { stopped: stopJobsWithProc("terminal") };
-        break;
-      }
-      case "logcat-devices": {
-        result = await listAdbDevices({
-          adbPath: payload && payload.adbPath,
-        });
-        break;
-      }
-      case "logcat-run": {
-        const job = {
-          controller: new AbortController(),
-          proc: null,
-          kind: "logcat",
-        };
-        activeJobs.set(id, job);
-        try {
-          result = await runLogcat(
-            {
-              serial: payload && payload.serial,
-              adbPath: payload && payload.adbPath,
-            },
-            job,
-            progress,
-          );
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "logcat-stop": {
-        result = { stopped: stopJobsWithProc("logcat") };
-        break;
-      }
       case "selftest": {
         const { runSelftest, formatSelftest } = await import("./selftest.js");
         const report = await runSelftest({
@@ -680,6 +667,12 @@ async function processIpcMessage(req, webview, appRoot) {
 }
 
 export function registerIpcHandlers(webview, appRoot) {
+  // Прогреваем плагины один раз при старте, чтобы первый же IPC
+  // уже мог дёргать terminal-* / logcat-*.
+  ensurePluginsLoaded().catch((e) => {
+    console.error("[IPC] Plugins preload failed:", e);
+  });
+
   webview.onIpcMessage((message) => {
     let req;
     try {

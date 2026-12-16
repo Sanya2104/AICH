@@ -1,6 +1,8 @@
-// sources/js/logcat.js
-// Logcat: UI-часть. Кольцевой буфер, фильтры, батчинг рендера,
-// пауза, автоскролл, устройства через adb.
+// sources/plugins/logcat/frontend/index.js
+// Плагин Logcat — UI-часть.
+// Перенесено из sources/js/logcat.js + перенесена секция «Android»
+// из ide-settings.js (рендер настроек adbPath).
+// Регистрирует плагин с settingsSections = [ { id: "android", render } ].
 
 const LOGCAT_BUFFER_MAX = 5000;
 const LOGCAT_RENDER_MAX = 1500;
@@ -202,8 +204,6 @@ function logcatShowError(msg) {
   div.textContent = "⚠ " + msg;
   out.appendChild(div);
 }
-
-// ─── Кастомные дропдауны ───
 
 function setupLogcatDropdown(rootId, onSelect) {
   const root = document.getElementById(rootId);
@@ -490,5 +490,178 @@ function initLogcat() {
   logcatUpdateStatus();
 }
 
-window.initLogcat = initLogcat;
 window.refreshLogcatDevices = refreshLogcatDevices;
+
+// ─── Секция «Android» в Настройках IDE (перенесена из ide-settings.js) ───
+
+function _logcatEscapeText(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function renderLogcatSettingsSection(root) {
+  const wrap = document.createElement("div");
+  wrap.className = "ide-settings-form";
+
+  const header = document.createElement("div");
+  header.className = "ide-settings-header";
+  header.innerHTML =
+    "<h2>Android</h2>" +
+    "<p>Настройки Android SDK и adb (используется в разделе Logcat)</p>";
+  wrap.appendChild(header);
+
+  const group = document.createElement("div");
+  group.className = "ide-settings-group";
+
+  const h = document.createElement("h3");
+  h.textContent = "adb (Android Debug Bridge)";
+  group.appendChild(h);
+
+  const row = document.createElement("div");
+  row.className = "ide-settings-row";
+
+  const left = document.createElement("div");
+  left.className = "ide-settings-row-label";
+  left.innerHTML =
+    `<span class="ide-settings-row-title">Путь к adb</span>` +
+    `<span class="ide-settings-row-hint">Полный путь к adb.exe / adb. ` +
+    `Оставьте пустым для автопоиска: PATH, ANDROID_HOME, ANDROID_SDK_ROOT ` +
+    `и стандартные пути Android SDK.</span>`;
+
+  const right = document.createElement("div");
+  right.className = "ide-settings-row-control";
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "ide-settings-text-input";
+  input.id = "ideAdbPath";
+  input.style.width = "320px";
+  input.placeholder =
+    "C:\\Users\\<user>\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
+  input.value = window.ideSettings.adbPath || "";
+  input.onchange = () => {
+    window.ideSettings.adbPath = input.value.trim();
+    if (typeof saveIdeSettings === "function") saveIdeSettings();
+  };
+
+  const browseBtn = document.createElement("button");
+  browseBtn.type = "button";
+  browseBtn.className = "ide-settings-inline-btn";
+  browseBtn.textContent = "📁 Обзор…";
+  browseBtn.title = "Выбрать adb.exe / adb";
+  browseBtn.onclick = async () => {
+    try {
+      const res = await window.ipcCall("pick-file");
+      if (!res.ok) {
+        const msg = String(res.data || "");
+        if (/не выбран/i.test(msg)) return;
+        showAlert("Ошибка: " + msg);
+        return;
+      }
+      const p = String(res.data || "").trim();
+      if (!p) return;
+      input.value = p;
+      window.ideSettings.adbPath = p;
+      if (typeof saveIdeSettings === "function") saveIdeSettings();
+    } catch (e) {
+      showAlert("Ошибка: " + (e.message || e));
+    }
+  };
+
+  const checkBtn = document.createElement("button");
+  checkBtn.type = "button";
+  checkBtn.className = "ide-settings-inline-btn";
+  checkBtn.textContent = "✓ Проверить";
+  checkBtn.title =
+    "Проверить, что adb запускается, и показать список устройств";
+  checkBtn.onclick = async () => {
+    try {
+      window.ideSettings.adbPath = input.value.trim();
+      if (typeof saveIdeSettings === "function") saveIdeSettings();
+      const res = await window.ipcCall("logcat-devices", {
+        adbPath: window.ideSettings.adbPath,
+      });
+      if (!res.ok) {
+        showAlert("adb не работает:\n\n" + String(res.data || ""), {
+          type: "error",
+          title: "Android adb",
+        });
+        return;
+      }
+      const devices = Array.isArray(res.data) ? res.data : [];
+      let text = "adb работает.";
+      text += `\n\nНайдено устройств: ${devices.length}`;
+      if (devices.length) {
+        text +=
+          "\n" +
+          devices
+            .map(
+              (d) =>
+                `  • ${d.serial} — ${d.state}${d.model ? " (" + d.model + ")" : ""}`,
+            )
+            .join("\n");
+      }
+      showAlert(text, { type: "success", title: "Android adb" });
+    } catch (e) {
+      showAlert("Ошибка: " + (e.message || e), { type: "error" });
+    }
+  };
+
+  right.appendChild(input);
+  right.appendChild(browseBtn);
+  right.appendChild(checkBtn);
+  row.appendChild(left);
+  row.appendChild(right);
+  group.appendChild(row);
+
+  wrap.appendChild(group);
+  root.appendChild(wrap);
+}
+
+// ─── Self-init на загрузке скрипта ───
+try {
+  initLogcat();
+} catch (e) {
+  console.warn("[logcat] init failed:", e);
+}
+
+// ─── Регистрация плагина ───
+if (window.AICH && window.AICH.plugins) {
+  window.AICH.plugins.register("logcat", {
+    progressPhases: ["logcat-output"],
+    onProgress(_phase, id, msg) {
+      if (typeof window._onLogcatOutput === "function") {
+        try {
+          window._onLogcatOutput(id, msg);
+        } catch {}
+      }
+    },
+    async onActivate() {
+      try {
+        await refreshLogcatDevices();
+      } catch {}
+    },
+    paletteCommands: [
+      {
+        label: "📋 Logcat",
+        action: () => {
+          if (typeof window.switchSection === "function") {
+            window.switchSection("logcat");
+          }
+        },
+      },
+    ],
+    settingsSections: [
+      {
+        id: "android",
+        icon: "📱",
+        label: "Android",
+        render: renderLogcatSettingsSection,
+      },
+    ],
+  });
+}

@@ -1,14 +1,33 @@
-// sources/server/terminal.js
-// Терминал: запуск произвольных команд в корне проекта с потоковым выводом.
+// sources/plugins/terminal/backend/index.js
+// Backend плагина Terminal — перенос sources/server/terminal.js.
+// Регистрирует IPC-действия: terminal-run, terminal-stop.
 
 import { spawn } from "node:child_process";
-import { RUN_SHELL_TIMEOUT_MS, RUN_SHELL_BLOCKED_RE } from "./config.js";
-import { decodeShellChunk } from "./shell-output.js";
+import path from "node:path";
+import { stat } from "node:fs/promises";
+import {
+  RUN_SHELL_TIMEOUT_MS,
+  RUN_SHELL_BLOCKED_RE,
+} from "../../../server/config.js";
+import { decodeShellChunk } from "../../../server/shell-output.js";
 
 const TERMINAL_MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
-export async function runTerminalCommand(root, command, job, progress) {
+async function validateRoot(rawRoot) {
+  const root = String(rawRoot || "").trim();
   if (!root) throw new Error("Не указан корень проекта");
+  const resolved = path.resolve(root);
+  let s;
+  try {
+    s = await stat(resolved);
+  } catch (e) {
+    throw new Error("Корень проекта недоступен: " + e.message);
+  }
+  if (!s.isDirectory()) throw new Error("Корень проекта не является папкой");
+  return resolved;
+}
+
+async function runTerminalCommand(root, command, job, progress) {
   const cmd = String(command || "").trim();
   if (!cmd) throw new Error("Пустая команда");
   if (cmd.length > 2000) {
@@ -25,10 +44,6 @@ export async function runTerminalCommand(root, command, job, progress) {
 
   const isWin = process.platform === "win32";
   const shell = isWin ? process.env.ComSpec || "cmd.exe" : "/bin/bash";
-  // chcp 65001 — чтобы утилиты, уважающие кодовую страницу консоли
-  // (node, git, python), писали в UTF-8. Но ipconfig и встроенные
-  // ошибки cmd.exe всё равно идут в CP866 при редиректе в pipe —
-  // их декодирует decodeShellChunk().
   const fullCmd = isWin ? `chcp 65001 >nul 2>&1 & ${cmd}` : cmd;
   const args = isWin ? ["/c", fullCmd] : ["-c", cmd];
 
@@ -125,3 +140,26 @@ export async function runTerminalCommand(root, command, job, progress) {
     });
   });
 }
+
+export default {
+  id: "terminal",
+  handlers: {
+    "terminal-run": async (payload, ctx) => {
+      const root = await validateRoot(payload.root);
+      const job = ctx.createJob({ kind: "terminal" });
+      try {
+        return await runTerminalCommand(
+          root,
+          payload.command,
+          job,
+          ctx.progress,
+        );
+      } finally {
+        ctx.releaseJob();
+      }
+    },
+    "terminal-stop": async (_payload, ctx) => ({
+      stopped: ctx.stopJobsWithProc("terminal"),
+    }),
+  },
+};

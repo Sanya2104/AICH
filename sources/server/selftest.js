@@ -1,20 +1,7 @@
 // sources/server/selftest.js
-// Встроенная самопроверка AICH. Работает БЕЗ окна (headless) — это аварийный канал:
-// агент и пользователь могут проверить целостность проекта, даже если UI сломан.
-//
-// Проверки:
-//   syntax        — node --check всех JS-модулей
-//   assets        — все локальные src/href из index.html существуют
-//   dom-contract  — каждый getElementById("x") из JS имеет id="x" в index.html
-//   css           — баланс скобок и отсутствие пустых правил в CSS
-//   config        — целостность AI_PROVIDERS и констант
-//   fs            — обход, чтение, запись, защита от path traversal
-//   search        — поиск и замена в песочнице
-//   npm           — чтение package.json и списка скриптов
-//   git           — git status в корне проекта
-//   agent         — парсинг ответа модели в tool-действие
-//
-// Возвращает структурированный отчёт: { ok, passed, failed, skipped, groups }.
+// Встроенная самопроверка AICH. Работает БЕЗ окна (headless).
+// Группы: syntax, assets, dom-contract, css, config, fs, search,
+// npm, git, agent, plugins, boot.
 
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -117,40 +104,32 @@ function nodeCheck(file) {
   });
 }
 
+function collectFiles(dir, ext, out = []) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (IGNORE_DIRS.has(e.name) || e.name.startsWith(".")) continue;
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) collectFiles(full, ext, out);
+    else if (e.isFile() && e.name.endsWith(ext)) out.push(full);
+  }
+  return out;
+}
+
 function collectJsFiles(dir, out = []) {
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const e of entries) {
-    if (IGNORE_DIRS.has(e.name) || e.name.startsWith(".")) continue;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) collectJsFiles(full, out);
-    else if (e.isFile() && e.name.endsWith(".js")) out.push(full);
-  }
-  return out;
+  return collectFiles(dir, ".js", out);
 }
-
 function collectCssFiles(dir, out = []) {
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const e of entries) {
-    if (IGNORE_DIRS.has(e.name) || e.name.startsWith(".")) continue;
-    const full = path.join(dir, e.name);
-    if (e.isDirectory()) collectCssFiles(full, out);
-    else if (e.isFile() && e.name.endsWith(".css")) out.push(full);
-  }
-  return out;
+  return collectFiles(dir, ".css", out);
+}
+function collectHtmlFiles(dir, out = []) {
+  return collectFiles(dir, ".html", out);
 }
 
-// ФИКС: в режиме --selftest папка .data ещё не создана (её создаёт window.js
-// при запуске GUI). Создаём сами, иначе mkdtemp упадёт с ENOENT.
 async function makeSandbox() {
   const dataDir = path.join(APP_ROOT, ".data");
   try {
@@ -244,30 +223,35 @@ async function checkDomContract(r) {
   const htmlIds = new Set();
   for (const m of html.matchAll(/\bid="([^"]+)"/g)) htmlIds.add(m[1]);
 
-  const jsFiles = [...collectJsFiles(path.join(APP_ROOT, "sources", "js"))];
+  // id из plugin-html (sources/plugins/**/*.html) — тоже валидные.
+  const pluginHtml = collectHtmlFiles(
+    path.join(APP_ROOT, "sources", "plugins"),
+  );
+  for (const f of pluginHtml) {
+    try {
+      const src = fs.readFileSync(f, "utf-8");
+      for (const m of src.matchAll(/\bid="([^"]+)"/g)) htmlIds.add(m[1]);
+    } catch {}
+  }
 
-  // id, которые JS создаёт динамически — они легальны без записи в index.html.
-  // Ищем: id="..." в строках-шаблонах, el.id = "...", makeNumberRow("id", ...),
-  // а также любые вызовы с первым строковым аргументом-идентификатором.
+  // JS — все файлы под sources/ (включая плагины)
+  const jsFiles = collectJsFiles(path.join(APP_ROOT, "sources"));
+
   const dynamicIds = new Set();
   for (const f of jsFiles) {
     const src = fs.readFileSync(f, "utf-8");
-    for (const m of src.matchAll(/\bid\s*=\s*["'`]([A-Za-z][\w-]*)["'`]/g)) {
+    for (const m of src.matchAll(/\bid\s*=\s*["'`]([A-Za-z][\w-]*)["'`]/g))
       dynamicIds.add(m[1]);
-    }
-    for (const m of src.matchAll(/\.id\s*=\s*["'`]([A-Za-z][\w-]*)["'`]/g)) {
+    for (const m of src.matchAll(/\.id\s*=\s*["'`]([A-Za-z][\w-]*)["'`]/g))
       dynamicIds.add(m[1]);
-    }
     for (const m of src.matchAll(
       /\b(?:makeNumberRow|makeRow|makeToggleRow)\(\s*"([A-Za-z][\w-]*)"/g,
-    )) {
+    ))
       dynamicIds.add(m[1]);
-    }
     for (const m of src.matchAll(
       /\bsetAttribute\(\s*"id"\s*,\s*"([A-Za-z][\w-]*)"/g,
-    )) {
+    ))
       dynamicIds.add(m[1]);
-    }
   }
 
   const usedIds = new Map();
@@ -288,7 +272,7 @@ async function checkDomContract(r) {
     missing.push(`${id} (${file})`);
   }
   g.check(
-    `id из JS есть в HTML или создаются динамически (${usedIds.size} проверено)`,
+    `id из JS есть в HTML/plugin-html или создаются динамически (${usedIds.size} проверено)`,
     missing.length === 0,
     missing.slice(0, 8).join(", "),
   );
@@ -307,8 +291,7 @@ async function checkCss(r) {
     const open = (clean.match(/\{/g) || []).length;
     const close = (clean.match(/\}/g) || []).length;
     const name = path.relative(APP_ROOT, f);
-    if (open !== close)
-      problems.push(`${name}: скобок ${open}/{ vs ${close}/}`);
+    if (open !== close) problems.push(`${name}: скобок ${open}/ vs ${close}/}`);
     if (!src.trim()) problems.push(`${name}: пустой файл`);
   }
   g.check(
@@ -346,7 +329,11 @@ async function checkConfig(r) {
     return true;
   });
   await g.throw("RUN_SHELL_BLOCKED_RE блокирует опасное", () => {
-    const dangerous = ["rm -rf /", "rm -rf / --no-preserve-root", ":(){ :|:& };:"];
+    const dangerous = [
+      "rm -rf /",
+      "rm -rf / --no-preserve-root",
+      ":(){ :|:& };:",
+    ];
     const leaked = dangerous.filter((c) => !RUN_SHELL_BLOCKED_RE.test(c));
     if (leaked.length) return "не блокируется: " + leaked.join(", ");
     return true;
@@ -374,7 +361,8 @@ async function checkConfig(r) {
   await g.throw("AGENT_SYSTEM_PROMPT не пустой", async () => {
     const { AGENT_SYSTEM_PROMPT } = await import("./config.js");
     if (typeof AGENT_SYSTEM_PROMPT !== "string") return "не строка";
-    if (AGENT_SYSTEM_PROMPT.length < 500) return "подозрительно короткий: " + AGENT_SYSTEM_PROMPT.length;
+    if (AGENT_SYSTEM_PROMPT.length < 500)
+      return "подозрительно короткий: " + AGENT_SYSTEM_PROMPT.length;
     return true;
   });
 }
@@ -568,6 +556,116 @@ async function checkAgent(r) {
   });
 }
 
+async function checkPlugins(r) {
+  const g = r.group("plugins");
+  let registry;
+  try {
+    registry = await import("./plugin-registry.js");
+    await registry.ensurePluginsLoaded();
+  } catch (e) {
+    g.check("plugin-registry загружен", false, e.message);
+    return;
+  }
+  g.check("plugin-registry загружен", true);
+
+  const manifests = registry.listPluginManifests();
+  g.check(
+    `плагинов найдено (${manifests.length})`,
+    manifests.length > 0,
+    manifests.length === 0 ? "sources/plugins/ пуст или без манифестов" : "",
+  );
+
+  const bad = [];
+  for (const m of manifests) {
+    if (!m.id) bad.push("manifest без id");
+    else {
+      if (!m.name) bad.push(`${m.id}: нет name`);
+      if (!m.section) bad.push(`${m.id}: нет section`);
+    }
+  }
+  g.check("манифесты валидны", bad.length === 0, bad.slice(0, 5).join("; "));
+
+  const missing = [];
+  for (const m of manifests) {
+    const dir = path.join(APP_ROOT, "sources", "plugins", m.id);
+    const files = [
+      ...(m.styles || []),
+      m.html,
+      ...(Array.isArray(m.entry) ? m.entry : [m.entry]),
+      m.backend,
+    ].filter(Boolean);
+    for (const rel of files) {
+      const full = path.join(dir, rel);
+      if (!fs.existsSync(full)) missing.push(`${m.id}: ${rel}`);
+    }
+  }
+  g.check(
+    "файлы плагинов существуют",
+    missing.length === 0,
+    missing.slice(0, 5).join(", "),
+  );
+
+  // Проверка IPC-коллизий: манифест объявляет ipcActions, backend их реализует.
+  // Утилита: список уже занятых ядром actions (ключевые, чтобы не гонять switch)
+  const CORE_ACTIONS = new Set([
+    "pick-folder",
+    "pick-file",
+    "close-app",
+    "list-files",
+    "read-file",
+    "read-image",
+    "read-absolute-file",
+    "read-absolute-image",
+    "save-absolute-file",
+    "save-file",
+    "fs-mkdir",
+    "fs-create-file",
+    "fs-rename",
+    "fs-delete",
+    "fs-copy",
+    "watch-project",
+    "unwatch-project",
+    "search-in-project",
+    "replace-in-file",
+    "replace-in-project",
+    "summarize-chat",
+    "is-self-edit",
+    "restart-app",
+    "ask-ai",
+    "analyze-project",
+    "analyze-project-full",
+    "cancel-analysis",
+    "agent-step",
+    "agent-execute",
+    "git-status",
+    "git-diff",
+    "git-log",
+    "git-commit",
+    "git-sync",
+    "npm-scripts-list",
+    "npm-run-script",
+    "npm-stop-script",
+    "selftest",
+    "providers-status",
+    "providers-ping",
+    "ai-logs-get",
+    "ai-logs-clear",
+    "plugins-list",
+    "plugin-file",
+  ]);
+  const collisions = [];
+  for (const m of manifests) {
+    for (const act of m.ipcActions || []) {
+      if (CORE_ACTIONS.has(act)) collisions.push(`${m.id}: ${act}`);
+    }
+  }
+  g.check(
+    "ipcActions не пересекаются с ядром",
+    collisions.length === 0,
+    collisions.join(", "),
+  );
+}
+
 async function checkBoot(r) {
   const g = r.group("boot");
   // Серверные модули должны импортироваться без окна — это аварийный путь восстановления
@@ -581,6 +679,7 @@ async function checkBoot(r) {
     "./agent.js",
     "./analysis.js",
     "./watcher.js",
+    "./plugin-registry.js",
   ];
   const bad = [];
   for (const m of mods) {
@@ -617,6 +716,7 @@ export async function runSelftest(options = {}) {
     ["npm", checkNpm],
     ["git", checkGit],
     ["agent", checkAgent],
+    ["plugins", checkPlugins],
     ["boot", checkBoot],
   ];
   const only = options.only ? String(options.only).split(",") : null;

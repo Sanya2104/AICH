@@ -1,5 +1,9 @@
 /* ============================================================
-   logcat.css — встроенный Logcat (секция «Logcat»).
+   logcat.css — плагин Logcat (секция «Logcat»).
+   Полностью автономен:
+     • тёмная и светлая темы — внутри файла
+     • .dd-* base и light — scoped к #section-logcat
+       (не зависит от chat.css и themes.css)
    ============================================================ */
 
 #section-logcat {
@@ -110,16 +114,103 @@
   min-width: 0;
 }
 
-/* ============ Dropdown (единый стиль с чатом) ============ */
+/* ============ Dropdown — автономные .dd-* (scoped к #section-logcat) ============ */
+/* Дублируем базовый набор из chat.css, чтобы плагин не зависел от него.
+   Специфичность #section-logcat .dd-* > .dd-*, поэтому правила ниже
+   перекрывают глобальные для элементов внутри секции Logcat. */
+
 #section-logcat .dd {
+  position: relative;
+  display: inline-block;
   flex-shrink: 0;
 }
+#section-logcat .dd-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  font-family: "Segoe UI", sans-serif;
+  line-height: 1.2;
+  background: #252526;
+  color: #999;
+  border: 1px solid #3c3c3c;
+  border-radius: 6px;
+  cursor: pointer;
+  outline: none;
+  max-width: 200px;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+#section-logcat .dd-btn:hover:not(:disabled) {
+  color: #ddd;
+  border-color: #555;
+  background: #2d2d2d;
+}
+#section-logcat .dd-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+#section-logcat .dd-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#section-logcat .dd-arrow {
+  font-size: 9px;
+  color: #666;
+  transition: transform 0.15s ease;
+}
+#section-logcat .dd-btn[aria-expanded="true"] .dd-arrow {
+  transform: rotate(180deg);
+}
 #section-logcat .dd-menu {
-  bottom: auto;
+  display: none;
+  position: absolute;
   top: calc(100% + 6px);
+  left: 0;
+  min-width: 200px;
+  background: #252526;
+  border: 1px solid #3c3c3c;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  padding: 4px;
+  z-index: 200;
+  flex-direction: column;
+  gap: 2px;
   max-height: 300px;
   overflow-y: auto;
 }
+#section-logcat .dd-menu.open {
+  display: flex;
+}
+#section-logcat .dd-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-family: "Segoe UI", sans-serif;
+  color: #ccc;
+  background: none;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.1s ease;
+  white-space: nowrap;
+}
+#section-logcat .dd-item:hover {
+  background: #2d2d2d;
+  color: #fff;
+}
+#section-logcat .dd-item.selected {
+  background: #094771;
+  color: #fff;
+}
+
+/* Размеры конкретных дропдаунов Logcat */
 #section-logcat .dd-logcat-device .dd-btn {
   min-width: 180px;
   max-width: 320px;
@@ -234,7 +325,6 @@
   line-height: 1.5;
 }
 
-/* ============ Status ============ */
 .logcat-status {
   padding: 4px 10px;
   background: #252526;
@@ -245,7 +335,35 @@
   flex-shrink: 0;
 }
 
-/* ============ Светлая тема ============ */
+/* ============ Светлая тема — .dd-* (scoped, автономно) ============ */
+html[data-theme="light"] #section-logcat .dd-btn {
+  background: #ffffff;
+  color: #333;
+  border-color: #d0d0d0;
+}
+html[data-theme="light"] #section-logcat .dd-btn:hover:not(:disabled) {
+  background: #f3f3f3;
+  color: #000;
+  border-color: #b0b0b0;
+}
+html[data-theme="light"] #section-logcat .dd-menu {
+  background: #ffffff;
+  border-color: #d0d0d0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+}
+html[data-theme="light"] #section-logcat .dd-item {
+  color: #1f2328;
+}
+html[data-theme="light"] #section-logcat .dd-item:hover {
+  background: #e5f1fb;
+  color: #000;
+}
+html[data-theme="light"] #section-logcat .dd-item.selected {
+  background: #cce4f7;
+  color: #000;
+}
+
+/* ============ Светлая тема — .logcat-* ============ */
 html[data-theme="light"] .logcat-panel {
   background: #ffffff;
 }

@@ -1,0 +1,14 @@
+{
+  "id": "logcat",
+  "name": "Logcat",
+  "label": "Logcat",
+  "icon": "📋",
+  "section": "logcat",
+  "order": 50,
+  "description": "Потоковый просмотр Android logcat через adb",
+  "styles": ["frontend/logcat.css"],
+  "html": "frontend/section.html",
+  "entry": "frontend/index.js",
+  "backend": "backend/index.js",
+  "ipcActions": ["logcat-devices", "logcat-run", "logcat-stop"]
+}

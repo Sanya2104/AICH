@@ -1,10 +1,13 @@
-// sources/js/terminal.js
-// Встроенный терминал: запуск команд в корне проекта, потоковый вывод,
-// история команд (↑/↓), очистка, остановка.
+// sources/plugins/terminal/frontend/index.js
+// Плагин Terminal — встроенный терминал.
+// Перенесено из sources/js/terminal.js. При инициализации:
+//   • биндит обработчики внутри секции, которую вставил plugin-registry
+//   • регистрируется в AICH.plugins
+//   • прогресс получает через onProgress(phase="terminal-output")
 
 const TERMINAL_HISTORY_KEY = "aich.terminalHistory.v1";
 const TERMINAL_HISTORY_MAX = 100;
-const TERMINAL_OUTPUT_MAX = 500 * 1024; // 500 KB видимого вывода
+const TERMINAL_OUTPUT_MAX = 500 * 1024;
 
 let terminalCurrentRun = null;
 let terminalHistory = [];
@@ -36,12 +39,6 @@ function appendTerminalOutput(text, cls) {
   const out = document.getElementById("terminalOutput");
   if (!out) return;
 
-  // ФИКС: при первом выводе очищаем контейнер ЦЕЛИКОМ.
-  // Причина: в index.html вокруг <div class="terminal-empty"> есть whitespace
-  // (newlines + пробелы). В .terminal-output стоит white-space: pre-wrap,
-  // поэтому эти text-nodes рендерятся как пустые строки перед первым выводом.
-  // Раньше делали empty.remove() — .terminal-empty уходил, а whitespace-узлы
-  // оставались, давая ~50px пустоты сверху.
   if (out.querySelector(".terminal-empty")) {
     out.textContent = "";
     terminalBytes = 0;
@@ -116,7 +113,6 @@ async function runTerminalCommand() {
   const cmd = input.value.trim();
   if (!cmd) return;
 
-  // История
   terminalHistory.push(cmd);
   if (terminalHistory.length > TERMINAL_HISTORY_MAX) terminalHistory.shift();
   saveTerminalHistory();
@@ -229,7 +225,6 @@ function initTerminalInput() {
 
 function initTerminal() {
   terminalHistory = loadTerminalHistory();
-
   initTerminalInput();
 
   const runBtn = document.getElementById("terminalRunBtn");
@@ -243,7 +238,6 @@ function initTerminal() {
 
   updateTerminalCwd();
 
-  // Отслеживаем изменение rootPath (loadRoot/closeProject) — обновляем cwd.
   const rp = document.getElementById("rootPath");
   if (rp && window.MutationObserver) {
     try {
@@ -252,14 +246,46 @@ function initTerminal() {
           updateTerminalCwd();
         } catch {}
       });
-      mo.observe(rp, {
-        childList: true,
-        subtree: true,
-        characterData: true,
-      });
+      mo.observe(rp, { childList: true, subtree: true, characterData: true });
     } catch {}
   }
 }
 
-window.initTerminal = initTerminal;
+// Экспорт глобалов (для palette / внешнего кода)
 window.updateTerminalCwd = updateTerminalCwd;
+
+// ─── Self-init на загрузке скрипта ───
+try {
+  initTerminal();
+} catch (e) {
+  console.warn("[terminal] init failed:", e);
+}
+
+// ─── Регистрация плагина ───
+if (window.AICH && window.AICH.plugins) {
+  window.AICH.plugins.register("terminal", {
+    progressPhases: ["terminal-output"],
+    onProgress(_phase, id, msg) {
+      if (typeof window._onTerminalOutput === "function") {
+        try {
+          window._onTerminalOutput(id, msg);
+        } catch {}
+      }
+    },
+    async onActivate() {
+      try {
+        updateTerminalCwd();
+      } catch {}
+    },
+    paletteCommands: [
+      {
+        label: "💻 Терминал",
+        action: () => {
+          if (typeof window.switchSection === "function") {
+            window.switchSection("terminal");
+          }
+        },
+      },
+    ],
+  });
+}

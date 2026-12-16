@@ -1,6 +1,6 @@
 // sources/js/ide-settings.js
 // Раздел «Настройки IDE»: меню слева, контент справа.
-// Хранит настройки в localStorage, применяет к редактору, звуку, теме.
+// Знает о плагинных секциях через window.AICH.plugins.getSettingsSections().
 
 const IDE_SETTINGS_KEY = "aich.ideSettings.v1";
 
@@ -156,9 +156,13 @@ const IDE_SETTINGS_SECTIONS = [
   { id: "main", icon: "⚙", label: "Основное" },
   { id: "editor", icon: "📝", label: "Редактор" },
   { id: "ai", icon: "🤖", label: "ИИ" },
-  { id: "android", icon: "📱", label: "Android" },
   { id: "proxy", icon: "🌐", label: "Прокси" },
 ];
+
+function _allSettingsSections() {
+  const pluginSections = window.AICH?.plugins?.getSettingsSections?.() || [];
+  return [...IDE_SETTINGS_SECTIONS, ...pluginSections];
+}
 
 function ensureIdeSettingsRendered() {
   if (_ideSettingsRendered) {
@@ -174,13 +178,13 @@ function renderIdeSettingsMenu() {
   const menuEl = document.getElementById("ideSettingsMenu");
   if (!menuEl) return;
   menuEl.innerHTML = "";
-  for (const sec of IDE_SETTINGS_SECTIONS) {
+  for (const sec of _allSettingsSections()) {
     const btn = document.createElement("button");
     btn.className =
       "ide-settings-menu-item" +
       (sec.id === _ideSettingsActiveSection ? " active" : "");
     btn.dataset.sectionId = sec.id;
-    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon}</span><span class="ide-settings-menu-label">${sec.label}</span>`;
+    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon || "⚙"}</span><span class="ide-settings-menu-label">${_escapeText(sec.label || sec.id)}</span>`;
     btn.onclick = () => switchIdeSettingsTab(sec.id);
     menuEl.appendChild(btn);
   }
@@ -205,11 +209,25 @@ function renderIdeSettingsContent(id) {
   if (id === "main") renderMainSettings(contentEl);
   else if (id === "editor") renderEditorSettings(contentEl);
   else if (id === "ai") renderAISettings(contentEl);
-  else if (id === "android") renderAndroidSettings(contentEl);
   else if (id === "proxy") renderProxySettings(contentEl);
-  else
-    contentEl.innerHTML =
-      '<div class="ide-settings-empty">Раздел не найден</div>';
+  else {
+    const pluginSec = (
+      window.AICH?.plugins?.getSettingsSections?.() || []
+    ).find((s) => s.id === id);
+    if (pluginSec && typeof pluginSec.render === "function") {
+      try {
+        pluginSec.render(contentEl);
+      } catch (e) {
+        contentEl.innerHTML =
+          '<div class="ide-settings-empty">Ошибка: ' +
+          _escapeText(e.message || e) +
+          "</div>";
+      }
+    } else {
+      contentEl.innerHTML =
+        '<div class="ide-settings-empty">Раздел не найден</div>';
+    }
+  }
 }
 
 function renderMainSettings(root) {
@@ -380,124 +398,6 @@ function renderAISettings(root) {
   }
 
   wrap.appendChild(modelsGroup);
-
-  root.appendChild(wrap);
-}
-
-function renderAndroidSettings(root) {
-  const wrap = document.createElement("div");
-  wrap.className = "ide-settings-form";
-
-  wrap.appendChild(
-    makeHeader(
-      "Android",
-      "Настройки Android SDK и adb (используется в разделе Logcat)",
-    ),
-  );
-
-  const group = document.createElement("div");
-  group.className = "ide-settings-group";
-
-  const h = document.createElement("h3");
-  h.textContent = "adb (Android Debug Bridge)";
-  group.appendChild(h);
-
-  const row = document.createElement("div");
-  row.className = "ide-settings-row";
-
-  const left = document.createElement("div");
-  left.className = "ide-settings-row-label";
-  left.innerHTML =
-    `<span class="ide-settings-row-title">Путь к adb</span>` +
-    `<span class="ide-settings-row-hint">Полный путь к adb.exe / adb. Оставьте пустым для автопоиска: PATH, ANDROID_HOME, ANDROID_SDK_ROOT и стандартные пути Android SDK.</span>`;
-
-  const right = document.createElement("div");
-  right.className = "ide-settings-row-control";
-
-  const input = document.createElement("input");
-  input.type = "text";
-  input.className = "ide-settings-text-input";
-  input.id = "ideAdbPath";
-  input.style.width = "320px";
-  input.placeholder =
-    "C:\\Users\\<user>\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
-  input.value = window.ideSettings.adbPath || "";
-  input.onchange = () => {
-    window.ideSettings.adbPath = input.value.trim();
-    saveIdeSettings();
-  };
-
-  const browseBtn = document.createElement("button");
-  browseBtn.type = "button";
-  browseBtn.className = "ide-settings-inline-btn";
-  browseBtn.textContent = "📁 Обзор…";
-  browseBtn.title = "Выбрать adb.exe / adb";
-  browseBtn.onclick = async () => {
-    try {
-      const res = await window.ipcCall("pick-file");
-      if (!res.ok) {
-        const msg = String(res.data || "");
-        if (/не выбран/i.test(msg)) return;
-        showAlert("Ошибка: " + msg);
-        return;
-      }
-      const p = String(res.data || "").trim();
-      if (!p) return;
-      input.value = p;
-      window.ideSettings.adbPath = p;
-      saveIdeSettings();
-    } catch (e) {
-      showAlert("Ошибка: " + (e.message || e));
-    }
-  };
-
-  const checkBtn = document.createElement("button");
-  checkBtn.type = "button";
-  checkBtn.className = "ide-settings-inline-btn";
-  checkBtn.textContent = "✓ Проверить";
-  checkBtn.title =
-    "Проверить, что adb запускается, и показать список устройств";
-  checkBtn.onclick = async () => {
-    try {
-      window.ideSettings.adbPath = input.value.trim();
-      saveIdeSettings();
-      const res = await window.ipcCall("logcat-devices", {
-        adbPath: window.ideSettings.adbPath,
-      });
-      if (!res.ok) {
-        showAlert("adb не работает:\n\n" + String(res.data || ""), {
-          type: "error",
-          title: "Android adb",
-        });
-        return;
-      }
-      const devices = Array.isArray(res.data) ? res.data : [];
-      let text = "adb работает.";
-      text += `\n\nНайдено устройств: ${devices.length}`;
-      if (devices.length) {
-        text +=
-          "\n" +
-          devices
-            .map(
-              (d) =>
-                `  • ${d.serial} — ${d.state}${d.model ? " (" + d.model + ")" : ""}`,
-            )
-            .join("\n");
-      }
-      showAlert(text, { type: "success", title: "Android adb" });
-    } catch (e) {
-      showAlert("Ошибка: " + (e.message || e), { type: "error" });
-    }
-  };
-
-  right.appendChild(input);
-  right.appendChild(browseBtn);
-  right.appendChild(checkBtn);
-  row.appendChild(left);
-  row.appendChild(right);
-  group.appendChild(row);
-
-  wrap.appendChild(group);
   root.appendChild(wrap);
 }
 

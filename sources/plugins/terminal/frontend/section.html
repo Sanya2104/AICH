@@ -1,0 +1,38 @@
+<section class="section" id="section-terminal" data-section="terminal">
+  <div class="terminal-panel">
+    <div class="terminal-header">
+      <span class="terminal-cwd" id="terminalCwd">—</span>
+      <div class="terminal-actions">
+        <button id="terminalClearBtn" type="button" title="Очистить вывод">
+          🗑️ Очистить
+        </button>
+      </div>
+    </div>
+    <div class="terminal-output" id="terminalOutput">
+      <div class="terminal-empty">
+        Введите команду ниже. ↑/↓ — история команд. Enter — выполнить.
+      </div>
+    </div>
+    <div class="terminal-input-row">
+      <span class="terminal-prompt">$</span>
+      <input
+        type="text"
+        id="terminalInput"
+        placeholder="Введите команду…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button id="terminalRunBtn" type="button" class="terminal-run-btn">
+        ▶ Выполнить
+      </button>
+      <button
+        id="terminalStopBtn"
+        type="button"
+        class="terminal-stop-btn"
+        style="display: none"
+      >
+        ■ Остановить
+      </button>
+    </div>
+  </div>
+</section>

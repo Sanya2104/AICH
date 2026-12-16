@@ -1,21 +1,18 @@
-// sources/server/logcat.js
-// Logcat: список устройств через `adb devices -l` и потоковый `adb logcat`.
-// Поддерживает автопоиск adb (PATH, ANDROID_HOME, стандартные пути) и
-// явный путь из настроек IDE (payload.adbPath).
+// sources/plugins/logcat/backend/index.js
+// Backend плагина Logcat — перенос sources/server/logcat.js.
+// Регистрирует IPC-действия: logcat-devices, logcat-run, logcat-stop.
 
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
 import os from "node:os";
 import { access, constants } from "node:fs/promises";
-import { decodeShellChunk } from "./shell-output.js";
+import { decodeShellChunk } from "../../../server/shell-output.js";
 
 const execFileP = promisify(execFile);
 
 const LOGCAT_FLUSH_MS = 100;
 const LOGCAT_FLUSH_LINES = 200;
-
-// ─── Резолв пути к adb ───
 
 let _adbPathCache = null;
 let _adbPathCacheExplicit = null;
@@ -146,16 +143,11 @@ async function resolveAdbPath(explicitPath) {
   );
 }
 
-// ─── Список устройств ───
-
 function execAdb(adbPath, args, timeoutMs) {
-  return execFileP(adbPath, args, {
-    windowsHide: true,
-    timeout: timeoutMs,
-  });
+  return execFileP(adbPath, args, { windowsHide: true, timeout: timeoutMs });
 }
 
-export async function listAdbDevices(opts = {}) {
+async function listAdbDevices(opts = {}) {
   const adb = await resolveAdbPath(opts.adbPath);
 
   try {
@@ -197,9 +189,7 @@ export async function listAdbDevices(opts = {}) {
   return devices;
 }
 
-// ─── Потоковый logcat ───
-
-export async function runLogcat(opts, job, progress) {
+async function runLogcat(opts, job, progress) {
   const serial = String((opts && opts.serial) || "").trim();
   if (!serial) throw new Error("Не выбрано устройство.");
   const adb = await resolveAdbPath(opts && opts.adbPath);
@@ -300,3 +290,32 @@ export async function runLogcat(opts, job, progress) {
     });
   });
 }
+
+export default {
+  id: "logcat",
+  handlers: {
+    "logcat-devices": async (payload) => {
+      return await listAdbDevices({
+        adbPath: payload && payload.adbPath,
+      });
+    },
+    "logcat-run": async (payload, ctx) => {
+      const job = ctx.createJob({ kind: "logcat" });
+      try {
+        return await runLogcat(
+          {
+            serial: payload && payload.serial,
+            adbPath: payload && payload.adbPath,
+          },
+          job,
+          ctx.progress,
+        );
+      } finally {
+        ctx.releaseJob();
+      }
+    },
+    "logcat-stop": async (_payload, ctx) => ({
+      stopped: ctx.stopJobsWithProc("logcat"),
+    }),
+  },
+};

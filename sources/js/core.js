@@ -471,7 +471,7 @@ window.onIpcResponse = (id, ok, data) => {
 };
 
 window.onIpcProgress = (id, phase, msg) => {
-  // npm-скрипты: отдельный канал вывода (в модалку #npmRunOutput).
+  // npm-скрипты → модалка
   if (phase === "npm-output") {
     if (typeof window._onNpmOutput === "function") {
       try {
@@ -481,26 +481,16 @@ window.onIpcProgress = (id, phase, msg) => {
     return;
   }
 
-  // Терминал: отдельный канал вывода (в секцию «Терминал»).
-  if (phase === "terminal-output") {
-    if (typeof window._onTerminalOutput === "function") {
-      try {
-        window._onTerminalOutput(id, msg);
-      } catch {}
-    }
-    return;
+  // Плагины (terminal-output, logcat-output, …)
+  if (
+    window.AICH &&
+    window.AICH.plugins &&
+    typeof window.AICH.plugins.handleProgress === "function"
+  ) {
+    if (window.AICH.plugins.handleProgress(phase, id, msg)) return;
   }
 
-  // Logcat: отдельный канал вывода (в секцию «Logcat»).
-  if (phase === "logcat-output") {
-    if (typeof window._onLogcatOutput === "function") {
-      try {
-        window._onLogcatOutput(id, msg);
-      } catch {}
-    }
-    return;
-  }
-
+  // Фолбэк: прогресс в чате / projectProgress
   if (projectProgressEl) projectProgressEl.textContent = msg;
 
   for (let i = chatHistory.length - 1; i >= 0; i--) {
@@ -509,11 +499,8 @@ window.onIpcProgress = (id, phase, msg) => {
       if (!m.progressLog) m.progressLog = [];
       const last = m.progressLog[m.progressLog.length - 1];
       if (last && last.text === msg) return;
-
       m.progressLog.push({ phase, text: msg });
-
       if (m.progressLog.length > 500) m.progressLog.shift();
-
       if (typeof replaceMessageAt === "function") {
         replaceMessageAt(i, m);
       }
@@ -682,7 +669,6 @@ async function restoreSession() {
           m.content = "(прервано перезапуском)";
         }
       }
-      // Сохранённые "isQueued" флаги сбрасываем — при рестарте очередь пуста.
       if (m && m.isQueued) delete m.isQueued;
       chatHistory.push(m);
     }
@@ -755,12 +741,8 @@ async function restoreSession() {
     if (typeof updateAgentModeUI === "function") updateAgentModeUI();
   }
 
-  if (saved.xmlPreviewOpen) {
-    xmlPreviewOpen = true;
-  }
-  if (saved.mdPreviewOpen) {
-    mdPreviewOpen = true;
-  }
+  if (saved.xmlPreviewOpen) xmlPreviewOpen = true;
+  if (saved.mdPreviewOpen) mdPreviewOpen = true;
 
   if (saved.currentRoot) {
     try {
