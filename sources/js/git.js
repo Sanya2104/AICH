@@ -1,18 +1,36 @@
 // sources/js/git.js
 // Раздел Git: список изменённых файлов + чекбоксы, diff, история, КОММИТ, СИНХРОНИЗАЦИЯ.
-// Видимость:
-//   - files.length > 0              → показать форму коммита
-//   - !hasChanges && hasCommits     → показать кнопку синхронизации
-//   - всё остальное                 → скрыть секцию
-// Фолбэк: если сервер не отдаёт hasRemote (старая сборка, не перезапущен),
-// показываем синхронизацию при чистом дереве, чтобы пользователь мог
-// запушить коммит. Если новый сервер явно сказал hasRemote=false — скрываем.
 
 let gitStatusCache = null;
 let gitSelectedPath = null;
 let gitLoading = false;
 let gitHistoryOpen = true;
 let gitSelectedFiles = new Set();
+// Хеш HEAD, полученный из последнего git-log (для сравнения с syncedHead).
+let gitLastHead = "";
+
+// ═══ syncedHead в localStorage (per-project) ═══
+
+function _gitSyncedKey() {
+  return "aich.gitSyncedHead.v1::" + String(currentRoot || "");
+}
+function _loadSyncedHead() {
+  try {
+    return localStorage.getItem(_gitSyncedKey()) || "";
+  } catch {
+    return "";
+  }
+}
+function _saveSyncedHead(hash) {
+  try {
+    if (hash) localStorage.setItem(_gitSyncedKey(), hash);
+  } catch {}
+}
+function _clearSyncedHead() {
+  try {
+    localStorage.removeItem(_gitSyncedKey());
+  } catch {}
+}
 
 function updateGitBadge() {
   const badge = document.getElementById("gitRailBadge");
@@ -35,6 +53,7 @@ function clearGitView() {
   gitStatusCache = null;
   gitSelectedPath = null;
   gitSelectedFiles = new Set();
+  gitLastHead = "";
   const branchEl = document.getElementById("gitBranch");
   const filesEl = document.getElementById("gitFiles");
   const diffTitleEl = document.getElementById("gitDiffTitle");
@@ -69,19 +88,22 @@ function renderGitCommitSection() {
   const branch = (gitStatusCache && gitStatusCache.branch) || "";
   const hasCommits = isRepo && branch !== "(no commits yet)";
 
-  // Показываем синхронизацию, когда рабочее дерево чистое и есть коммиты.
-  // Исключение: новый сервер явно сказал hasRemote=false — remote не настроен,
-  // показывать нечего (git всё равно вернёт ошибку).
   let showSync = false;
   if (isRepo && !hasChanges && hasCommits) {
-    const remoteKnown =
-      gitStatusCache && typeof gitStatusCache.hasRemote === "boolean";
-    if (remoteKnown && gitStatusCache.hasRemote === false) {
+    const syncedHead = _loadSyncedHead();
+    if (gitLastHead && syncedHead && syncedHead === gitLastHead) {
+      // Текущий HEAD уже запушен — кнопку синхронизации скрываем.
       showSync = false;
     } else {
-      // remoteKnown === true && hasRemote === true → показываем
-      // remoteKnown === false (старый сервер)          → показываем (фолбэк)
-      showSync = true;
+      // Проверяем remote (новая логика сервера). Если сервер не отдаёт
+      // hasRemote (старая сборка) — фолбэк: показываем.
+      const remoteKnown =
+        gitStatusCache && typeof gitStatusCache.hasRemote === "boolean";
+      if (remoteKnown && gitStatusCache.hasRemote === false) {
+        showSync = false;
+      } else {
+        showSync = true;
+      }
     }
   }
 
@@ -154,8 +176,8 @@ async function doGitCommit() {
     gitSelectedFiles.clear();
     btn.disabled = false;
     btn.textContent = origText;
-    // После коммита обновляем git-status: files станет пустым,
-    // секция переключится на кнопку синхронизации.
+    // После коммита HEAD изменился. Синхронизация снова станет доступна,
+    // потому что новый HEAD ≠ syncedHead в localStorage.
     await refreshGit();
   } catch (e) {
     btn.disabled = false;
@@ -181,11 +203,16 @@ async function doGitSync() {
       });
     } else {
       const d = res.data || {};
+      // Обновляем состояние и запоминаем, что текущий HEAD запушен.
+      await refreshGit();
+      if (gitLastHead) {
+        _saveSyncedHead(gitLastHead);
+      }
+      renderGitCommitSection();
       showAlert("Синхронизация выполнена.\n\n" + (d.output || ""), {
         title: "Git Sync",
         type: "success",
       });
-      await refreshGit();
     }
   } catch (e) {
     showAlert("Ошибка синхронизации: " + (e.message || e), {
@@ -255,6 +282,7 @@ async function refreshGit() {
   if (!requestedRoot) {
     gitStatusCache = null;
     gitSelectedFiles = new Set();
+    gitLastHead = "";
     if (branchEl) branchEl.textContent = "🌿 —";
     filesEl.innerHTML = '<div class="git-empty">Проект не открыт.</div>';
     if (diffContentEl) diffContentEl.innerHTML = "";
@@ -386,10 +414,16 @@ async function loadGitHistory(root) {
     const commits = res.data;
     if (!Array.isArray(commits) || commits.length === 0) {
       historyListEl.innerHTML = '<div class="git-empty">Нет коммитов</div>';
+      gitLastHead = "";
+      renderGitCommitSection();
       return;
     }
 
+    // Запоминаем текущий HEAD (новейший коммит в списке).
+    gitLastHead = commits[0]?.hash || "";
     renderGitHistory(commits);
+    // Пересчитываем видимость секции с актуальным head.
+    renderGitCommitSection();
   } catch (e) {
     if (currentRoot === root) {
       historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(e.message || e)}</div>`;
