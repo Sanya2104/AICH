@@ -35,8 +35,17 @@ function saveTerminalHistory() {
 function appendTerminalOutput(text, cls) {
   const out = document.getElementById("terminalOutput");
   if (!out) return;
-  const empty = out.querySelector(".terminal-empty");
-  if (empty) empty.remove();
+
+  // ФИКС: при первом выводе очищаем контейнер ЦЕЛИКОМ.
+  // Причина: в index.html вокруг <div class="terminal-empty"> есть whitespace
+  // (newlines + пробелы). В .terminal-output стоит white-space: pre-wrap,
+  // поэтому эти text-nodes рендерятся как пустые строки перед первым выводом.
+  // Раньше делали empty.remove() — .terminal-empty уходил, а whitespace-узлы
+  // оставались, давая ~50px пустоты сверху.
+  if (out.querySelector(".terminal-empty")) {
+    out.textContent = "";
+    terminalBytes = 0;
+  }
 
   const s = String(text ?? "");
   terminalBytes += s.length;
