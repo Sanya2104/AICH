@@ -87,9 +87,14 @@
       item.appendChild(cmdEl);
 
       const runBtn = document.createElement("button");
+      runBtn.type = "button";
       runBtn.className = "npm-script-run-btn";
-      runBtn.textContent = "▶";
       runBtn.title = `Запустить: ${packageManager || "npm"} run ${s.name}`;
+      runBtn.setAttribute("aria-label", `Запустить ${s.name}`);
+      runBtn.innerHTML =
+        '<svg viewBox="0 0 12 12" aria-hidden="true" focusable="false">' +
+        '<path d="M3 2.2v7.6l6.4-3.8L3 2.2z"/>' +
+        "</svg>";
       runBtn.onclick = (e) => {
         e.stopPropagation();
         runScript(s.name);
@@ -334,7 +339,7 @@
     panelRef = refs.panel;
     panelHeaderRef = refs.header;
 
-    // Добавляем счётчик в header
+    // Счётчик в header
     countEl = document.createElement("span");
     countEl.className = "npm-scripts-count";
     panelHeaderRef.appendChild(countEl);
@@ -347,13 +352,11 @@
     resizerEl.dataset.pluginId = "npm-scripts";
     panelRef.parentNode.insertBefore(resizerEl, panelRef);
 
-    // Восстановление высоты
     if (Number.isFinite(saved) && saved > 0) {
       panelRef.style.height = saved + "px";
       panelRef.style.maxHeight = "none";
     }
 
-    // Setup ресайзера (функции из sidebar.js)
     if (typeof setupVerticalResizer === "function") {
       setupVerticalResizer(resizerEl, panelRef, {
         minHeight: 40,
@@ -361,7 +364,6 @@
       });
     }
 
-    // Реакция на collapse (скрытие ресайзера)
     try {
       const mo = new MutationObserver(() => {
         const collapsed = panelRef.classList.contains("collapsed");
@@ -382,11 +384,8 @@
       console.warn("[npm-scripts] MutationObserver:", e);
     }
 
-    // Первичная загрузка
     loadScripts();
   }
-
-  // ─── Хуки от ядра ───
 
   function onProjectLoaded() {
     loadScripts();
@@ -399,11 +398,10 @@
   }
 
   function onFilesChanged() {
-    // Перезагружаем список (дешёво — только package.json читаем)
     if (currentRoot) loadScripts();
   }
 
-  // ─── Экспорт в window (совместимость с остатками ядра) ───
+  // ─── Экспорт в window ───
 
   window.loadNpmScripts = loadScripts;
   window.clearNpmScripts = () => {
@@ -412,7 +410,6 @@
   };
   window.stopAllNpmRuns = stopAll;
 
-  // ─── Само-инициализация ───
   try {
     init();
   } catch (e) {

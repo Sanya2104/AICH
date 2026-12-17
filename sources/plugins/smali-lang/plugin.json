@@ -1,0 +1,10 @@
+{
+  "id": "smali-lang",
+  "name": "Smali",
+  "label": "Smali",
+  "icon": "🔧",
+  "order": 72,
+  "description": "Языковая поддержка Smali: подсветка синтаксиса (hljs + CodeMirror), бейдж в дереве, структура файла (класс / поля / методы)",
+  "styles": ["frontend/smali-lang.css"],
+  "entry": ["frontend/index.js"]
+}

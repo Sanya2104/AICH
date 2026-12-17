@@ -5,7 +5,8 @@
 //   onSectionActivate, onSectionDeactivate, handleProgress,
 //   getDisabledSet, isSectionDisabled, applyDisabledState, setPluginEnabled,
 //   dispatch, reloadPlugin, pluginCtx,
-//   addSidebarPanel, addEditorToolbarButton, addEditorPreviewPanel, addHotkey.
+//   addSidebarPanel, addEditorToolbarButton, addEditorPreviewPanel,
+//   addHotkey, addFileBadge, getFileBadge.
 // Использует Utils (sources/js/utils.js — подключается перед этим файлом).
 
 window.AICH = window.AICH || {};
@@ -17,6 +18,7 @@ window.AICH.plugins = {
   _panelControllers: new Map(),
   _toolbarControllers: new Map(),
   _sidebarControllers: new Map(),
+  _fileBadgeControllers: new Map(),
   _hotkeys: [],
   _hotkeysBound: false,
 
@@ -203,6 +205,32 @@ window.AICH.plugins = {
     return m ? this._registry.get(m.id) : null;
   },
 
+  // ═══ Бейджи в дереве проекта (языковые плагины) ═══
+  // Плагин говорит: «для расширений X используй бейдж {label, cls}».
+  // badgeFor(path) в core.js сначала спрашивает плагины, потом fallback.
+
+  addFileBadge({ extensions, label, cls, _plugin }) {
+    if (!Array.isArray(extensions) || !extensions.length) return;
+    if (!label) return;
+    for (const ext of extensions) {
+      this._fileBadgeControllers.set(String(ext).toLowerCase(), {
+        label: String(label),
+        cls: cls || "other",
+        _plugin: _plugin || "",
+      });
+    }
+    try {
+      if (typeof renderFileList === "function") renderFileList();
+    } catch {}
+  },
+
+  getFileBadge(ext) {
+    const entry = this._fileBadgeControllers.get(String(ext).toLowerCase());
+    if (!entry) return null;
+    if (entry._plugin && this.getDisabledSet().has(entry._plugin)) return null;
+    return entry;
+  },
+
   async onSectionActivate(section) {
     const rt = this.getPluginBySection(section);
     if (!rt) return;
@@ -327,6 +355,9 @@ window.AICH.plugins = {
     const m = this._manifests.find((x) => x.id === id);
     if (!m) return false;
     this._applyPluginVisibility(m, !!enabled);
+    try {
+      if (typeof renderFileList === "function") renderFileList();
+    } catch {}
     return true;
   },
 
@@ -383,6 +414,11 @@ window.AICH.plugins = {
         this._sidebarControllers.delete(sid);
       }
     }
+    for (const [ext, entry] of [...this._fileBadgeControllers.entries()]) {
+      if (entry._plugin === id) {
+        this._fileBadgeControllers.delete(ext);
+      }
+    }
     this._hotkeys = this._hotkeys.filter((h) => h._plugin !== id);
 
     this._registry.delete(id);
@@ -396,6 +432,9 @@ window.AICH.plugins = {
       await this._loadPlugin(m, workspace, rail, settingsBtn);
       const disabled = this.getDisabledSet().has(id);
       this._applyPluginVisibility(m, !disabled);
+      try {
+        if (typeof renderFileList === "function") renderFileList();
+      } catch {}
       console.log("[plugins] reloaded:", id);
       return true;
     } catch (e) {
@@ -465,12 +504,8 @@ window.AICH.plugins = {
       arrow.textContent = panel.classList.contains("collapsed") ? "▶" : "▼";
     });
 
-    const resizer = document.getElementById("npmScriptsResizer");
-    if (resizer && resizer.parentElement === sidebar) {
-      sidebar.insertBefore(panel, resizer);
-    } else {
-      sidebar.appendChild(panel);
-    }
+    // Вставляем в конец сайдбара — после файлового дерева.
+    sidebar.appendChild(panel);
 
     if (typeof render === "function") {
       try {

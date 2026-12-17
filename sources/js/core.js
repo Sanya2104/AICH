@@ -1,67 +1,7 @@
 // sources/js/core.js
-// Фундамент: hljs-smali, DOM, состояние, IPC, storage, sessions, звук.
-
-hljs.registerLanguage("smali", function () {
-  const INSTR =
-    "nop move move/from16 move/16 move-wide move-wide/from16 move-wide/16 " +
-    "move-object move-object/from16 move-object/16 move-result move-result-wide move-result-object " +
-    "move-exception return return-void return-wide return-object const const/4 const/16 const/high16 " +
-    "const-wide const-wide/16 const-wide/32 const-wide/high16 const-string const-string/jumbo " +
-    "const-class const-method-handle const-method-type monitor-enter monitor-exit check-cast instance-of " +
-    "array-length new-instance new-array filled-new-array filled-new-array/range fill-array-data throw " +
-    "goto goto/16 goto/32 packed-switch sparse-switch cmpl-float cmpg-float cmpl-double cmpg-double " +
-    "cmp-long if-eq if-ne if-lt if-ge if-gt if-le if-eqz if-nez if-ltz if-gez if-gtz if-lez " +
-    "aget aget-wide aget-object aget-boolean aget-byte aget-char aget-short " +
-    "aput aput-wide aput-object aput-boolean aput-byte aput-char aput-short " +
-    "iget iget-wide iget-object iget-boolean iget-byte iget-char iget-short " +
-    "iput iput-wide iput-object iput-boolean iput-byte iput-char iput-short " +
-    "sget sget-wide sget-object sget-boolean sget-byte sget-char sget-short " +
-    "sput sput-wide sput-object sput-boolean sput-byte sput-char sput-short " +
-    "invoke-virtual invoke-super invoke-direct invoke-static invoke-interface " +
-    "invoke-virtual/range invoke-super/range invoke-direct/range invoke-static/range invoke-interface/range " +
-    "invoke-custom invoke-polymorphic invoke-polymorphic/range " +
-    "neg-int not-int neg-long not-long neg-float neg-double " +
-    "int-to-long int-to-float int-to-double long-to-int long-to-float long-to-double " +
-    "float-to-int float-to-long float-to-double double-to-int double-to-long double-to-float " +
-    "int-to-byte int-to-char int-to-short " +
-    "add-int add-long add-float add-double sub-int sub-long sub-float sub-double " +
-    "mul-int mul-long mul-float mul-double div-int div-long div-float div-double " +
-    "rem-int rem-long rem-float rem-double and-int and-long or-int or-long xor-int xor-long " +
-    "shl-int shl-long shr-int shr-long ushr-int ushr-long " +
-    "add-int/2addr add-long/2addr add-float/2addr add-double/2addr " +
-    "sub-int/2addr sub-long/2addr sub-float/2addr sub-double/2addr " +
-    "mul-int/2addr mul-long/2addr mul-float/2addr mul-double/2addr " +
-    "div-int/2addr div-long/2addr div-float/2addr div-double/2addr " +
-    "rem-int/2addr rem-long/2addr rem-float/2addr rem-double/2addr " +
-    "and-int/2addr and-long/2addr or-int/2addr or-long/2addr xor-int/2addr xor-long/2addr " +
-    "shl-int/2addr shl-long/2addr shr-int/2addr shr-long/2addr ushr-int/2addr ushr-long/2addr " +
-    "add-int/lit16 add-int/lit8 rsub-int rsub-int/lit8 " +
-    "mul-int/lit16 mul-int/lit8 div-int/lit16 div-int/lit8 rem-int/lit16 rem-int/lit8 " +
-    "and-int/lit16 and-int/lit8 or-int/lit16 or-int/lit8 xor-int/lit16 xor-int/lit8 " +
-    "shl-int/lit8 shr-int/lit8 ushr-int/lit8";
-  return {
-    name: "Smali",
-    aliases: ["dalvik"],
-    case_insensitive: false,
-    keywords: INSTR,
-    contains: [
-      hljs.COMMENT("#", "$"),
-      { className: "string", begin: '"', end: '"', illegal: "\\n" },
-      { className: "meta", begin: /^[ \t]*\.[a-zA-Z][a-zA-Z0-9_]*/ },
-      { className: "symbol", begin: /:[a-zA-Z_][a-zA-Z0-9_]*/ },
-      { className: "type", begin: /L[a-zA-Z0-9_/$]+;/ },
-      {
-        className: "number",
-        variants: [
-          { begin: /\b-?0x[0-9a-fA-F]+[LlSsTt]?\b/ },
-          { begin: /\b-?\d+\.\d+([eE][+-]?\d+)?[fFdD]?\b/ },
-          { begin: /\b-?\d+[LlSsTt]?\b/ },
-        ],
-      },
-      { className: "variable", begin: /\b[vp]\d+\b/ },
-    ],
-  };
-});
+// Фундамент: DOM, состояние, IPC, storage, sessions, звук.
+// hljs-smali, бейдж "S", CodeMirror-подсветка и структура smali —
+// всё в плагине smali-lang.
 
 // ============ DOM ============
 const chatMessagesEl = document.getElementById("chatMessages");
@@ -295,9 +235,15 @@ function isDirty() {
   const t = getActiveTab();
   return t ? t.isDirty : false;
 }
+
+// Бейджи в дереве. Сначала — плагинные (языковые плагины регистрируют свои
+// расширения через AICH.plugins.addFileBadge). Потом — встроенные.
 function badgeFor(p) {
   const ext = getExt(p);
-  if (ext === ".smali") return { cls: "smali", label: "S" };
+  if (ext && window.AICH?.plugins?.getFileBadge) {
+    const custom = window.AICH.plugins.getFileBadge(ext);
+    if (custom) return custom;
+  }
   if (ext === ".js" || ext === ".mjs" || ext === ".cjs")
     return { cls: "js", label: "JS" };
   if (ext === ".ts") return { cls: "ts", label: "TS" };
@@ -308,31 +254,6 @@ function badgeFor(p) {
   if (ext === ".json") return { cls: "json", label: "{}" };
   if (ext) return { cls: "other", label: ext.slice(1, 3).toUpperCase() };
   return { cls: "other", label: "·" };
-}
-function langFor(p) {
-  const ext = getExt(p);
-  if (ext === ".smali") return "smali";
-  if (ext === ".js" || ext === ".mjs" || ext === ".cjs") return "javascript";
-  if (ext === ".ts") return "typescript";
-  if (ext === ".jsx" || ext === ".tsx") return "javascript";
-  if (ext === ".py") return "python";
-  if (ext === ".java") return "java";
-  if (ext === ".kt") return "kotlin";
-  if (ext === ".cs") return "csharp";
-  if (ext === ".go") return "go";
-  if (ext === ".rs") return "rust";
-  if (ext === ".c" || ext === ".h") return "c";
-  if (ext === ".cpp" || ext === ".cc" || ext === ".hpp") return "cpp";
-  if (ext === ".html" || ext === ".htm") return "xml";
-  if (ext === ".css" || ext === ".scss" || ext === ".sass" || ext === ".less")
-    return "css";
-  if (ext === ".json") return "json";
-  if (ext === ".xml") return "xml";
-  if (ext === ".yml" || ext === ".yaml") return "yaml";
-  if (ext === ".md" || ext === ".markdown") return "markdown";
-  if (ext === ".sh" || ext === ".bash") return "bash";
-  if (ext === ".ps1") return "powershell";
-  return null;
 }
 
 function xmlEscapeAttr(s) {
@@ -404,7 +325,7 @@ window.onIpcResponse = (id, ok, data) => {
 };
 
 window.onIpcProgress = (id, phase, msg) => {
-  // Плагины (terminal-output, logcat-output, npm-output, …)
+  // Плагинные фазы (terminal-output, logcat-output, npm-output, …)
   if (
     window.AICH &&
     window.AICH.plugins &&
@@ -413,6 +334,7 @@ window.onIpcProgress = (id, phase, msg) => {
     if (window.AICH.plugins.handleProgress(phase, id, msg)) return;
   }
 
+  // Fallback — прогресс в чате / projectProgress
   if (projectProgressEl) projectProgressEl.textContent = msg;
 
   for (let i = chatHistory.length - 1; i >= 0; i--) {

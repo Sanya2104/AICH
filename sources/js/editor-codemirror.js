@@ -2,6 +2,7 @@
 // CodeMirror 6 с подсветкой синтаксиса. Загружается как ESM.
 // Bare specifiers @codemirror/* разрешаются через <script type="importmap"> в index.html.
 // Поддерживает тёмную и светлую темы (переключение через setThemeMode).
+// Плагинные языки регистрируются через window.AICH_editor.registerLanguage().
 
 import {
   EditorView,
@@ -29,7 +30,6 @@ import {
   syntaxHighlighting,
   foldKeymap,
   indentUnit,
-  StreamLanguage,
   HighlightStyle,
 } from "@codemirror/language";
 import {
@@ -55,101 +55,20 @@ import { markdown } from "@codemirror/lang-markdown";
 import { sql } from "@codemirror/lang-sql";
 import { php } from "@codemirror/lang-php";
 
-// ─── Smali (StreamLanguage) ───
-function getSmaliInstructions() {
-  try {
-    const def = window.hljs?.getLanguage?.("smali");
-    const kw = def?.keywords;
-    const s = typeof kw === "string" ? kw : kw?.keyword || "";
-    return new Set(s.split(/\s+/).filter(Boolean));
-  } catch {
-    return new Set();
-  }
-}
-const SMALI_INSTR = getSmaliInstructions();
-
-const smaliLanguage = StreamLanguage.define({
-  name: "smali",
-  startState: () => ({}),
-  token(stream) {
-    if (stream.eatSpace()) return null;
-
-    if (stream.peek() === "#") {
-      stream.skipToEnd();
-      return "comment";
-    }
-
-    if (stream.peek() === '"') {
-      stream.next();
-      let escaped = false;
-      while (!stream.eol()) {
-        const ch = stream.next();
-        if (escaped) {
-          escaped = false;
-          continue;
-        }
-        if (ch === "\\") {
-          escaped = true;
-          continue;
-        }
-        if (ch === '"') break;
-      }
-      return "string";
-    }
-
-    if (stream.peek() === ".") {
-      const before = stream.string.slice(0, stream.pos);
-      if (/^\s*$/.test(before)) {
-        stream.next();
-        stream.match(/^[a-zA-Z][a-zA-Z0-9_]*/);
-        return "keyword";
-      }
-    }
-
-    if (stream.peek() === "L") {
-      stream.next();
-      while (!stream.eol()) {
-        const ch = stream.next();
-        if (ch === ";") break;
-        if (!/[a-zA-Z0-9_/$]/.test(ch)) {
-          stream.backUp(1);
-          break;
-        }
-      }
-      return "typeName";
-    }
-
-    if (stream.peek() === ":") {
-      stream.next();
-      stream.match(/^[a-zA-Z_][a-zA-Z0-9_]*/);
-      return "labelName";
-    }
-
-    if (stream.match(/^[vp]\d+/)) return "variableName";
-
-    if (stream.match(/^-?0x[0-9a-fA-F]+[LlSsTt]?/)) return "number";
-    if (stream.match(/^-?\d+\.\d+([eE][+-]?\d+)?[fFdD]?/)) return "number";
-    if (stream.match(/^-?\d+[LlSsTt]?/)) return "number";
-
-    if (/[a-zA-Z_]/.test(stream.peek() || "")) {
-      const word = stream.match(/^[a-zA-Z_][-a-zA-Z0-9_/]*/);
-      if (word && SMALI_INSTR.has(typeof word === "string" ? word : word[0])) {
-        return "keyword";
-      }
-      return null;
-    }
-
-    stream.next();
-    return null;
-  },
-});
+// ─── Выбор языка по пути ───
+// Сначала спрашивает плагинные языки (AICH_editor.registerLanguage),
+// затем fallback на встроенные.
 
 function getLanguageForPath(path) {
   const dot = (path || "").lastIndexOf(".");
   const ext = dot >= 0 ? path.slice(dot).toLowerCase() : "";
+
+  if (ext && window.AICH_editor) {
+    const fromPlugin = window.AICH_editor.getLanguage(ext);
+    if (fromPlugin) return fromPlugin;
+  }
+
   switch (ext) {
-    case ".smali":
-      return smaliLanguage;
     case ".js":
     case ".mjs":
     case ".cjs":
@@ -803,6 +722,46 @@ window.cm = {
     return window.cm.instance;
   },
 };
+
+// ─── API для плагинных языков ───
+
+window.AICH_editor = {
+  _languages: new Map(),
+
+  registerLanguage({ extensions, getLanguage }) {
+    if (!Array.isArray(extensions) || !extensions.length) return;
+    if (typeof getLanguage !== "function") return;
+
+    for (const ext of extensions) {
+      this._languages.set(String(ext).toLowerCase(), getLanguage);
+    }
+
+    try {
+      if (window.cm && window.cm.instance) {
+        const active =
+          typeof getActiveFile === "function" ? getActiveFile() : "";
+        if (active) {
+          const ext = (() => {
+            const i = active.lastIndexOf(".");
+            return i >= 0 ? active.slice(i).toLowerCase() : "";
+          })();
+          if (extensions.some((e) => String(e).toLowerCase() === ext)) {
+            window.cm.instance.setLanguage(active);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[AICH_editor] registerLanguage: reapply failed:", e);
+    }
+  },
+
+  getLanguage(ext) {
+    const fn = this._languages.get(String(ext).toLowerCase());
+    return fn ? fn() : null;
+  },
+};
+
+document.dispatchEvent(new CustomEvent("aich-editor-ready"));
 
 (function waitForBoot() {
   let attempts = 0;

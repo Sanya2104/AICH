@@ -33,13 +33,14 @@
 .npm-script-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px 4px 12px;
+  gap: 8px;
+  padding: 6px 10px 6px 12px;
   cursor: pointer;
   font-family: "Consolas", monospace;
   font-size: 12px;
   color: #ccc;
   border-bottom: 1px solid #2a2a2a;
+  transition: background 0.1s ease;
 }
 .npm-script-item:hover {
   background: #2a2d2e;
@@ -62,20 +63,46 @@
   white-space: nowrap;
   min-width: 0;
 }
+
+/* Кнопка запуска — компактная, с SVG-треугольником */
 .npm-script-run-btn {
   flex-shrink: 0;
-  padding: 2px 8px;
-  font-size: 11px;
-  background: #1e5a2e;
-  color: #a7f5a7;
-  border: 1px solid #1e5a2e;
-  border-radius: 3px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(74, 119, 74, 0.16);
+  color: #6a9955;
+  border: 1px solid rgba(74, 119, 74, 0.32);
+  border-radius: 5px;
   cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease,
+    transform 0.08s ease;
+}
+.npm-script-run-btn svg {
+  width: 11px;
+  height: 11px;
+  display: block;
+  fill: currentColor;
+  /* Чуть сдвигаем треугольник оптически вправо — как принято в play-кнопках */
+  margin-left: 1px;
 }
 .npm-script-run-btn:hover {
-  background: #257a3e;
-  border-color: #257a3e;
-  color: #fff;
+  background: #1e5a2e;
+  border-color: #2a7a44;
+  color: #a7f5a7;
+}
+.npm-script-run-btn:active {
+  transform: scale(0.92);
+}
+.npm-script-run-btn:focus-visible {
+  outline: 2px solid #0e639c;
+  outline-offset: 1px;
 }
 
 .npm-scripts-empty {
@@ -141,16 +168,22 @@ html[data-theme="light"] .npm-script-name {
 html[data-theme="light"] .npm-script-cmd {
   color: #666;
 }
+
 html[data-theme="light"] .npm-script-run-btn {
-  background: #1a7f37;
-  color: #fff;
-  border-color: #1a7f37;
+  background: rgba(26, 127, 55, 0.1);
+  color: #1a7f37;
+  border-color: rgba(26, 127, 55, 0.28);
 }
 html[data-theme="light"] .npm-script-run-btn:hover {
-  background: #156f2f;
-  border-color: #156f2f;
-  color: #fff;
+  background: #1a7f37;
+  border-color: #1a7f37;
+  color: #ffffff;
 }
+html[data-theme="light"] .npm-script-run-btn:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: 1px;
+}
+
 html[data-theme="light"] .npm-scripts-empty {
   color: #777;
 }
