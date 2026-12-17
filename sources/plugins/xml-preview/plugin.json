@@ -1,0 +1,10 @@
+{
+  "id": "xml-preview",
+  "name": "XML Preview",
+  "label": "XML Preview",
+  "icon": "📐",
+  "order": 70,
+  "description": "Предпросмотр Android XML (VectorDrawable / Layout)",
+  "styles": ["frontend/xml-preview.css"],
+  "entry": ["frontend/xml-render.js", "frontend/index.js"]
+}

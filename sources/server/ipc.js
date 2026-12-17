@@ -1,6 +1,6 @@
 // sources/server/ipc.js
-// IPC-роутер. Плагинные действия (terminal-*, logcat-*, git-*) обрабатываются
-// через plugin-registry (tryPluginAction) до основного switch.
+// IPC-роутер. Плагинные действия (git-*, terminal-*, logcat-*, search-*)
+// обрабатываются через plugin-registry (tryPluginAction) до основного switch.
 
 import path from "path";
 import { platform } from "node:os";
@@ -33,7 +33,6 @@ import {
   fsCopyInRoot,
 } from "./fs.js";
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
-import { searchInProject, replaceInFile, replaceInProject } from "./search.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
@@ -270,7 +269,7 @@ async function processIpcMessage(req, webview, appRoot) {
   };
 
   try {
-    // ─── Плагинные действия (git-*, terminal-*, logcat-*, …) ───
+    // ─── Плагинные действия (git-*, terminal-*, logcat-*, search-*, …) ───
     if (hasPluginAction(action)) {
       const ctx = makePluginCtx(id, progress, appRoot);
       const pres = await tryPluginAction(action, payload || {}, ctx);
@@ -395,36 +394,6 @@ async function processIpcMessage(req, webview, appRoot) {
         stopProjectWatcher();
         result = { watching: false };
         break;
-      case "search-in-project": {
-        const root = await validateRoot(payload.root);
-        result = await searchInProject(
-          root,
-          payload.query,
-          payload.options || {},
-        );
-        break;
-      }
-      case "replace-in-file": {
-        const root = await validateRoot(payload.root);
-        result = await replaceInFile(
-          root,
-          payload.path,
-          payload.query,
-          payload.replacement,
-          payload.options || {},
-        );
-        break;
-      }
-      case "replace-in-project": {
-        const root = await validateRoot(payload.root);
-        result = await replaceInProject(
-          root,
-          payload.query,
-          payload.replacement,
-          payload.options || {},
-        );
-        break;
-      }
       case "summarize-chat":
         result = await summarizeChat(
           payload.messages || [],

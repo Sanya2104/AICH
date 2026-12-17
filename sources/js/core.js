@@ -113,32 +113,6 @@ const imageViewerEl = document.getElementById("imageViewer");
 const imageViewerImgEl = document.getElementById("imageViewerImg");
 const imageViewerInfoEl = document.getElementById("imageViewerInfo");
 
-// XML-preview
-const xmlPreviewBtn = document.getElementById("xmlPreviewBtn");
-const xmlPreviewPanel = document.getElementById("xmlPreviewPanel");
-
-// MD-preview
-const mdPreviewBtn = document.getElementById("mdPreviewBtn");
-const mdPreviewPanel = document.getElementById("mdPreviewPanel");
-
-// Поиск (секция)
-const searchQuery = document.getElementById("searchQuery");
-const replaceQuery = document.getElementById("replaceQuery");
-const searchCase = document.getElementById("searchCase");
-const searchRegex = document.getElementById("searchRegex");
-const searchWholeWord = document.getElementById("searchWholeWord");
-const searchStatus = document.getElementById("searchStatus");
-const replaceStatus = document.getElementById("replaceStatus");
-const searchResults = document.getElementById("searchResults");
-const replaceAllBtn = document.getElementById("replaceAllBtn");
-
-// Git
-const gitBranchEl = document.getElementById("gitBranch");
-const gitFilesEl = document.getElementById("gitFiles");
-const gitDiffTitleEl = document.getElementById("gitDiffTitle");
-const gitDiffContentEl = document.getElementById("gitDiffContent");
-const gitRefreshBtn = document.getElementById("gitRefreshBtn");
-
 // Палитра команд
 const commandPalette = document.getElementById("commandPalette");
 const cpInput = document.getElementById("cpInput");
@@ -159,19 +133,13 @@ let msgId = 0;
 let expandedFolders = new Set();
 let busy = false;
 let agentRunning = false;
-// Режим агента: "off" | "read" | "ask" | "auto"
-//   read — только чтение файлов; ask — каждое изменение подтверждается;
-//   auto — изменения выполняются сразу.
 let agentMode = "off";
-// Размышление модели (кнопка-переключатель в тулбаре ввода)
 let thinkingEnabled = false;
 let selfEdit = false;
 let currentSessionId = "";
 let savedSidebarWidth = null;
-let savedGitSidebarWidth = null;
 let savedAgentSessionsWidth = null;
 let savedNpmScriptsHeight = null;
-let savedGitHistoryHeight = null;
 let savedAgentStatusHeight = null;
 let savedAgentLogsHeight = null;
 
@@ -216,12 +184,8 @@ let cmReady = false;
 let progressTimer = null;
 let progressStartedAt = 0;
 
-// ============ Agent message queue (для доп. сообщений во время работы агента) ============
-// Каждый элемент: { text: string, msgRef: object } — ссылка на сообщение в chatHistory.
-// Заполняется в sendMessage(), вычитывается в цикле runAgent() на каждом шаге.
 window.agentMessageQueue = [];
 
-// ============ Rail badges ============
 function showAgentRailBadge() {
   const badge = document.getElementById("agentRailBadge");
   if (badge) badge.style.display = "";
@@ -234,7 +198,6 @@ window.showAgentRailBadge = showAgentRailBadge;
 window.hideAgentRailBadge = hideAgentRailBadge;
 
 // ============ Helpers ============
-// Выбор модели — кастомный дропдаун #modelSelect (data-model), в тулбаре чата
 function getModelSelect() {
   return document.getElementById("modelSelect");
 }
@@ -249,7 +212,6 @@ function setModel(value) {
   applyModelUI();
   if (typeof saveState === "function") saveState();
 }
-// Обновляет label кнопки и подсветку выбранного пункта
 function applyModelUI() {
   const el = getModelSelect();
   if (!el) return;
@@ -264,7 +226,6 @@ function applyModelUI() {
 function getPreferredProvider() {
   const v = getModel();
   if (v === "auto") return null;
-  // Если выбранная модель выключена в настройках — считаем, что выбран auto
   const arr = window.ideSettings?.disabledProviders;
   if (Array.isArray(arr) && arr.includes(v)) return null;
   return v;
@@ -290,7 +251,6 @@ function setAgentMode(mode) {
   if (typeof updateAgentModeUI === "function") updateAgentModeUI();
   if (typeof updateChatAttachChip === "function") updateChatAttachChip();
 }
-// UI: кастомный дропдаун режима агента + кнопка размышления
 const AGENT_MODE_LABELS = {
   off: "🤖 Агент выключен",
   read: "👓 Только чтение",
@@ -315,9 +275,6 @@ function updateAgentModeUI() {
   }
 }
 function getAgentHardLimit() {
-  // 1) Живой DOM-элемент (#agentMaxSteps) — приоритет: если пользователь
-  //    открыл подтаб «ИИ» в Настройках IDE, значение в input самое
-  //    актуальное (change-событие могло ещё не отработать в localStorage).
   const el = document.getElementById("agentMaxSteps");
   if (el) {
     const val = parseInt(el.value, 10);
@@ -325,20 +282,12 @@ function getAgentHardLimit() {
       return Math.min(val, AGENT_HARD_LIMIT_MAX);
     }
   }
-  // 2) ИСПРАВЛЕНИЕ БАГА «лимит всегда 40»: DOM-элемента нет — читаем
-  //    сохранённое значение из IDE-настроек (localStorage aich.ideSettings.v1).
-  //    Раньше здесь всегда возвращался AGENT_HARD_LIMIT_DEFAULT (40),
-  //    игнорируя выбор пользователя. Это происходило, если пользователь
-  //    НЕ открывал подтаб «ИИ» в текущей сессии — а это 95% времени.
   const saved = Number(window.ideSettings && window.ideSettings.agentMaxSteps);
   if (Number.isFinite(saved) && saved >= 5) {
     return Math.min(saved, AGENT_HARD_LIMIT_MAX);
   }
-  // 3) Совсем нет данных — безопасный дефолт.
   return AGENT_HARD_LIMIT_DEFAULT;
 }
-
-// Конфиг FreeLLMAPI (используется во всех AI-запросах)
 function getFreeLlmApiConfig() {
   const s = window.ideSettings || {};
   if (!s.freeLlmApiEnabled) return null;
@@ -347,7 +296,6 @@ function getFreeLlmApiConfig() {
   if (!baseUrl || !apiKey) return null;
   return { baseUrl, apiKey };
 }
-
 function getExt(p) {
   const i = p.lastIndexOf(".");
   return i >= 0 ? p.slice(i).toLowerCase() : "";
@@ -471,7 +419,6 @@ window.onIpcResponse = (id, ok, data) => {
 };
 
 window.onIpcProgress = (id, phase, msg) => {
-  // npm-скрипты → модалка
   if (phase === "npm-output") {
     if (typeof window._onNpmOutput === "function") {
       try {
@@ -481,7 +428,6 @@ window.onIpcProgress = (id, phase, msg) => {
     return;
   }
 
-  // Плагины (terminal-output, logcat-output, …)
   if (
     window.AICH &&
     window.AICH.plugins &&
@@ -490,7 +436,6 @@ window.onIpcProgress = (id, phase, msg) => {
     if (window.AICH.plugins.handleProgress(phase, id, msg)) return;
   }
 
-  // Фолбэк: прогресс в чате / projectProgress
   if (projectProgressEl) projectProgressEl.textContent = msg;
 
   for (let i = chatHistory.length - 1; i >= 0; i--) {
@@ -594,14 +539,10 @@ function saveState() {
       agentMaxSteps: getAgentHardLimit(),
       currentSessionId,
       sidebarWidth: savedSidebarWidth,
-      gitSidebarWidth: savedGitSidebarWidth,
       agentSessionsWidth: savedAgentSessionsWidth,
       npmScriptsHeight: savedNpmScriptsHeight,
-      gitHistoryHeight: savedGitHistoryHeight,
       agentStatusHeight: savedAgentStatusHeight,
       agentLogsHeight: savedAgentLogsHeight,
-      xmlPreviewOpen: !!xmlPreviewOpen,
-      mdPreviewOpen: !!mdPreviewOpen,
     };
     const json = JSON.stringify(state);
     if (json.length > STATE_SAVE_MAX_BYTES) {
@@ -688,12 +629,6 @@ async function restoreSession() {
     savedSidebarWidth = w;
     if (projectSidebarEl) projectSidebarEl.style.width = w + "px";
   }
-  if (Number.isFinite(saved.gitSidebarWidth) && saved.gitSidebarWidth > 0) {
-    const w = Math.max(220, Math.min(500, saved.gitSidebarWidth));
-    savedGitSidebarWidth = w;
-    const el = document.getElementById("gitSidebar");
-    if (el) el.style.width = w + "px";
-  }
   if (
     Number.isFinite(saved.agentSessionsWidth) &&
     saved.agentSessionsWidth > 0
@@ -705,9 +640,6 @@ async function restoreSession() {
   }
   if (Number.isFinite(saved.npmScriptsHeight) && saved.npmScriptsHeight > 0) {
     savedNpmScriptsHeight = saved.npmScriptsHeight;
-  }
-  if (Number.isFinite(saved.gitHistoryHeight) && saved.gitHistoryHeight > 0) {
-    savedGitHistoryHeight = saved.gitHistoryHeight;
   }
   if (Number.isFinite(saved.agentStatusHeight) && saved.agentStatusHeight > 0) {
     savedAgentStatusHeight = saved.agentStatusHeight;
@@ -740,9 +672,6 @@ async function restoreSession() {
     thinkingEnabled = true;
     if (typeof updateAgentModeUI === "function") updateAgentModeUI();
   }
-
-  if (saved.xmlPreviewOpen) xmlPreviewOpen = true;
-  if (saved.mdPreviewOpen) mdPreviewOpen = true;
 
   if (saved.currentRoot) {
     try {

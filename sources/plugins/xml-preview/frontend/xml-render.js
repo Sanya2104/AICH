@@ -1,4 +1,4 @@
-// sources/js/xml-render.js
+// sources/plugins/xml-preview/frontend/xml-render.js
 // Чистый рендер Android XML (VectorDrawable → SVG, Layout → HTML).
 // UI-обёртка (панель, toggle, дебаунс) — в editor-preview-xml.js.
 // xmlEscapeHtml / xmlEscapeAttr живут в core.js.

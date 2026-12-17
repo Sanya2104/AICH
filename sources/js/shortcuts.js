@@ -1,5 +1,5 @@
 // sources/js/shortcuts.js
-// Все event listeners UI: чат, тумблеры, редактор, поиск, глобальные hotkeys,
+// Все event listeners UI: чат, тумблеры, редактор, глобальные hotkeys,
 // обновление провайдеров, beforeunload.
 
 // ============ Chat input ============
@@ -74,12 +74,6 @@ codeInput.addEventListener("select", updateSelectionButton);
 codeInput.addEventListener("keyup", updateSelectionButton);
 codeInput.addEventListener("mouseup", updateSelectionButton);
 
-// ============ Search ============
-searchQuery.addEventListener("input", debounceSearch);
-searchQuery.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") runSearch();
-});
-
 // ============ Global hotkeys ============
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "k") {
@@ -96,15 +90,6 @@ document.addEventListener("keydown", (e) => {
   ) {
     e.preventDefault();
     if (typeof pickFile === "function") pickFile();
-    return;
-  }
-  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
-    e.preventDefault();
-    switchSection("search");
-    setTimeout(() => {
-      if (typeof searchQuery !== "undefined" && searchQuery)
-        searchQuery.focus();
-    }, 60);
     return;
   }
   if (
@@ -181,7 +166,6 @@ async function refreshProvidersStatus() {
       if (disabled.has(p.id)) {
         item.textContent = baseName;
       } else if (p.id === "freellmapi" && !freeLlmApi) {
-        // Прокси выключен — не показываем статус, в дропдауне он и так скрыт.
         item.textContent = baseName;
       } else if (p.available) {
         item.textContent = baseName;
@@ -213,8 +197,6 @@ function renderAgentStatusList(providers) {
       ? window.ideSettings.disabledProviders
       : [],
   );
-  // Прокси-модель (freellmapi) показываем только если прокси включён и настроен
-  // (аналогично applyProviderVisibility в ide-settings.js).
   const freeCfg =
     typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
   const filtered = (providers || []).filter((p) => {
@@ -379,10 +361,10 @@ function renderAILogs(logs) {
       {
         ok: "✅",
         error: "❌",
-        timeout: "⏱",
+        timeout: "🕒",
         empty: "⚪",
-        cooldown: "⏸",
-        network: "🌐",
+        cooldown: "🔃",
+        network: "🌍",
         aborted: "🚫",
       }[log.status] || "❓";
 

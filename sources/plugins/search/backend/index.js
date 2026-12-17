@@ -1,8 +1,16 @@
-// sources/server/search.js
-// Поиск и замена по содержимому файлов проекта.
+// sources/plugins/search/backend/index.js
+// Backend плагина Search — перенос sources/server/search.js.
+// Регистрирует IPC: search-in-project, replace-in-file, replace-in-project.
 
-import { SEARCH_MAX_RESULTS, BINARY_EXTENSIONS } from "./config.js";
-import { listFiles, readFileInRoot, writeFileInRoot } from "./fs.js";
+import {
+  SEARCH_MAX_RESULTS,
+  BINARY_EXTENSIONS,
+} from "../../../server/config.js";
+import {
+  listFiles,
+  readFileInRoot,
+  writeFileInRoot,
+} from "../../../server/fs.js";
 
 function buildPattern(query, caseSensitive, useRegex, wholeWord) {
   if (useRegex) {
@@ -41,7 +49,6 @@ export async function searchInProject(root, query, options = {}) {
       const content = await readFileInRoot(root, f.path);
       const lines = content.split("\n");
       for (let i = 0; i < lines.length; i++) {
-        // Reset lastIndex because of global flag
         pattern.lastIndex = 0;
         if (pattern.test(lines[i])) {
           results.push({
@@ -145,3 +152,33 @@ export async function replaceInProject(root, query, replacement, options = {}) {
     errors,
   };
 }
+
+export default {
+  id: "search",
+  handlers: {
+    "search-in-project": async (payload) => {
+      return await searchInProject(
+        payload.root,
+        payload.query,
+        payload.options || {},
+      );
+    },
+    "replace-in-file": async (payload) => {
+      return await replaceInFile(
+        payload.root,
+        payload.path,
+        payload.query,
+        payload.replacement,
+        payload.options || {},
+      );
+    },
+    "replace-in-project": async (payload) => {
+      return await replaceInProject(
+        payload.root,
+        payload.query,
+        payload.replacement,
+        payload.options || {},
+      );
+    },
+  },
+};

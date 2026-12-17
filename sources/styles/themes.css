@@ -364,6 +364,11 @@ html[data-theme="light"] .editor-toolbar button:hover:not(:disabled) {
   background: #dcdcdc;
   color: #000;
 }
+html[data-theme="light"] .editor-toolbar button.active {
+  background: #0969da;
+  border-color: #0969da;
+  color: #fff;
+}
 html[data-theme="light"] .editor-toolbar .btn-save {
   background: #0969da;
   color: #fff;
@@ -391,34 +396,6 @@ html[data-theme="light"] .editor-toolbar .btn-selection:disabled {
   background: #e8e8e8;
   color: #999;
   border-color: #c8c8c8;
-}
-html[data-theme="light"] #xmlPreviewBtn {
-  background: #dafbe1;
-  color: #116329;
-  border-color: #aceebb;
-}
-html[data-theme="light"] #xmlPreviewBtn:hover:not(:disabled) {
-  background: #aceebb;
-  border-color: #1a7f37;
-}
-html[data-theme="light"] #xmlPreviewBtn.active {
-  background: #1a7f37;
-  border-color: #1a7f37;
-  color: #fff;
-}
-html[data-theme="light"] #mdPreviewBtn {
-  background: #ddf4ff;
-  color: #0550ae;
-  border-color: #80ccff;
-}
-html[data-theme="light"] #mdPreviewBtn:hover:not(:disabled) {
-  background: #80ccff;
-  border-color: #0969da;
-}
-html[data-theme="light"] #mdPreviewBtn.active {
-  background: #0969da;
-  border-color: #0969da;
-  color: #fff;
 }
 html[data-theme="light"] .editor-path {
   color: #666;
@@ -468,176 +445,24 @@ html[data-theme="light"] .struct-item:hover .line-num {
   color: #555;
 }
 
-/* Preview-панели */
-html[data-theme="light"] .xml-preview-panel {
+/* ============ Plugin Preview Panel ============ */
+html[data-theme="light"] .plugin-preview-panel {
   background: #f3f3f3;
   border-left-color: #d0d0d0;
 }
-html[data-theme="light"] .xml-preview-header {
+html[data-theme="light"] .plugin-preview-header {
   background: #ffffff;
   border-bottom-color: #d0d0d0;
 }
-html[data-theme="light"] .xml-preview-title {
+html[data-theme="light"] .plugin-preview-title {
   color: #333;
 }
-html[data-theme="light"] .xml-preview-close {
+html[data-theme="light"] .plugin-preview-close {
   color: #777;
 }
-html[data-theme="light"] .xml-preview-close:hover {
+html[data-theme="light"] .plugin-preview-close:hover {
   background: #e8e8e8;
   color: #000;
-}
-html[data-theme="light"] .xml-preview-info {
-  color: #666;
-  border-bottom-color: #d0d0d0;
-}
-html[data-theme="light"] .xml-preview-body {
-  background-color: #fafafa;
-  background-image:
-    linear-gradient(45deg, #e5e5e5 25%, transparent 25%),
-    linear-gradient(-45deg, #e5e5e5 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #e5e5e5 75%),
-    linear-gradient(-45deg, transparent 75%, #e5e5e5 75%);
-}
-html[data-theme="light"] .xml-preview-empty {
-  color: #888;
-}
-html[data-theme="light"] .xml-preview-error {
-  color: #b31d28;
-}
-html[data-theme="light"] .md-preview-body {
-  background: #ffffff;
-  color: #24292f;
-}
-html[data-theme="light"] .md-preview-body h1,
-html[data-theme="light"] .md-preview-body h2 {
-  color: #111;
-  border-bottom-color: #d0d7de;
-}
-html[data-theme="light"] .md-preview-body h3,
-html[data-theme="light"] .md-preview-body h4 {
-  color: #111;
-}
-html[data-theme="light"] .md-preview-body blockquote {
-  color: #57606a;
-  border-left-color: #d0d7de;
-}
-html[data-theme="light"] .md-preview-body pre {
-  background: #f6f8fa;
-  border: 1px solid #d0d7de;
-}
-html[data-theme="light"] .md-preview-body code {
-  background: #eef1f4;
-  color: #24292f;
-}
-html[data-theme="light"] .md-preview-body pre code {
-  background: transparent;
-  color: inherit;
-}
-html[data-theme="light"] .md-preview-body th,
-html[data-theme="light"] .md-preview-body td {
-  border-color: #d0d7de;
-}
-html[data-theme="light"] .md-preview-body th {
-  background: #f6f8fa;
-  color: #111;
-}
-html[data-theme="light"] .md-preview-body a {
-  color: #0969da;
-}
-html[data-theme="light"] .md-preview-body hr {
-  background-color: #d0d7de;
-}
-
-/* ============ Поиск ============ */
-html[data-theme="light"] .search-panel {
-  background: #ffffff;
-}
-html[data-theme="light"] .search-controls {
-  background: #f3f3f3;
-  border-bottom-color: #d0d0d0;
-}
-html[data-theme="light"] .search-controls input[type="text"] {
-  background: #ffffff;
-  color: #1f2328;
-  border-color: #d0d0d0;
-}
-html[data-theme="light"] .search-controls input[type="text"]:focus {
-  border-color: #0969da;
-}
-html[data-theme="light"] .search-controls input[type="text"]::placeholder {
-  color: #888;
-}
-html[data-theme="light"] .search-controls label {
-  color: #555;
-}
-html[data-theme="light"] .search-status {
-  background: #ffffff;
-  color: #666;
-  border-bottom-color: #e5e5e5;
-}
-html[data-theme="light"] .search-status.error {
-  color: #b31d28;
-}
-html[data-theme="light"] .search-results {
-  background: #fafafa;
-}
-html[data-theme="light"] .search-result-file-header {
-  background: #f0f0f0;
-  border-color: #d0d0d0;
-  color: #2e7d32;
-}
-html[data-theme="light"] .search-result-file-header .search-result-path {
-  color: #2e7d32;
-}
-html[data-theme="light"] .search-result-file-header .search-result-line {
-  color: #666;
-}
-html[data-theme="light"] .search-result-replace-btn {
-  background: #ffffff;
-  color: #0969da;
-  border-color: #c8c8c8;
-}
-html[data-theme="light"] .search-result-replace-btn:hover {
-  background: #e5f1fb;
-  color: #0b4f9c;
-  border-color: #0969da;
-}
-html[data-theme="light"] .search-result-item {
-  color: #1f2328;
-  border-bottom-color: #e5e5e5;
-}
-html[data-theme="light"] .search-result-item:hover {
-  background: #e5f1fb;
-}
-html[data-theme="light"] .search-result-line {
-  color: #666;
-}
-html[data-theme="light"] .search-result-preview {
-  color: #1f2328;
-}
-html[data-theme="light"] .search-result-preview mark {
-  background: #fff3a0;
-  color: #000;
-}
-html[data-theme="light"] .btn-search {
-  background: #0969da;
-  color: #fff;
-}
-html[data-theme="light"] .btn-search:hover:not(:disabled) {
-  background: #0b5cad;
-}
-html[data-theme="light"] .btn-replace-all {
-  background: #cf222e;
-  color: #fff;
-}
-html[data-theme="light"] .btn-replace-all:hover:not(:disabled) {
-  background: #b31d28;
-}
-html[data-theme="light"] .btn-replace-all:disabled {
-  background: #e8e8e8;
-  color: #999;
-  cursor: not-allowed;
 }
 
 /* ============ Чат / ИИ ============ */
@@ -1371,6 +1196,22 @@ html[data-theme="light"] .ide-settings-text-input:focus {
 }
 html[data-theme="light"] .ide-settings-text-input::placeholder {
   color: #888;
+}
+/* Карточки выбора темы */
+html[data-theme="light"] .theme-card {
+  background: #ffffff;
+  border-color: #d0d0d0;
+  color: #333;
+}
+html[data-theme="light"] .theme-card:hover {
+  background: #f3f3f3;
+  border-color: #b0b0b0;
+  color: #000;
+}
+html[data-theme="light"] .theme-card.active {
+  background: #e5f1fb;
+  border-color: #0969da;
+  color: #0969da;
 }
 
 /* ============ Модалки / диалоги / палитра ============ */

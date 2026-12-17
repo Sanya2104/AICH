@@ -285,3 +285,63 @@ html[data-theme="light"] .ide-settings-inline-btn:hover:not(:disabled) {
   color: #000;
   border-color: #b0b0b0;
 }
+
+/* ============ Карточки выбора темы ============ */
+
+.theme-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 16px 10px;
+  background: #252526;
+  border: 1px solid #3c3c3c;
+  border-radius: 8px;
+  color: #ccc;
+  cursor: pointer;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.2;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.theme-card:hover {
+  background: #2f2f30;
+  border-color: #555;
+  color: #fff;
+}
+
+.theme-card.active {
+  background: #3a3a3c;
+  border-color: #5a5a5c;
+  color: #fff;
+}
+
+.theme-card svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.theme-card-label {
+  display: block;
+  text-align: center;
+  white-space: nowrap;
+}

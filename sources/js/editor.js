@@ -1,6 +1,7 @@
 // sources/js/editor.js
 // Редактор: CodeMirror-мост, просмотрщик изображений, сохранение,
 // title/dirty/context, токен-счётчик.
+// Превью XML/MD — в плагинах (xml-preview, md-preview).
 
 // ============ CodeMirror bridge ============
 function isCmActive() {
@@ -70,8 +71,9 @@ function isActiveTabImage() {
 }
 
 function closePreviews() {
-  if (xmlPreviewPanel) xmlPreviewPanel.style.display = "none";
-  if (mdPreviewPanel) mdPreviewPanel.style.display = "none";
+  try {
+    window.AICH?.plugins?.dispatch?.("onEditorPreviewClose");
+  } catch {}
 }
 
 // ============ CodeMirror init ============
@@ -96,8 +98,9 @@ window.onCmLoaded = function () {
       codeInput.classList.add("cm-hidden");
       if (codeMirrorHost) codeMirrorHost.style.display = "";
     }
-    if (xmlPreviewOpen && isActiveTabXml()) scheduleXmlPreviewRender();
-    if (mdPreviewOpen && isActiveTabMd()) scheduleMdPreviewRender();
+    try {
+      window.AICH?.plugins?.dispatch?.("onEditorReady");
+    } catch {}
   } catch (e) {
     console.error("CM init failed:", e);
     cmReady = false;
@@ -111,8 +114,9 @@ function onEditorChange() {
     currentStructure = parseSmaliStructure(getEditorValue());
   updateTokenCounter();
   updateSelectionButton();
-  scheduleXmlPreviewRender();
-  scheduleMdPreviewRender();
+  try {
+    window.AICH?.plugins?.dispatch?.("onEditorContentChanged");
+  } catch {}
 }
 function onEditorCursor() {
   updateSelectionButton();
@@ -132,33 +136,6 @@ function updateEditorTitle() {
     editorTitle.textContent = "Редактор";
     editorTitle.title = "";
     saveBtn.disabled = true;
-  }
-
-  updateXmlPreviewButton();
-  updateMdPreviewButton();
-
-  if (xmlPreviewPanel) {
-    const shouldShow = xmlPreviewOpen && isActiveTabXml();
-    if (shouldShow) {
-      if (xmlPreviewPanel.style.display === "none") {
-        xmlPreviewPanel.style.display = "";
-      }
-      scheduleXmlPreviewRender();
-    } else if (xmlPreviewPanel.style.display !== "none") {
-      xmlPreviewPanel.style.display = "none";
-    }
-  }
-
-  if (mdPreviewPanel) {
-    const shouldShow = mdPreviewOpen && isActiveTabMd();
-    if (shouldShow) {
-      if (mdPreviewPanel.style.display === "none") {
-        mdPreviewPanel.style.display = "";
-      }
-      scheduleMdPreviewRender();
-    } else if (mdPreviewPanel.style.display !== "none") {
-      mdPreviewPanel.style.display = "none";
-    }
   }
 }
 
@@ -185,13 +162,13 @@ function clearContextUI() {
   setEditorValue("", "");
   currentStructure = null;
   structureBtn.style.display = "none";
-  if (xmlPreviewPanel) xmlPreviewPanel.style.display = "none";
-  if (xmlPreviewBtn) xmlPreviewBtn.style.display = "none";
-  if (mdPreviewPanel) mdPreviewPanel.style.display = "none";
-  if (mdPreviewBtn) mdPreviewBtn.style.display = "none";
   renderTabBar();
   updateContextUI();
   updateTokenCounter();
+  try {
+    window.AICH?.plugins?.dispatch?.("onTabChanged", "");
+    window.AICH?.plugins?.dispatch?.("onEditorPreviewClose");
+  } catch {}
 }
 
 async function clearContext() {
@@ -238,7 +215,6 @@ async function saveCurrentFile() {
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
 
-    // Уведомить плагины (git badge и т.п.)
     if (!isExternal) {
       try {
         window.AICH?.plugins?.dispatch?.("onFilesSaved");

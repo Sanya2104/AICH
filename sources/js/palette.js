@@ -13,19 +13,6 @@ function buildPaletteItems() {
   });
   items.push({
     type: "command",
-    label: "🔍 Поиск",
-    hint: "Ctrl+Shift+F",
-    action: () => {
-      switchSection("search");
-      setTimeout(() => {
-        if (typeof searchQuery !== "undefined" && searchQuery)
-          searchQuery.focus();
-      }, 60);
-    },
-    disabled: !currentRoot,
-  });
-  items.push({
-    type: "command",
     label: "🤖 ИИ агент",
     action: () => switchSection("agent"),
   });
@@ -35,7 +22,7 @@ function buildPaletteItems() {
     action: () => switchSection("settings"),
   });
 
-  // Команды плагинов (Git, Терминал, Logcat, …)
+  // Команды плагинов (Поиск, Git, Терминал, Logcat, …)
   if (window.AICH && window.AICH.plugins) {
     try {
       const pluginCmds = window.AICH.plugins.getPaletteCommands();

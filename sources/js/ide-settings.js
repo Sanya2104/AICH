@@ -237,26 +237,75 @@ function renderIdeSettingsContent(id) {
   }
 }
 
+// ─── Карточки выбора темы ───
+
+const THEME_CARD_ICONS = {
+  light:
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="4"/>' +
+    '<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>' +
+    "</svg>",
+  dark:
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>' +
+    "</svg>",
+  system:
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>' +
+    '<line x1="8" y1="21" x2="16" y2="21"/>' +
+    '<line x1="12" y1="17" x2="12" y2="21"/>' +
+    "</svg>",
+};
+
+function makeThemeCardsRow() {
+  const row = document.createElement("div");
+  row.className = "ide-settings-row";
+
+  const cards = document.createElement("div");
+  cards.className = "theme-cards";
+
+  const options = [
+    { value: "light", label: "Светлая" },
+    { value: "dark", label: "Тёмная" },
+    { value: "system", label: "Система" },
+  ];
+
+  const buttons = [];
+
+  for (const o of options) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "theme-card";
+    btn.dataset.value = o.value;
+    btn.innerHTML =
+      THEME_CARD_ICONS[o.value] +
+      `<span class="theme-card-label">${_escapeText(o.label)}</span>`;
+    if (window.ideSettings.theme === o.value) btn.classList.add("active");
+
+    btn.onclick = () => {
+      window.ideSettings.theme = o.value;
+      saveIdeSettings();
+      buttons.forEach((b) =>
+        b.classList.toggle("active", b.dataset.value === o.value),
+      );
+      applyIdeSettings();
+    };
+
+    buttons.push(btn);
+    cards.appendChild(btn);
+  }
+
+  row.appendChild(cards);
+  return row;
+}
+
 function renderMainSettings(root) {
   const wrap = document.createElement("div");
   wrap.className = "ide-settings-form";
 
   wrap.appendChild(makeHeader("Основное", "Общие настройки приложения"));
 
-  wrap.appendChild(
-    makeGroup("Оформление", [
-      makeSelectRow(
-        "theme",
-        "Тема оформления",
-        "Светлая / Тёмная / Системная",
-        [
-          { value: "dark", label: "Тёмная" },
-          { value: "light", label: "Светлая" },
-          { value: "system", label: "Системная" },
-        ],
-      ),
-    ]),
-  );
+  wrap.appendChild(makeGroup("Оформление", [makeThemeCardsRow()]));
 
   wrap.appendChild(
     makeGroup("Поведение", [

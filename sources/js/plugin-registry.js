@@ -1,14 +1,12 @@
 // sources/js/plugin-registry.js
 // Frontend реестр плагинов AICH.
-// Загружает плагины динамически по манифестам с бэкенда:
-//   • <link> для стилей
-//   • <section> из plugin-html → в .workspace
-//   • кнопка на рельсе (перед «Настройки»)
-//   • <script> для entry
-// Предоставляет API: register, getSectionIds, getPaletteCommands,
-// getSettingsSections, onSectionActivate / onSectionDeactivate, handleProgress.
-// Плюс управление включением/отключением плагинов (disabledPlugins в ideSettings)
-// и механизм dispatch для вызова хуков (onProjectLoaded, onFilesSaved, и т.п.).
+// Предоставляет API:
+//   register, getSectionIds, getPaletteCommands, getSettingsSections,
+//   onSectionActivate, onSectionDeactivate, handleProgress,
+//   getDisabledSet, isSectionDisabled, applyDisabledState, setPluginEnabled,
+//   dispatch, reloadPlugin, pluginCtx,
+//   addSidebarPanel, addEditorToolbarButton, addEditorPreviewPanel, addHotkey.
+// Использует Utils (sources/js/utils.js — подключается перед этим файлом).
 
 window.AICH = window.AICH || {};
 
@@ -16,6 +14,10 @@ window.AICH.plugins = {
   _registry: new Map(),
   _manifests: [],
   _loaded: false,
+  _panelControllers: new Map(),
+  _toolbarControllers: new Map(),
+  _hotkeys: [],
+  _hotkeysBound: false,
 
   async loadAll() {
     if (this._loaded) return;
@@ -47,7 +49,6 @@ window.AICH.plugins = {
       }
     }
 
-    // Применяем сохранённое состояние «включён/отключён» ко всем плагинам.
     this.applyDisabledState();
 
     console.log(
@@ -56,17 +57,16 @@ window.AICH.plugins = {
   },
 
   async _loadPlugin(m, workspace, rail, settingsBtn) {
-    // 1. Styles
     if (Array.isArray(m.styles)) {
       for (const s of m.styles) {
         const link = document.createElement("link");
         link.rel = "stylesheet";
         link.href = `sources/plugins/${m.id}/${s}`;
+        link.dataset.pluginId = m.id;
         document.head.appendChild(link);
       }
     }
 
-    // 2. HTML section
     if (m.html && workspace) {
       const res = await window.ipcCall("plugin-file", {
         path: `${m.id}/${m.html}`,
@@ -75,14 +75,17 @@ window.AICH.plugins = {
       const wrapper = document.createElement("div");
       wrapper.innerHTML = res.data.trim();
       const section = wrapper.firstElementChild;
-      if (section) workspace.appendChild(section);
+      if (section) {
+        section.dataset.pluginId = m.id;
+        workspace.appendChild(section);
+      }
     }
 
-    // 3. Rail button
     if (m.section && rail) {
       const btn = document.createElement("button");
       btn.className = "rail-btn";
       btn.dataset.section = m.section;
+      btn.dataset.pluginId = m.id;
       btn.title = m.name || m.section;
       const icon = document.createElement("span");
       icon.className = "rail-icon";
@@ -96,7 +99,6 @@ window.AICH.plugins = {
       else rail.appendChild(btn);
     }
 
-    // 4. Entry scripts (может быть строка или массив)
     const entries = Array.isArray(m.entry) ? m.entry : m.entry ? [m.entry] : [];
     for (const entry of entries) {
       await this._loadScript(`sources/plugins/${m.id}/${entry}`);
@@ -114,7 +116,53 @@ window.AICH.plugins = {
   },
 
   register(id, runtime) {
-    this._registry.set(id, runtime || {});
+    const rt = runtime || {};
+    this._registry.set(id, rt);
+
+    if (Array.isArray(rt.sidebarPanels)) {
+      for (const p of rt.sidebarPanels) {
+        try {
+          this.addSidebarPanel({ ...p, _plugin: id });
+        } catch (e) {
+          console.error(`[plugins] ${id}.sidebarPanels:`, e);
+        }
+      }
+    }
+    if (Array.isArray(rt.toolbarButtons)) {
+      for (const b of rt.toolbarButtons) {
+        try {
+          this.addEditorToolbarButton({ ...b, _plugin: id });
+        } catch (e) {
+          console.error(`[plugins] ${id}.toolbarButtons:`, e);
+        }
+      }
+    }
+    if (Array.isArray(rt.previewPanels)) {
+      for (const p of rt.previewPanels) {
+        try {
+          this.addEditorPreviewPanel({ ...p, _plugin: id });
+        } catch (e) {
+          console.error(`[plugins] ${id}.previewPanels:`, e);
+        }
+      }
+    }
+    if (Array.isArray(rt.hotkeys)) {
+      for (const hk of rt.hotkeys) {
+        try {
+          this.addHotkey({ ...hk, _plugin: id });
+        } catch (e) {
+          console.error(`[plugins] ${id}.hotkeys:`, e);
+        }
+      }
+    }
+
+    if (typeof rt.onInit === "function") {
+      try {
+        rt.onInit.call(rt);
+      } catch (e) {
+        console.error(`[plugins] ${id}.onInit:`, e);
+      }
+    }
   },
 
   getSectionIds() {
@@ -136,8 +184,10 @@ window.AICH.plugins = {
   },
 
   getSettingsSections() {
+    const disabled = this.getDisabledSet();
     const sections = [];
     for (const [id, rt] of this._registry) {
+      if (disabled.has(id)) continue;
       if (Array.isArray(rt.settingsSections)) {
         for (const s of rt.settingsSections) {
           sections.push({ ...s, _plugin: id });
@@ -157,7 +207,7 @@ window.AICH.plugins = {
     if (!rt) return;
     if (typeof rt.onActivate === "function") {
       try {
-        await rt.onActivate(window.AICH_pluginCtx || {});
+        await rt.onActivate.call(rt, window.AICH_pluginCtx || {});
       } catch (e) {
         console.error("[plugins] onActivate:", e);
       }
@@ -169,7 +219,7 @@ window.AICH.plugins = {
     if (!rt) return;
     if (typeof rt.onDeactivate === "function") {
       try {
-        await rt.onDeactivate(window.AICH_pluginCtx || {});
+        await rt.onDeactivate.call(rt, window.AICH_pluginCtx || {});
       } catch (e) {
         console.error("[plugins] onDeactivate:", e);
       }
@@ -192,8 +242,6 @@ window.AICH.plugins = {
     return false;
   },
 
-  // ─── Управление включением/отключением плагинов ───
-
   getDisabledSet() {
     const arr = window.ideSettings?.disabledPlugins;
     return new Set(Array.isArray(arr) ? arr : []);
@@ -214,20 +262,54 @@ window.AICH.plugins = {
   },
 
   _applyPluginVisibility(m, enabled) {
-    if (!m || !m.section) return;
-    const railBtn = document.querySelector(
-      `.rail-btn[data-section="${m.section}"]`,
-    );
-    if (railBtn) railBtn.style.display = enabled ? "" : "none";
+    if (!m) return;
 
-    const section = document.getElementById("section-" + m.section);
-    if (section && !enabled) {
-      if (
-        typeof currentSection !== "undefined" &&
-        currentSection === m.section
-      ) {
-        if (typeof window.switchSection === "function") {
-          window.switchSection("project", true);
+    if (m.section) {
+      const railBtn = document.querySelector(
+        `.rail-btn[data-section="${m.section}"]`,
+      );
+      if (railBtn) railBtn.style.display = enabled ? "" : "none";
+
+      const section = document.getElementById("section-" + m.section);
+      if (section && !enabled) {
+        if (
+          typeof currentSection !== "undefined" &&
+          currentSection === m.section
+        ) {
+          if (typeof window.switchSection === "function") {
+            window.switchSection("project", true);
+          }
+        }
+      }
+    }
+
+    for (const [pid, ctrl] of this._panelControllers.entries()) {
+      if (ctrl._plugin === m.id) {
+        if (!enabled) {
+          try {
+            ctrl.close();
+          } catch {}
+          if (ctrl.btn) ctrl.btn.style.display = "none";
+        } else if (typeof ctrl.updateAvailability === "function") {
+          try {
+            ctrl.updateAvailability(
+              typeof getActiveFile === "function" ? getActiveFile() : "",
+            );
+          } catch {}
+        }
+      }
+    }
+
+    for (const [tid, ctrl] of this._toolbarControllers.entries()) {
+      if (ctrl._plugin === m.id) {
+        if (!enabled) {
+          ctrl.btn.style.display = "none";
+        } else if (typeof ctrl.updateAvailability === "function") {
+          try {
+            ctrl.updateAvailability(
+              typeof getActiveFile === "function" ? getActiveFile() : "",
+            );
+          } catch {}
         }
       }
     }
@@ -240,25 +322,385 @@ window.AICH.plugins = {
     return true;
   },
 
-  // ─── Универсальный dispatch хуков ───
-  // Позволяет ядру дёргать события (onProjectLoaded / onFilesSaved / ...)
-  // без знания о конкретных плагинах.
-
   dispatch(eventName, ...args) {
     if (!eventName) return;
+    const disabled = this.getDisabledSet();
     for (const [id, rt] of this._registry) {
+      if (disabled.has(id)) continue;
       if (typeof rt[eventName] === "function") {
         try {
-          rt[eventName](...args);
+          rt[eventName].apply(rt, args);
         } catch (e) {
           console.error(`[plugins] ${id}.${eventName}:`, e);
         }
       }
     }
   },
+
+  async reloadPlugin(id) {
+    const m = this._manifests.find((x) => x.id === id);
+    if (!m) return false;
+    console.log("[plugins] reloading:", id);
+
+    document
+      .querySelectorAll(`link[data-plugin-id="${id}"]`)
+      .forEach((el) => el.remove());
+    document
+      .querySelectorAll(`[data-plugin-id="${id}"]`)
+      .forEach((el) => el.remove());
+
+    for (const [tid, ctrl] of [...this._toolbarControllers.entries()]) {
+      if (ctrl._plugin === id) {
+        try {
+          ctrl.btn && ctrl.btn.remove();
+        } catch {}
+        this._toolbarControllers.delete(tid);
+      }
+    }
+    for (const [pid, ctrl] of [...this._panelControllers.entries()]) {
+      if (ctrl._plugin === id) {
+        try {
+          ctrl.panel && ctrl.panel.remove();
+          ctrl.btn && ctrl.btn.remove();
+        } catch {}
+        this._panelControllers.delete(pid);
+      }
+    }
+    this._hotkeys = this._hotkeys.filter((h) => h._plugin !== id);
+
+    this._registry.delete(id);
+
+    const workspace = document.querySelector(".workspace");
+    const rail = document.getElementById("rail");
+    const settingsBtn = rail
+      ? rail.querySelector('[data-section="settings"]')
+      : null;
+    try {
+      await this._loadPlugin(m, workspace, rail, settingsBtn);
+      const disabled = this.getDisabledSet().has(id);
+      this._applyPluginVisibility(m, !disabled);
+      console.log("[plugins] reloaded:", id);
+      return true;
+    } catch (e) {
+      console.error("[plugins] reload failed:", id, e);
+      return false;
+    }
+  },
+
+  pluginCtx(id) {
+    return {
+      id,
+      get currentRoot() {
+        return typeof currentRoot !== "undefined" ? currentRoot : "";
+      },
+      get ideSettings() {
+        return window.ideSettings || {};
+      },
+      get busy() {
+        return typeof busy !== "undefined" ? busy : false;
+      },
+      get currentSection() {
+        return typeof currentSection !== "undefined" ? currentSection : "";
+      },
+      ipcCall: (...args) => window.ipcCall(...args),
+      switchSection: (...args) =>
+        typeof switchSection === "function" ? switchSection(...args) : null,
+      showAlert: (...args) =>
+        typeof showAlert === "function" ? showAlert(...args) : null,
+      showConfirm: (...args) =>
+        typeof showConfirm === "function" ? showConfirm(...args) : null,
+      saveState: (...args) =>
+        typeof saveState === "function" ? saveState(...args) : null,
+    };
+  },
+
+  addSidebarPanel({ id, title, render, collapsedByDefault, _plugin }) {
+    if (!id) throw new Error("addSidebarPanel: id required");
+    const sidebar = document.getElementById("projectSidebar");
+    if (!sidebar) return null;
+    if (document.getElementById("plugin-panel-" + id)) return null;
+
+    const panel = document.createElement("div");
+    panel.className =
+      "plugin-sidebar-panel" + (collapsedByDefault ? " collapsed" : "");
+    panel.id = "plugin-panel-" + id;
+    panel.dataset.pluginId = _plugin || "";
+
+    const header = document.createElement("div");
+    header.className = "plugin-sidebar-panel-header";
+    const arrow = document.createElement("span");
+    arrow.className = "plugin-sidebar-panel-arrow";
+    arrow.textContent = collapsedByDefault ? "▶" : "▼";
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "plugin-sidebar-panel-title";
+    titleSpan.textContent = title || id;
+    header.appendChild(arrow);
+    header.appendChild(titleSpan);
+
+    const body = document.createElement("div");
+    body.className = "plugin-sidebar-panel-body";
+
+    panel.appendChild(header);
+    panel.appendChild(body);
+
+    header.addEventListener("click", () => {
+      panel.classList.toggle("collapsed");
+      arrow.textContent = panel.classList.contains("collapsed") ? "▶" : "▼";
+    });
+
+    const resizer = document.getElementById("npmScriptsResizer");
+    if (resizer && resizer.parentElement === sidebar) {
+      sidebar.insertBefore(panel, resizer);
+    } else {
+      sidebar.appendChild(panel);
+    }
+
+    if (typeof render === "function") {
+      try {
+        render(body, { panel, header });
+      } catch (e) {
+        body.innerHTML =
+          '<div class="plugin-panel-error">Ошибка: ' +
+          Utils.escapeHtml(e.message || e) +
+          "</div>";
+      }
+    }
+
+    return { panel, header, body };
+  },
+
+  addEditorToolbarButton({
+    id,
+    icon,
+    label,
+    title,
+    isAvailable,
+    onClick,
+    _plugin,
+  }) {
+    if (!id) throw new Error("addEditorToolbarButton: id required");
+    const toolbar = document.getElementById("editorToolbar");
+    if (!toolbar) return null;
+    if (this._toolbarControllers.has(id)) return null;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "plugin-btn-" + id;
+    btn.title = title || label || id;
+    btn.dataset.pluginId = _plugin || "";
+    btn.innerHTML =
+      (icon ? `<span>${Utils.escapeHtml(icon)}</span>` : "") +
+      (label ? (icon ? " " : "") + Utils.escapeHtml(label) : "");
+    btn.style.display = "none";
+
+    btn.addEventListener("click", () => {
+      try {
+        if (typeof onClick === "function") onClick();
+      } catch (e) {
+        console.error("[plugin toolbar]", id, e);
+      }
+    });
+
+    const editorTitle = document.getElementById("editorTitle");
+    if (editorTitle && editorTitle.parentElement === toolbar) {
+      toolbar.insertBefore(btn, editorTitle);
+    } else {
+      toolbar.appendChild(btn);
+    }
+
+    const ctrl = {
+      btn,
+      isAvailable,
+      onClick,
+      _plugin,
+      updateAvailability(path) {
+        const avail =
+          typeof isAvailable === "function" ? !!isAvailable(path) : true;
+        btn.style.display = avail ? "" : "none";
+      },
+    };
+
+    this._toolbarControllers.set(id, ctrl);
+
+    if (typeof getActiveFile === "function") {
+      ctrl.updateAvailability(getActiveFile());
+    }
+
+    return ctrl;
+  },
+
+  addEditorPreviewPanel({ id, title, isAvailable, render, _plugin }) {
+    if (!id) throw new Error("addEditorPreviewPanel: id required");
+    const editorBody = document.querySelector(".editor-body");
+    if (!editorBody) {
+      console.warn("[plugins] editor-body not found:", id);
+      return null;
+    }
+    if (this._panelControllers.has(id)) return null;
+
+    const panel = document.createElement("aside");
+    panel.className = "plugin-preview-panel";
+    panel.id = "plugin-preview-" + id;
+    panel.dataset.pluginId = _plugin || "";
+    panel.style.display = "none";
+
+    const header = document.createElement("div");
+    header.className = "plugin-preview-header";
+    const titleSpan = document.createElement("span");
+    titleSpan.className = "plugin-preview-title";
+    titleSpan.textContent = title || id;
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "plugin-preview-close";
+    closeBtn.type = "button";
+    closeBtn.title = "Закрыть предпросмотр";
+    closeBtn.textContent = "×";
+    header.appendChild(titleSpan);
+    header.appendChild(closeBtn);
+
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "plugin-preview-body";
+
+    panel.appendChild(header);
+    panel.appendChild(bodyEl);
+    editorBody.appendChild(panel);
+
+    const toolbar = document.getElementById("editorToolbar");
+    let btn = null;
+    if (toolbar) {
+      btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "plugin-panel-btn-" + id;
+      btn.dataset.pluginId = _plugin || "";
+      const m = String(title || "").match(/^(\S+)\s+(.+)$/);
+      if (m) {
+        btn.innerHTML = `<span>${Utils.escapeHtml(m[1])}</span> ${Utils.escapeHtml(m[2])}`;
+        btn.title = m[2];
+      } else {
+        btn.textContent = title || id;
+      }
+      btn.style.display = "none";
+      const editorTitle = document.getElementById("editorTitle");
+      if (editorTitle && editorTitle.parentElement === toolbar) {
+        toolbar.insertBefore(btn, editorTitle);
+      } else {
+        toolbar.appendChild(btn);
+      }
+    }
+
+    const ctrl = {
+      id,
+      panel,
+      bodyEl,
+      btn,
+      _plugin,
+      _isAvailable: isAvailable,
+      _render: render,
+      isOpen: () => panel.style.display !== "none",
+      open() {
+        panel.style.display = "";
+        if (btn) btn.classList.add("active");
+        ctrl.render();
+      },
+      close() {
+        panel.style.display = "none";
+        if (btn) btn.classList.remove("active");
+      },
+      toggle() {
+        if (ctrl.isOpen()) ctrl.close();
+        else ctrl.open();
+      },
+      render() {
+        if (!ctrl.isOpen()) return;
+        const path = typeof getActiveFile === "function" ? getActiveFile() : "";
+        if (typeof isAvailable === "function" && !isAvailable(path)) {
+          ctrl.close();
+          return;
+        }
+        const content =
+          typeof getEditorValue === "function" ? getEditorValue() : "";
+        try {
+          if (typeof render === "function") {
+            render(bodyEl, { path, content, ctrl });
+          }
+        } catch (e) {
+          bodyEl.innerHTML =
+            '<div class="xml-preview-error">Ошибка: ' +
+            Utils.escapeHtml(e.message || e) +
+            "</div>";
+        }
+      },
+      updateAvailability(path) {
+        const avail =
+          typeof isAvailable === "function" ? !!isAvailable(path) : true;
+        if (btn) btn.style.display = avail ? "" : "none";
+        if (!avail && ctrl.isOpen()) ctrl.close();
+        else if (avail && ctrl.isOpen()) ctrl.render();
+      },
+    };
+
+    closeBtn.addEventListener("click", () => ctrl.close());
+    if (btn) btn.addEventListener("click", () => ctrl.toggle());
+
+    this._panelControllers.set(id, ctrl);
+
+    if (typeof getActiveFile === "function") {
+      ctrl.updateAvailability(getActiveFile());
+    }
+
+    return ctrl;
+  },
+
+  addHotkey({ key, ctrlKey, shiftKey, altKey, action, description, _plugin }) {
+    if (!key || typeof action !== "function") {
+      console.warn("[plugins] addHotkey: key and action required");
+      return;
+    }
+    this._hotkeys.push({
+      key: String(key).toLowerCase(),
+      ctrlKey: !!ctrlKey,
+      shiftKey: !!shiftKey,
+      altKey: !!altKey,
+      action,
+      description: description || "",
+      _plugin: _plugin || "",
+    });
+    this._bindHotkeys();
+  },
+
+  _bindHotkeys() {
+    if (this._hotkeysBound) return;
+    this._hotkeysBound = true;
+    document.addEventListener(
+      "keydown",
+      (e) => {
+        if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) {
+          if (!(e.ctrlKey || e.metaKey) || !e.shiftKey) return;
+        }
+        const ctrl = e.ctrlKey || e.metaKey;
+        const shift = e.shiftKey;
+        const alt = e.altKey;
+        const k = (e.key || "").toLowerCase();
+
+        for (const hk of this._hotkeys) {
+          const matchCtrl = hk.ctrlKey ? ctrl : !ctrl;
+          const matchShift = hk.shiftKey ? shift : !shift;
+          const matchAlt = hk.altKey ? alt : !alt;
+          const matchKey = hk.key === k;
+          if (matchCtrl && matchShift && matchAlt && matchKey) {
+            try {
+              hk.action(e);
+            } catch (err) {
+              console.error("[plugins] hotkey:", hk._plugin, err);
+            }
+            return;
+          }
+        }
+      },
+      true,
+    );
+  },
 };
 
-// Общий контекст плагинов — доступ к глобальным хелперам ядра.
 window.AICH_pluginCtx = {
   get currentRoot() {
     return typeof currentRoot !== "undefined" ? currentRoot : "";

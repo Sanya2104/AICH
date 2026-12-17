@@ -1,7 +1,6 @@
 // sources/js/editor-tabs.js
 // Вкладки редактора: рендер таб-бара, сохранение/восстановление состояния
 // вкладки, переключение, закрытие, открытие файла с диска.
-// Плюс: стрелки прокрутки, скрытый скроллбар, wheel-прокрутка.
 
 function updateTabBarNavState() {
   const prev = document.getElementById("editorTabPrev");
@@ -102,6 +101,9 @@ function restoreTabState(index) {
     renderFileList();
     updateTokenCounter();
     updateSelectionButton();
+    try {
+      window.AICH?.plugins?.dispatch?.("onTabChanged", tab.path);
+    } catch {}
     return;
   }
   hideImageViewer();
@@ -117,6 +119,9 @@ function restoreTabState(index) {
   renderFileList();
   updateTokenCounter();
   updateSelectionButton();
+  try {
+    window.AICH?.plugins?.dispatch?.("onTabChanged", tab.path);
+  } catch {}
 }
 
 function switchTab(index) {
@@ -140,16 +145,21 @@ async function closeTab(index) {
     if (!ok) return;
   }
   const wasActive = index === activeTabIndex;
+  const closedPath = tab.path;
   openTabs.splice(index, 1);
+  try {
+    window.AICH?.plugins?.dispatch?.("onFileClosed", closedPath);
+  } catch {}
   if (!openTabs.length) {
     activeTabIndex = -1;
     hideImageViewer();
     setEditorValue("", "");
     currentStructure = null;
     structureBtn.style.display = "none";
-    if (xmlPreviewPanel) xmlPreviewPanel.style.display = "none";
-    if (mdPreviewPanel) mdPreviewPanel.style.display = "none";
     updateContextUI();
+    try {
+      window.AICH?.plugins?.dispatch?.("onTabChanged", "");
+    } catch {}
   } else if (wasActive) {
     const newIndex = Math.min(index, openTabs.length - 1);
     activeTabIndex = newIndex;
@@ -199,6 +209,9 @@ async function openFile(relPath, opts = {}) {
     renderTabBar();
     renderFileList();
     saveState();
+    try {
+      window.AICH?.plugins?.dispatch?.("onFileOpened", relPath);
+    } catch {}
     if (typeof switchSection === "function") switchSection("project");
     requestAnimationFrame(() => {
       const activeEl = fileListEl.querySelector("li.active");
@@ -235,6 +248,9 @@ async function openFile(relPath, opts = {}) {
   renderTabBar();
   renderFileList();
   saveState();
+  try {
+    window.AICH?.plugins?.dispatch?.("onFileOpened", relPath);
+  } catch {}
   if (typeof switchSection === "function") switchSection("project");
   requestAnimationFrame(() => {
     const activeEl = fileListEl.querySelector("li.active");
@@ -242,7 +258,6 @@ async function openFile(relPath, opts = {}) {
   });
 }
 
-// ═══ Прокрутка таб-бара: стрелки + wheel ═══
 (function setupEditorTabNav() {
   const prev = document.getElementById("editorTabPrev");
   const next = document.getElementById("editorTabNext");

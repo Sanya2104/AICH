@@ -1,0 +1,40 @@
+<section class="section" id="section-search" data-section="search">
+  <div class="search-panel">
+    <div class="search-controls">
+      <input
+        type="text"
+        id="searchQuery"
+        placeholder="Строка или регулярное выражение..."
+      />
+      <input type="text" id="replaceQuery" placeholder="Заменить на..." />
+      <label for="searchCase">
+        <span class="switch switch-sm">
+          <input type="checkbox" id="searchCase" />
+          <span class="slider"></span>
+        </span>
+        Aa
+      </label>
+      <label for="searchRegex">
+        <span class="switch switch-sm">
+          <input type="checkbox" id="searchRegex" />
+          <span class="slider"></span>
+        </span>
+        .*
+      </label>
+      <label for="searchWholeWord">
+        <span class="switch switch-sm">
+          <input type="checkbox" id="searchWholeWord" />
+          <span class="slider"></span>
+        </span>
+        Слово
+      </label>
+      <button class="btn-search" id="searchBtn">Искать</button>
+      <button class="btn-replace-all" id="replaceAllBtn" disabled>
+        🔄 Заменить всё
+      </button>
+    </div>
+    <div id="searchStatus" class="search-status"></div>
+    <div id="replaceStatus" class="search-status" style="display: none"></div>
+    <div id="searchResults" class="search-results"></div>
+  </div>
+</section>

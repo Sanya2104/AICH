@@ -1,0 +1,14 @@
+{
+  "id": "search",
+  "name": "Поиск по проекту",
+  "label": "Поиск",
+  "icon": "🔍",
+  "section": "search",
+  "order": 20,
+  "description": "Поиск и замена по содержимому файлов проекта (строка / regex / слово целиком)",
+  "styles": ["frontend/search.css"],
+  "html": "frontend/section.html",
+  "entry": "frontend/index.js",
+  "backend": "backend/index.js",
+  "ipcActions": ["search-in-project", "replace-in-file", "replace-in-project"]
+}

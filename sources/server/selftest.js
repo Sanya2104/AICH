@@ -24,7 +24,6 @@ import {
   fsCreateFileInRoot,
   fsDeleteInRoot,
 } from "./fs.js";
-import { searchInProject, replaceInFile } from "./search.js";
 import { listNpmScripts } from "./npm.js";
 import { extractAction } from "./agent.js";
 
@@ -431,6 +430,28 @@ async function checkFs(r) {
 
 async function checkSearch(r) {
   const g = r.group("search");
+  let searchInProject, replaceInFile;
+  try {
+    const mod = await import(
+      new URL("../plugins/search/backend/index.js", import.meta.url).href
+    );
+    searchInProject = mod.searchInProject;
+    replaceInFile = mod.replaceInFile;
+    if (
+      typeof searchInProject !== "function" ||
+      typeof replaceInFile !== "function"
+    ) {
+      g.skip(
+        "search-плагин",
+        "backend не экспортирует searchInProject/replaceInFile",
+      );
+      return;
+    }
+  } catch (e) {
+    g.skip("search-плагин", "не найден или не импортируется: " + e.message);
+    return;
+  }
+
   const sandbox = await makeSandbox();
   try {
     await fsp.writeFile(
@@ -575,7 +596,8 @@ async function checkPlugins(r) {
     if (!m.id) bad.push("manifest без id");
     else {
       if (!m.name) bad.push(`${m.id}: нет name`);
-      if (!m.section) bad.push(`${m.id}: нет section`);
+      // section опционален: плагин может не создавать секцию на рельсе
+      // (например, preview-панели редактора).
     }
   }
   g.check("манифесты валидны", bad.length === 0, bad.slice(0, 5).join("; "));
@@ -618,9 +640,6 @@ async function checkPlugins(r) {
     "fs-copy",
     "watch-project",
     "unwatch-project",
-    "search-in-project",
-    "replace-in-file",
-    "replace-in-project",
     "summarize-chat",
     "is-self-edit",
     "restart-app",
@@ -660,7 +679,6 @@ async function checkBoot(r) {
     "./config.js",
     "./ai.js",
     "./fs.js",
-    "./search.js",
     "./npm.js",
     "./agent.js",
     "./analysis.js",

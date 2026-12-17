@@ -32,6 +32,9 @@ function applyTheme() {
       window.cm.instance.setThemeMode(effective === "dark");
     } catch {}
   }
+  try {
+    window.AICH?.plugins?.dispatch?.("onThemeChanged", effective);
+  } catch {}
 }
 
 function initTheme() {

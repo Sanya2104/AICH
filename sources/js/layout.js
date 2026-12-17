@@ -19,7 +19,6 @@ function switchSection(name, force = false) {
   const prevSection = currentSection;
   currentSection = name;
 
-  // Плагин-деактивация предыдущей секции
   if (prevSection && prevSection !== name) {
     try {
       window.AICH?.plugins?.onSectionDeactivate?.(prevSection);
@@ -47,12 +46,10 @@ function switchSection(name, force = false) {
   updateTopbarTitle(name);
   updateLayoutSwitcherVisibility(name);
 
-  // Ядровые секции
   if (name === "agent" && typeof renderSessionsList === "function") {
     renderSessionsList();
   }
 
-  // Плагин-активация новой секции
   try {
     window.AICH?.plugins?.onSectionActivate?.(name);
   } catch (e) {
@@ -67,7 +64,6 @@ function updateTopbarTitle(name) {
   if (!titleEl) return;
   const map = {
     project: "Проект",
-    search: "Поиск",
     agent: "ИИ агент",
     settings: "Настройки IDE",
   };
@@ -199,7 +195,7 @@ function restoreLayoutState() {
     if (raw) state = JSON.parse(raw);
   } catch {}
 
-  const coreSections = ["project", "search", "agent", "settings"];
+  const coreSections = ["project", "agent", "settings"];
   const pluginSections = window.AICH?.plugins?.getSectionIds?.() || [];
   const knownSections = [...coreSections, ...pluginSections];
 

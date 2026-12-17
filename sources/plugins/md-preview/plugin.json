@@ -1,0 +1,10 @@
+{
+  "id": "md-preview",
+  "name": "Markdown Preview",
+  "label": "Markdown Preview",
+  "icon": "👓",
+  "order": 71,
+  "description": "Предпросмотр Markdown-файлов",
+  "styles": ["frontend/md-preview.css"],
+  "entry": ["frontend/index.js"]
+}

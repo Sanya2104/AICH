@@ -1,173 +1,8 @@
 /* ============================================================
-   modals.css — палитра команд + стили секции «Поиск» + кастомные диалоги
-   (alert / confirm / prompt). Базовые .modal/* — в main.css.
+   modals.css — палитра команд + кастомные диалоги (alert / confirm / prompt).
+   Базовые .modal/* — в main.css.
+   Поиск (секция) — в плагине sources/plugins/search/frontend/search.css.
    ============================================================ */
-
-/* ============ Search (секция) ============ */
-.search-panel {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: #1e1e1e;
-}
-.search-controls {
-  padding: 10px 12px;
-  border-bottom: 1px solid #333;
-  background: #1e1e1e;
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-}
-.search-controls input[type="text"] {
-  flex: 1;
-  min-width: 200px;
-  padding: 6px 10px;
-  background: #2d2d2d;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 3px;
-  font-family: "Consolas", monospace;
-  font-size: 13px;
-}
-.search-controls input[type="text"]:focus {
-  outline: none;
-  border-color: #0e639c;
-}
-#replaceQuery {
-  flex: 0.8; /* Чуть уже, чем основное поле */
-}
-.search-controls label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: #aaa;
-  cursor: pointer;
-  user-select: none;
-  white-space: nowrap;
-}
-.search-controls label:hover {
-  color: #ccc;
-}
-.btn-search {
-  padding: 6px 16px;
-  background: #0e639c;
-  color: #fff;
-  border: none;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.btn-search:hover:not(:disabled) {
-  background: #1177bb;
-}
-.btn-replace-all {
-  padding: 6px 16px;
-  background: #8b1a1a;
-  color: #fff;
-  border: none;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.btn-replace-all:hover:not(:disabled) {
-  background: #b02525;
-}
-.btn-replace-all:disabled {
-  background: #333;
-  color: #666;
-  cursor: not-allowed;
-}
-.search-status {
-  padding: 6px 12px;
-  font-size: 11px;
-  color: #aaa;
-  font-style: italic;
-  border-bottom: 1px solid #2a2a2a;
-  background: #1e1e1e;
-  min-height: 24px;
-  flex-shrink: 0;
-}
-.search-status.error {
-  color: #f88;
-}
-.search-results {
-  flex: 1;
-  overflow-y: auto;
-  background: #2d2d2d;
-}
-.search-result-file-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 12px;
-  background: #252526;
-  border-bottom: 1px solid #333;
-  border-top: 1px solid #333;
-  font-family: "Consolas", monospace;
-  font-size: 12px;
-  color: #6a9955;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-.search-result-file-header .search-result-path {
-  font-weight: 600;
-  color: #6a9955;
-}
-.search-result-file-header .search-result-line {
-  color: #888;
-  margin-left: 6px;
-  font-size: 11px;
-}
-.search-result-replace-btn {
-  padding: 3px 10px;
-  font-size: 11px;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
-  border-radius: 3px;
-  cursor: pointer;
-  font-family: "Segoe UI", sans-serif;
-  transition: background 0.12s ease;
-}
-.search-result-replace-btn:hover {
-  background: #094771;
-  color: #fff;
-  border-color: #0e639c;
-}
-.search-result-item {
-  padding: 6px 12px 6px 24px;
-  border-bottom: 1px solid #2a2a2a;
-  cursor: pointer;
-  font-family: "Consolas", monospace;
-  font-size: 12px;
-}
-.search-result-item:hover {
-  background: #2a2d2e;
-}
-.search-result-line {
-  color: #888;
-  font-size: 10px;
-}
-.search-result-preview {
-  color: #ccc;
-  margin-top: 2px;
-  white-space: pre;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.search-result-preview mark {
-  background: #4a3a1a;
-  color: #ffd966;
-  padding: 0 1px;
-  border-radius: 2px;
-}
 
 /* ============ Command palette ============ */
 .palette-modal {
@@ -409,7 +244,7 @@
   border-color: #b02525;
 }
 
-/* Тип «внимание» (по умолчанию для confirm) */
+/* Тип «внимание» */
 .dialog-warning .dialog-header {
   border-bottom-color: #5a4a1a;
   background: #2d2418;
@@ -443,7 +278,7 @@
   border-color: #257a3e;
 }
 
-/* Тип «вопрос» (confirm с кастомным типом) */
+/* Тип «вопрос» */
 .dialog-question .dialog-header {
   border-bottom-color: #1a3a5a;
   background: #18243a;
