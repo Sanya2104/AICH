@@ -1,0 +1,10 @@
+{
+  "id": "smali-structure",
+  "name": "Smali Structure",
+  "label": "Smali Structure",
+  "icon": "📋",
+  "order": 72,
+  "description": "Структура Smali-файла (класс, поля, методы) в боковой панели редактора",
+  "styles": ["frontend/smali-structure.css"],
+  "entry": ["frontend/index.js"]
+}

@@ -184,8 +184,6 @@ async function doDelete(pathStr, kind) {
         hideImageViewer();
       }
       setEditorValue("", "");
-      currentStructure = null;
-      if (structureBtn) structureBtn.style.display = "none";
     } else {
       restoreTabState(activeTabIndex);
     }

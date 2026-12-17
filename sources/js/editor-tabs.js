@@ -92,9 +92,6 @@ function restoreTabState(index) {
   const tab = openTabs[index];
   if (!tab) return;
 
-  structureBtn.style.display =
-    tab.path && getExt(tab.path) === ".smali" ? "" : "none";
-
   if (tab.kind === "image") {
     showImageViewer(tab.dataUrl, tab.path);
     updateEditorTitle();
@@ -154,8 +151,6 @@ async function closeTab(index) {
     activeTabIndex = -1;
     hideImageViewer();
     setEditorValue("", "");
-    currentStructure = null;
-    structureBtn.style.display = "none";
     updateContextUI();
     try {
       window.AICH?.plugins?.dispatch?.("onTabChanged", "");
@@ -201,8 +196,6 @@ async function openFile(relPath, opts = {}) {
       cursor: 0,
     });
     activeTabIndex = openTabs.length - 1;
-    structureBtn.style.display = "none";
-    currentStructure = null;
     restoreTabState(activeTabIndex);
     updateContextUI();
     expandPathTo(relPath);
@@ -229,8 +222,6 @@ async function openFile(relPath, opts = {}) {
     return;
   }
   saveCurrentTabState();
-  const isSmali = ext === ".smali";
-  structureBtn.style.display = isSmali ? "" : "none";
   openTabs.push({
     path: relPath,
     root: currentRoot,
@@ -241,8 +232,6 @@ async function openFile(relPath, opts = {}) {
   });
   activeTabIndex = openTabs.length - 1;
   restoreTabState(activeTabIndex);
-  if (isSmali) currentStructure = parseSmaliStructure(res.data);
-  else currentStructure = null;
   updateContextUI();
   expandPathTo(relPath);
   renderTabBar();

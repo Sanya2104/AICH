@@ -87,8 +87,6 @@ async function openExternalFile(absPath, opts = {}) {
   }
 
   saveCurrentTabState();
-  const isSmali = ext === ".smali";
-  structureBtn.style.display = isSmali ? "" : "none";
   openTabs.push({
     path: absPath,
     root: null,
@@ -101,8 +99,6 @@ async function openExternalFile(absPath, opts = {}) {
   });
   activeTabIndex = openTabs.length - 1;
   restoreTabState(activeTabIndex);
-  if (isSmali) currentStructure = parseSmaliStructure(content);
-  else currentStructure = null;
   updateContextUI();
   renderTabBar();
   renderFileList();
@@ -163,7 +159,6 @@ async function loadRoot(root, opts = {}) {
     console.warn("watch-project:", e);
   }
 
-  // Плагины: уведомить о загрузке проекта (git-refresh и т.п.)
   try {
     window.AICH?.plugins?.dispatch?.("onProjectLoaded", root);
   } catch {}
@@ -284,8 +279,6 @@ async function closeProject() {
   if (typeof hideImageViewer === "function") hideImageViewer();
   if (typeof clearNpmScripts === "function") clearNpmScripts();
   setEditorValue("", "");
-  currentStructure = null;
-  if (structureBtn) structureBtn.style.display = "none";
 
   renderTabBar();
   updateContextUI();

@@ -104,7 +104,6 @@ const editorTitle = document.getElementById("editorTitle");
 const codeInput = document.getElementById("codeInput");
 const codeMirrorHost = document.getElementById("codeMirrorHost");
 const editorTabBar = document.getElementById("editorTabBar");
-const structureBtn = document.getElementById("structureBtn");
 const saveBtn = document.getElementById("saveBtn");
 const selectionAnalyzeBtn = document.getElementById("selectionAnalyzeBtn");
 
@@ -118,17 +117,11 @@ const commandPalette = document.getElementById("commandPalette");
 const cpInput = document.getElementById("cpInput");
 const cpList = document.getElementById("cpList");
 
-// Структура файла
-const structureModal = document.getElementById("structureModal");
-const structureBody = document.getElementById("structureBody");
-const structureTitle = document.getElementById("structureTitle");
-
 // ============ State ============
 const chatHistory = [];
 let currentFiles = [];
 let currentRoot = "";
 let usedFiles = new Set();
-let currentStructure = null;
 let msgId = 0;
 let expandedFolders = new Set();
 let busy = false;

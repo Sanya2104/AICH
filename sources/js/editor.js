@@ -1,7 +1,7 @@
 // sources/js/editor.js
 // Редактор: CodeMirror-мост, просмотрщик изображений, сохранение,
 // title/dirty/context, токен-счётчик.
-// Превью XML/MD — в плагинах (xml-preview, md-preview).
+// Превью XML/MD/Smali Structure — в плагинах.
 
 // ============ CodeMirror bridge ============
 function isCmActive() {
@@ -31,6 +31,21 @@ function getEditorSelectionLineRange() {
     startLine + codeInput.value.slice(from, to).split("\n").length - 1;
   return { startLine, endLine };
 }
+
+function scrollToLineFallback(lineNum) {
+  const lines = codeInput.value.split("\n");
+  if (lineNum < 1 || lineNum > lines.length) return;
+  let pos = 0;
+  for (let i = 0; i < lineNum - 1; i++) pos += lines[i].length + 1;
+  codeInput.focus();
+  codeInput.setSelectionRange(pos, pos + lines[lineNum - 1].length);
+  const ratio = (lineNum - 1) / Math.max(1, lines.length);
+  codeInput.scrollTop = Math.max(
+    0,
+    codeInput.scrollHeight * ratio - codeInput.clientHeight / 2,
+  );
+}
+
 function scrollEditorToLine(line) {
   if (isCmActive()) window.cm.instance.scrollToLine(line);
   else scrollToLineFallback(line);
@@ -110,8 +125,6 @@ window.onCmLoaded = function () {
 function onEditorChange() {
   if (!isCmActive()) return;
   if (activeTabIndex >= 0 && !openTabs[activeTabIndex].isDirty) setDirty(true);
-  if (activeTabIndex >= 0 && getExt(openTabs[activeTabIndex].path) === ".smali")
-    currentStructure = parseSmaliStructure(getEditorValue());
   updateTokenCounter();
   updateSelectionButton();
   try {
@@ -160,8 +173,6 @@ function clearContextUI() {
   activeTabIndex = -1;
   hideImageViewer();
   setEditorValue("", "");
-  currentStructure = null;
-  structureBtn.style.display = "none";
   renderTabBar();
   updateContextUI();
   updateTokenCounter();

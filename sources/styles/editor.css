@@ -2,8 +2,8 @@
    editor.css — редактор внутри секции Project.
    Палитра совпадает с IDE (VS Code Dark+).
    Плюс: изображения.
-   Превью XML/MD — в плагинах (xml-preview, md-preview);
-   их панели используют класс .plugin-preview-*.
+   Превью XML/MD/Smali Structure — в плагинах (свои CSS-файлы);
+   их панели используют классы .plugin-preview-*.
    ============================================================ */
 
 /* ============ Контейнер редактора ============ */
@@ -220,46 +220,6 @@
 }
 .editor-body textarea#codeInput:focus {
   outline: none;
-}
-
-/* ============ Structure (Smali) ============ */
-.struct-section {
-  margin-bottom: 14px;
-}
-.struct-section h4 {
-  margin: 0 0 6px 0;
-  font-size: 12px;
-  color: #888;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-.struct-section .class-name {
-  color: #4ec9b0;
-  word-break: break-all;
-}
-.struct-item {
-  padding: 4px 8px;
-  border-radius: 3px;
-  cursor: pointer;
-  color: #ccc;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.struct-item:hover {
-  background: #094771;
-  color: #fff;
-}
-.struct-item .line-num {
-  color: #666;
-  margin-right: 8px;
-}
-.struct-item:hover .line-num {
-  color: #aaa;
-}
-
-#structureModal {
-  z-index: 110;
 }
 
 /* ============ CodeMirror host ============ */

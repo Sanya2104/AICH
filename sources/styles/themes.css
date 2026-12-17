@@ -428,22 +428,6 @@ html[data-theme="light"] .image-viewer-body {
     linear-gradient(45deg, transparent 75%, #e5e5e5 75%),
     linear-gradient(-45deg, transparent 75%, #e5e5e5 75%);
 }
-html[data-theme="light"] .struct-section h4 {
-  color: #666;
-}
-html[data-theme="light"] .struct-item {
-  color: #1f2328;
-}
-html[data-theme="light"] .struct-item:hover {
-  background: #cce4f7;
-  color: #000;
-}
-html[data-theme="light"] .struct-item .line-num {
-  color: #888;
-}
-html[data-theme="light"] .struct-item:hover .line-num {
-  color: #555;
-}
 
 /* ============ Plugin Preview Panel ============ */
 html[data-theme="light"] .plugin-preview-panel {
@@ -1197,6 +1181,7 @@ html[data-theme="light"] .ide-settings-text-input:focus {
 html[data-theme="light"] .ide-settings-text-input::placeholder {
   color: #888;
 }
+
 /* Карточки выбора темы */
 html[data-theme="light"] .theme-card {
   background: #ffffff;

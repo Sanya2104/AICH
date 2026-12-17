@@ -65,8 +65,6 @@ document.addEventListener("change", (e) => {
 // ============ Editor textarea (fallback) ============
 codeInput.addEventListener("input", () => {
   if (!isDirty()) setDirty(true);
-  if (getExt(getActiveFile()) === ".smali")
-    currentStructure = parseSmaliStructure(codeInput.value);
   updateTokenCounter();
   updateSelectionButton();
 });
@@ -112,10 +110,6 @@ document.addEventListener("keydown", (e) => {
     }
     if (commandPalette.classList.contains("open")) {
       closeCommandPalette();
-      return;
-    }
-    if (structureModal.classList.contains("open")) {
-      closeStructure();
       return;
     }
     return;
