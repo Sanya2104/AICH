@@ -158,7 +158,7 @@ window.applyEditorSettingsToCM = applyEditorSettingsToCM;
 // ─── UI ───
 
 const IDE_SETTINGS_SECTIONS = [
-  { id: "main", icon: "⚙", label: "Основное" },
+  { id: "main", icon: "⚙️", label: "Основное" },
   { id: "editor", icon: "📝", label: "Редактор" },
   { id: "ai", icon: "🤖", label: "ИИ" },
   { id: "proxy", icon: "🌐", label: "Прокси" },
@@ -190,7 +190,7 @@ function renderIdeSettingsMenu() {
       "ide-settings-menu-item" +
       (sec.id === _ideSettingsActiveSection ? " active" : "");
     btn.dataset.sectionId = sec.id;
-    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon || "⚙"}</span><span class="ide-settings-menu-label">${_escapeText(sec.label || sec.id)}</span>`;
+    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon || "⚙️"}</span><span class="ide-settings-menu-label">${_escapeText(sec.label || sec.id)}</span>`;
     btn.onclick = () => switchIdeSettingsTab(sec.id);
     menuEl.appendChild(btn);
   }

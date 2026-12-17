@@ -31,7 +31,7 @@ function buildPaletteItems() {
   });
   items.push({
     type: "command",
-    label: "⚙ Настройки IDE",
+    label: "⚙️ Настройки IDE",
     action: () => switchSection("settings"),
   });
 
