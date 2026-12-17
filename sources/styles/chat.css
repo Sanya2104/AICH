@@ -953,20 +953,20 @@
 }
 
 /* ============ Progress log ============ */
+/* Фон и рамка убраны — плоская строка без «коробки» */
 .progress-log-details {
   margin-top: 10px;
-  background: #262626;
-  border-radius: 6px;
-  border: 1px solid #363636;
-  overflow: hidden;
+  background: transparent;
+  border: none;
+  overflow: visible;
 }
 .progress-log-summary {
-  padding: 8px 14px;
+  padding: 6px 6px;
   font-size: 12px;
   color: #888;
   cursor: pointer;
   user-select: none;
-  background: #252526;
+  background: transparent;
   font-family: "Consolas", monospace;
   list-style: none;
   display: flex;
@@ -992,7 +992,7 @@
   color: #ccc;
 }
 .progress-log {
-  padding: 10px 14px;
+  padding: 8px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1095,188 +1095,227 @@
   }
 }
 
-/* ============ Agent cards ============ */
-.agent-card {
+/* ============ Agent turn (компактный вид как в эталоне) ============ */
+.chat-message.agent-turn {
   align-self: flex-start;
   background: #2d2d2d;
-  border: 1px solid #3a3a3a;
-  border-radius: 10px;
-  padding: 10px 14px;
+  color: #e6e6e6;
   max-width: 92%;
-  font-family: "Segoe UI", sans-serif;
-  font-size: 13px;
-  color: #ccc;
+  padding: 10px 14px;
+  border-radius: 10px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  animation: msg-in 0.14s ease-out;
+  white-space: normal;
+  font-family: "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.55;
 }
-.agent-card.executed {
-  opacity: 0.7;
-}
-.agent-card.auto-executed {
-  border-color: #4a3a26;
-}
-.agent-card.agent-card-error {
-  border-color: #5a3030;
-}
-.agent-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  color: #888;
-  font-weight: 500;
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  margin-bottom: 8px;
-  font-family: "Consolas", monospace;
-}
-.agent-card.executed .agent-card-header {
-  color: #777;
-}
-.agent-card.auto-executed .agent-card-header {
-  color: #e67e22;
-}
-.agent-card.agent-card-error .agent-card-header {
-  color: #e8a0a0;
-}
-.agent-card-elapsed {
-  color: #777;
-  font-size: 10px;
-  font-weight: normal;
-  font-style: italic;
-  text-transform: none;
-  letter-spacing: 0;
-  flex-shrink: 0;
-}
-.agent-card-body {
+
+.chat-message.agent-turn .turn-steps {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-}
-.agent-card .action-name {
-  color: #e8b543;
-  font-weight: 600;
-  font-family: "Consolas", monospace;
-  font-size: 12.5px;
-}
-.agent-card.executed .action-name {
-  color: #999;
-}
-.agent-card .action-target {
-  color: #9db8d9;
-  word-break: break-all;
-  margin: 4px 0;
-  font-family: "Consolas", monospace;
-  font-size: 12px;
-}
-.action-warning {
-  color: #e8b543;
-  font-size: 11px;
-  font-style: italic;
+  gap: 6px;
   margin-top: 4px;
 }
-.agent-reasoning {
-  margin: 6px 0 8px;
-  background: #262626;
-  border-left: 2px solid #7a6cd4;
-  border-radius: 5px;
-  font-size: 11px;
-  color: #999;
+
+.chat-message.agent-turn .turn-text {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #e6e6e6;
+}
+.chat-message.agent-turn .turn-text.turn-text-error {
+  color: #e8a0a0;
   font-family: "Consolas", monospace;
-}
-.agent-reasoning summary {
-  padding: 5px 10px;
-  cursor: pointer;
-  color: #a99cf5;
-  font-style: italic;
-  list-style: none;
-  user-select: none;
-  font-size: 11px;
-}
-.agent-reasoning summary::-webkit-details-marker {
-  display: none;
-}
-.agent-reasoning summary::before {
-  content: "▶ ";
-  font-size: 9px;
-  margin-right: 2px;
-}
-.agent-reasoning[open] summary::before {
-  content: "▼ ";
-}
-.agent-reasoning > div {
-  padding: 6px 10px;
+  font-size: 13px;
   white-space: pre-wrap;
-  word-wrap: break-word;
-  color: #aaa;
-  line-height: 1.5;
 }
-.agent-card pre {
-  background: #1a1a1a;
-  padding: 8px;
+
+/* Группа действий */
+.action-group {
+  display: flex;
+  flex-direction: column;
+}
+.action-group-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  color: #aaa;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 0.1s ease,
+    color 0.1s ease;
+}
+.action-group-summary:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #ccc;
+}
+.ag-chevron {
+  width: 12px;
+  text-align: center;
+  font-size: 10px;
+  color: #888;
+  flex-shrink: 0;
+}
+.ag-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ag-time {
+  color: #777;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.action-group-list {
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 4px 12px;
+  padding-left: 10px;
+  border-left: 2px solid #3a3a3a;
+}
+.action-group.expanded > .action-group-list {
+  display: flex;
+}
+
+/* Строка действия */
+.action-item {
+  display: flex;
+  flex-direction: column;
+}
+.action-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-family: "Consolas", monospace;
+  font-size: 12px;
+  color: #bbb;
+  user-select: none;
+  transition:
+    background 0.1s ease,
+    color 0.1s ease;
+}
+.action-line:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+}
+.action-line.error {
+  color: #e8a0a0;
+}
+.action-line.pending {
+  color: #e8b543;
+}
+.action-line.running {
+  color: #9db8d9;
+}
+.al-icon {
+  width: 16px;
+  text-align: center;
+  flex-shrink: 0;
+}
+.al-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.al-meta {
+  color: #777;
+  font-size: 11px;
+  flex-shrink: 0;
+  margin-left: 6px;
+}
+.al-time {
+  color: #666;
+  font-size: 11px;
+  flex-shrink: 0;
+}
+.al-chevron {
+  width: 12px;
+  text-align: center;
+  font-size: 10px;
+  color: #666;
+  flex-shrink: 0;
+}
+
+/* Детали строки действия (двойной спойлер) — лёгкий оттенок фона */
+.action-line-details {
+  display: none;
+  margin: 2px 0 4px 22px;
+  padding: 6px 10px 8px;
+  border-left: 2px solid #3a3a3a;
+  background: rgba(255, 255, 255, 0.035);
+  border-radius: 0 4px 4px 0;
+}
+.action-item.expanded > .action-line-details {
+  display: block;
+}
+
+.action-line-details .agent-reasoning {
+  margin: 4px 0;
+}
+.action-line-details .agent-card-actions {
+  margin-top: 6px;
+}
+
+/* Результат действия (содержимое файла / список / вывод / отчёт) */
+.action-result-pre {
+  background: #23262b;
+  padding: 8px 10px;
   border-radius: 5px;
-  max-height: 200px;
+  max-height: 320px;
   overflow: auto;
   font-size: 12px;
   white-space: pre;
   margin: 6px 0;
-  border: 1px solid #2a2a2a;
-}
-.agent-card-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-.agent-card-actions button {
-  padding: 6px 14px;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  font-size: 12px;
-}
-.agent-card-actions .allow {
-  background: #4a7;
-  color: #fff;
-}
-.agent-card-actions .allow:hover:not(:disabled) {
-  background: #5b8;
-}
-.agent-card-actions .deny {
-  background: #444;
-  color: #ccc;
-}
-.agent-card-actions .deny:hover:not(:disabled) {
-  background: #555;
-}
-.agent-card-actions button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.agent-card-status {
-  margin-top: 8px;
-  font-size: 11px;
-  color: #aaa;
-  font-style: italic;
-  background: #1e1e1e;
-  padding: 4px 8px;
-  border-radius: 5px;
-  border-left: 2px solid #444;
+  border: 1px solid #343a42;
   font-family: "Consolas", monospace;
-  white-space: pre-wrap;
-  word-break: break-word;
+  color: #ccc;
+  line-height: 1.5;
 }
-.agent-card.agent-card-error {
-  border-color: #c33;
-  background: #2d2020;
+
+/* Псевдо-строка «Размышлял» */
+.action-reasoning-line {
+  color: #a99cf5;
+  font-style: italic;
 }
-.agent-card.agent-card-error .agent-card-header {
-  color: #f88;
+.action-reasoning-line:hover {
+  color: #c0b4ff;
 }
-.agent-card-status.error {
-  color: #f88;
-  background: #3a1f1f;
-  border-left-color: #c33;
+.action-reasoning-item .agent-reasoning {
+  margin: 4px 0;
+  border-left-color: #7a6cd4;
+}
+
+/* Pending-блок в тёрне */
+.turn-pending-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #888;
+  font-family: "Consolas", monospace;
+  padding: 4px 6px;
+}
+.turn-pending-line .spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid #444;
+  border-top-color: #0e639c;
+  border-radius: 50%;
+  animation: chat-spin 1s linear infinite;
+  flex-shrink: 0;
 }
 
 /* ============ Patch preview ============ */
@@ -1690,11 +1729,6 @@
 }
 
 /* ============ Индикатор «ИИ работает» в рельсе ============ */
-/* Класс .agent-running ставит core-state.js → setAgentRailRunning(true).
-   Вызывается из chat.js → setBusy(true/false), покрывает обычный чат, агента,
-   regenerate и summarize. При завершении setBusy(false) снимает пульсацию,
-   а showAgentRailBadge() (если не в разделе agent) показывает бейдж «!». */
-
 .rail-btn.agent-running {
   position: relative;
 }

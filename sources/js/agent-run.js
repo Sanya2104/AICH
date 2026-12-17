@@ -150,13 +150,10 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
   // ─── ctx: общее мутабельное состояние ───
   const ctx = {
-    // Задача
     task,
     taskKind,
     isQuestionTask,
-    // История
     history: [],
-    // Счётчики/состояние
     step: 0,
     writesPerformed: 0,
     readFragments: new Set(),
@@ -178,7 +175,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     stepsWithoutWrite: 0,
     retryByKey: {},
     recentKeys: [],
-    // Лимиты
     autoApprove,
     HARD_LIMIT,
     TIME_BUDGET_MS,
@@ -200,7 +196,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     startedAt,
     disabledProviders: Utils.getDisabledProvidersArray(),
     freeLlmApi: getFreeLlmApiConfig(),
-    // Инфраструктура
     updateLog: updateAgentLog,
   };
 
@@ -270,10 +265,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
     // ─── Основной цикл ───
     while (true) {
-      // 1. Очередь доп. сообщений
       drainAgentMessageQueue(ctx);
 
-      // 2. Guards (лимиты + пинки + loop detection)
       if (checkHardLimits(ctx)) break;
 
       let g;
@@ -296,7 +289,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       if (g === "continue") continue;
       if (g === "stop") break;
 
-      // 3. Шаг
       ctx.step++;
       ctx.stepsWithoutWrite++;
       startProgressTimer(
@@ -319,7 +311,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         freeLlmApi: ctx.freeLlmApi,
       });
 
-      // 4. Обработка ошибки agent-step
       if (!res.ok || !res.data || !res.data.action) {
         stopProgressTimer();
         const errMsg = String(
@@ -409,7 +400,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       const agentReasoning = res.data.reasoning || "";
       ctx.lastToolAction = toolAction;
 
-      // 5. Обработка `done`
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
         const isRefusal = isRefusalMessage(toolAction.message);
@@ -466,7 +456,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           break;
         }
 
-        // Очередь не пуста → показать ответ, но не завершаться.
         if (hasPendingQueuedMessages()) {
           addMessage("assistant", toolAction.message || "Готово.", {
             provider: ctx.lastProvider,
@@ -498,7 +487,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         break;
       }
 
-      // 6. Не-done: логируем + пушим в историю
       updateAgentLog(
         `Шаг ${ctx.step}: ${toolAction.action} ${
           toolAction.command
@@ -515,7 +503,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         content: JSON.stringify(toolAction),
       });
 
-      // 7. Режим «Только чтение» — запрос разрешения на мутирующее действие
       let readOnlyApproved = false;
       if (isAgentReadOnly() && isMutatingAction(toolAction)) {
         const what =
@@ -547,7 +534,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         updateAgentLog("✅ Разрешено пользователем разово");
       }
 
-      // 8. Несохранённые изменения в открытом файле при write-action
       if (
         isWriteAction(toolAction) &&
         toolAction.path === getActiveFile() &&
@@ -577,7 +563,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
-      // 9. Критичный файл AICH — всегда спрашивать
       if (isCriticalSelfEdit(toolAction)) {
         const canProceed = await showConfirm(
           `⚠️ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
@@ -594,7 +579,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
-      // 10. Карточка действия (auto / ask)
       let allowed;
       if (readOnlyApproved) {
         allowed = showActionCardAuto(
@@ -615,7 +599,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         continue;
       }
 
-      // 11. Выполнение действия
       startProgressTimer("Выполняю");
       const execRes = await window.ipcCall("agent-execute", {
         root: currentRoot,
@@ -629,7 +612,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       });
       stopProgressTimer();
 
-      // 12. Результат выполнения
       if (execRes.ok) {
         const execData = execRes.data || {};
         const execText = String(execData.text || "");
@@ -639,7 +621,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
         ctx.duplicateReadStreak = 0;
 
-        // Защита от «перезаписал тем же контентом»
         if (
           toolAction.action === "write_file" &&
           execMeta.oldLength != null &&
@@ -652,6 +633,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               execMeta.newLength +
               " симв.)",
             false,
+            execMeta,
+            execText,
           );
           ctx.history.push({ role: "user", content: resultText });
           if (!ctx.sameContentNudgeUsed) {
@@ -670,7 +653,14 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           }
         }
 
-        updateCardStatus(toolAction, "done", execText.slice(0, 300), true);
+        updateCardStatus(
+          toolAction,
+          "done",
+          execText.slice(0, 300),
+          true,
+          execMeta,
+          execText,
+        );
         updateAgentLog(`✓ Шаг ${ctx.step}: Выполнено (${toolAction.action}).`);
 
         if (toolAction.action === "read_file" && toolAction.path) {
@@ -717,7 +707,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         ctx.retryByKey[retryKey] = (ctx.retryByKey[retryKey] || 0) + 1;
         ctx.consecutiveErrors++;
 
-        // Повторное чтение заблокированного файла → спросить разрешения
         const isDuplicateReadExec = /уже прочитан в этом сеансе/i.test(errText);
         if (isDuplicateReadExec) {
           ctx.duplicateReadStreak++;
@@ -728,6 +717,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               "done",
               "Ошибка: " + errText.slice(0, 200),
               false,
+              null,
+              errText,
             );
             updateAgentLog(
               `🔒 Агент ${ctx.duplicateReadStreak} раз(а) хочет перечитать «${targetPath}». Спрашиваю разрешение…`,
@@ -772,7 +763,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           }
         }
 
-        // apply_patch провалился → снимаем блокировку чтения
         if (
           toolAction.action === "apply_patch" &&
           toolAction.path &&
@@ -796,6 +786,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           "done",
           "Ошибка: " + errText.slice(0, 300),
           false,
+          null,
+          errText,
         );
 
         if (ctx.retryByKey[retryKey] >= ctx.MAX_RETRY_PER_ACTION) {
@@ -853,7 +845,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         continue;
       }
 
-      // 13. Синхронизация вкладок редактора (write_file)
       if (isWriteAction(toolAction) && toolAction.path) {
         const tabIdx = openTabs.findIndex((t) => t.path === toolAction.path);
         if (tabIdx >= 0) {
@@ -893,7 +884,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
-      // 14. Ключ для loop detection
       let key = toolAction.action;
       if (
         toolAction.action === "read_file" ||
@@ -920,7 +910,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       ctx.recentKeys.push(key);
       if (ctx.recentKeys.length > 10) ctx.recentKeys.shift();
 
-      // 15. idleStreak
       if (isWriteAction(toolAction) && execRes.ok) {
         ctx.idleStreak = 0;
       } else if (toolAction.action === "run_shell") {
@@ -942,7 +931,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       }
     }
 
-    // ─── Обработка stopReason (после while) ───
     if (ctx.stopReason) {
       updateAgentLog("⏹ " + ctx.stopReason);
       const failMsg = addMessage("assistant", "⏹ " + ctx.stopReason, {

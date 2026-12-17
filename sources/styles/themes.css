@@ -812,11 +812,11 @@ html[data-theme="light"] .thinking-content {
 }
 
 html[data-theme="light"] .progress-log-details {
-  background: #f6f8fa;
-  border-color: #d0d7de;
+  background: transparent;
+  border-color: transparent;
 }
 html[data-theme="light"] .progress-log-summary {
-  background: #eaeef2;
+  background: transparent;
   color: #57606a;
 }
 html[data-theme="light"] .progress-log-summary:hover {
@@ -842,48 +842,89 @@ html[data-theme="light"] .progress-item.hidden-info {
   color: #777;
 }
 
-html[data-theme="light"] .agent-card {
+/* ============ Agent turn — светлая тема ============ */
+html[data-theme="light"] .chat-message.agent-turn {
   background: #f6f8fa;
-  border-color: #d0d7de;
   color: #24292f;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
-html[data-theme="light"] .agent-card.auto-executed {
-  border-color: #d4a72c;
+html[data-theme="light"] .chat-message.agent-turn .turn-text {
+  color: #24292f;
 }
-html[data-theme="light"] .agent-card.agent-card-error {
-  border-color: #cf222e;
-  background: #ffebe9;
+html[data-theme="light"] .chat-message.agent-turn .turn-text.turn-text-error {
+  color: #b31d28;
 }
-html[data-theme="light"] .agent-card-header {
-  color: #666;
+html[data-theme="light"] .action-group-summary {
+  color: #57606a;
 }
-html[data-theme="light"] .agent-card.executed .agent-card-header {
-  color: #777;
+html[data-theme="light"] .action-group-summary:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: #24292f;
 }
-html[data-theme="light"] .agent-card.auto-executed .agent-card-header {
-  color: #bc4c00;
+html[data-theme="light"] .ag-chevron {
+  color: #6e7781;
 }
-html[data-theme="light"] .agent-card.agent-card-error .agent-card-header {
-  color: #cf222e;
+html[data-theme="light"] .ag-time {
+  color: #6e7781;
 }
-html[data-theme="light"] .agent-card-elapsed {
-  color: #777;
+html[data-theme="light"] .action-group-list {
+  border-left-color: #d0d7de;
 }
-html[data-theme="light"] .agent-card .action-name {
+html[data-theme="light"] .action-line {
+  color: #57606a;
+}
+html[data-theme="light"] .action-line:hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: #000;
+}
+html[data-theme="light"] .action-line.error {
+  color: #b31d28;
+}
+html[data-theme="light"] .action-line.pending {
   color: #9a6700;
 }
-html[data-theme="light"] .agent-card.executed .action-name {
-  color: #666;
-}
-html[data-theme="light"] .agent-card .action-target {
+html[data-theme="light"] .action-line.running {
   color: #0550ae;
 }
-html[data-theme="light"] .action-warning {
-  color: #bc4c00;
+html[data-theme="light"] .al-meta {
+  color: #6e7781;
+}
+html[data-theme="light"] .al-time {
+  color: #6e7781;
+}
+html[data-theme="light"] .al-chevron {
+  color: #6e7781;
+}
+html[data-theme="light"] .action-line-details {
+  border-left-color: #c8d1da;
+  background: rgba(0, 0, 0, 0.035);
+}
+/* Вложенный результат — БЕЗ белой плашки: лежит на сером фоне родителя,
+   только рамка и цвет текста */
+html[data-theme="light"] .action-line-details .action-result-pre,
+html[data-theme="light"] .action-result-pre {
+  background: transparent;
+  border-color: #d0d7de;
+  color: #1f2328;
+}
+html[data-theme="light"] .action-reasoning-line {
+  color: #6f42c1;
+}
+html[data-theme="light"] .action-reasoning-line:hover {
+  color: #5c359f;
+}
+html[data-theme="light"] .action-reasoning-item .agent-reasoning {
+  border-left-color: #8250df;
+}
+html[data-theme="light"] .turn-pending-line {
+  color: #57606a;
+}
+html[data-theme="light"] .turn-pending-line .spinner {
+  border-color: #d0d7de;
+  border-top-color: #0969da;
 }
 html[data-theme="light"] .agent-reasoning {
-  background: #ffffff;
+  background: transparent;
   border-left-color: #8250df;
   color: #555;
 }
@@ -892,11 +933,6 @@ html[data-theme="light"] .agent-reasoning summary {
 }
 html[data-theme="light"] .agent-reasoning > div {
   color: #444;
-}
-html[data-theme="light"] .agent-card pre {
-  background: #f6f8fa !important;
-  color: #24292f;
-  border-color: #d0d7de;
 }
 html[data-theme="light"] .agent-card-actions .allow {
   background: #1a7f37;
@@ -914,7 +950,7 @@ html[data-theme="light"] .agent-card-actions .deny:hover:not(:disabled) {
   color: #000;
 }
 html[data-theme="light"] .agent-card-status {
-  background: #ffffff;
+  background: transparent;
   color: #444;
   border-left-color: #d0d7de;
 }

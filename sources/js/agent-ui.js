@@ -1,5 +1,11 @@
 // sources/js/agent-ui.js
-// UI агента: карточки действий (tool-блоки в стиле ChatGPT), превью патчей, хелперы.
+// UI агента: компактные группы действий внутри пузыря ответа (как в эталоне).
+// Отвечает за:
+//   • renderAgentTurn(items)    — весь «тёрн» агента (действия + текст) одним пузырём
+//   • renderActionGroup(items)  — группа действий со свёрнутой сводкой
+//   • renderActionItem(msg)     — одна строка действия (с раскрываемыми деталями)
+//   • renderReasoningItem(msg)  — псевдо-строка «✨ Размышлял»
+//   • describeActionCompact, showActionCard, showActionCardAuto, updateCardStatus
 
 function truncatePatchText(text, max = PATCH_PREVIEW_CHARS) {
   const s = String(text ?? "");
@@ -41,133 +47,350 @@ function renderPatchPreview(patches) {
   return wrap;
 }
 
-function renderAgentCard(msg) {
-  const el = document.createElement("div");
-  el.className = "agent-card";
-  if (msg.status === "done") el.classList.add("executed");
-  else if (msg.status === "auto") el.classList.add("auto-executed");
-  if (msg.isError) el.classList.add("agent-card-error");
+// ─── Хелперы ───
 
-  // ─── Заголовок ───
-  const header = document.createElement("div");
-  header.className = "agent-card-header";
-  let headerText = "";
-  if (msg.isError) headerText = "✗ Ошибка действия";
-  else if (msg.status === "done") headerText = "✓ Выполнено";
-  else if (msg.headerLabel) headerText = msg.headerLabel;
-  else if (msg.status === "auto") headerText = "⚡ Авто — выполняется";
-  else if (msg.status === "denied") headerText = "✕ Отклонено";
-  else headerText = "🔧 Действие";
+function _plural(n, one, few, many) {
+  const n10 = n % 10;
+  const n100 = n % 100;
+  if (n10 === 1 && n100 !== 11) return one;
+  if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return few;
+  return many;
+}
 
-  // Спец-метка для recall_file — «из кэша».
-  if (
-    msg.status === "done" &&
-    msg.toolAction &&
-    msg.toolAction.action === "recall_file"
-  ) {
-    headerText = "✓ Из кэша (recall_file)";
-  }
+function _formatDurationMs(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  if (ms < 1000) return Math.round(ms) + "ms";
+  const s = Math.round(ms / 1000);
+  if (s < 60) return s + "с";
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem ? `${m}м ${rem}с` : `${m}м`;
+}
 
-  // Спец-метка для selftest — самопроверка проекта.
-  if (msg.toolAction && msg.toolAction.action === "selftest") {
-    if (msg.isError) headerText = "✗ Самопроверка упала";
-    else if (msg.status === "done") headerText = "✓ Самопроверка пройдена";
-    else if (msg.status === "auto") headerText = "🔬 Самопроверка…";
-    else headerText = "🔬 Самопроверка";
-  }
+// Компактное описание действия для строки внутри группы:
+//   { icon, text }
+function describeActionCompact(msg) {
+  const a = msg.toolAction || {};
+  const action = a.action || "?";
+  const status = msg.status || "";
+  const isError = !!msg.isError;
+  const path = String(a.path || "");
+  const base = path ? path.split("/").pop() : "";
 
-  const headerSpan = document.createElement("span");
-  headerSpan.textContent = headerText;
-  header.appendChild(headerSpan);
+  let icon = "🔧";
+  let verbDone = action;
+  let verbRunning = action;
+  let verbPending = action;
+  let target = base || path;
 
-  if (msg.elapsedMs != null) {
-    const elapsed = document.createElement("span");
-    elapsed.className = "agent-card-elapsed";
-    elapsed.textContent =
-      msg.elapsedMs < 1000
-        ? `${msg.elapsedMs}ms`
-        : `${(msg.elapsedMs / 1000).toFixed(1)}s`;
-    header.appendChild(elapsed);
-  }
-  el.appendChild(header);
-
-  // ─── Тело: действие и цель ───
-  const body = document.createElement("div");
-  body.className = "agent-card-body";
-
-  const name = document.createElement("div");
-  const spanName = document.createElement("span");
-  spanName.className = "action-name";
-  spanName.textContent = msg.toolAction.action;
-  name.appendChild(spanName);
-  body.appendChild(name);
-
-  if (msg.toolAction.path) {
-    const t = document.createElement("div");
-    t.className = "action-target";
-    t.textContent = msg.toolAction.path;
-    body.appendChild(t);
-    const isWrite =
-      msg.toolAction.action === "write_file" ||
-      msg.toolAction.action === "apply_patch";
-    if (
-      isWrite &&
-      selfEdit &&
-      SELF_CRITICAL_BASENAMES.has(msg.toolAction.path.split("/").pop())
-    ) {
-      const warn = document.createElement("div");
-      warn.className = "action-warning";
-      warn.textContent = "⚠️ Критичный файл AICH — потребуется перезапуск";
-      body.appendChild(warn);
+  if (action === "read_file" || action === "recall_file") {
+    icon = "📄";
+    verbDone = "Прочитал";
+    verbRunning = "Читаю";
+    verbPending = "Прочитать";
+    target = base || path;
+  } else if (action === "apply_patch") {
+    icon = "✏️";
+    verbDone = "Изменил";
+    verbRunning = "Изменяю";
+    verbPending = "Изменить";
+    target = base || path;
+  } else if (action === "write_file") {
+    icon = "💾";
+    const created = !!(msg.execMeta && msg.execMeta.created);
+    if (created) {
+      verbDone = "Создал";
+      verbRunning = "Создаю";
+      verbPending = "Создать";
+    } else {
+      verbDone = "Записал";
+      verbRunning = "Записываю";
+      verbPending = "Записать";
     }
-  }
-  if (msg.toolAction.pattern) {
-    const t = document.createElement("div");
-    t.className = "action-target";
-    t.textContent = "pattern: " + msg.toolAction.pattern;
-    body.appendChild(t);
-  }
-  if (msg.toolAction.command) {
-    const pre = document.createElement("pre");
-    pre.className = "shell-command-preview";
-    pre.textContent = "$ " + msg.toolAction.command;
-    body.appendChild(pre);
-  }
-  if (msg.toolAction.action === "selftest" && msg.toolAction.only) {
-    const t = document.createElement("div");
-    t.className = "action-target";
-    t.textContent = "группы: " + msg.toolAction.only;
-    body.appendChild(t);
+    target = base || path;
+  } else if (action === "run_shell") {
+    icon = "⌨️";
+    verbDone = "Выполнил";
+    verbRunning = "Выполняю";
+    verbPending = "Выполнить";
+    const cmd = String(a.command || "").trim();
+    target = cmd.length > 50 ? cmd.slice(0, 50) + "…" : cmd;
+  } else if (action === "grep") {
+    icon = "🔎";
+    verbDone = "Искал";
+    verbRunning = "Ищу";
+    verbPending = "Искать";
+    const pat = String(a.pattern || "");
+    target = `/${pat}/ в ${a.path || "."}`;
+  } else if (action === "list_dir") {
+    icon = "📁";
+    verbDone = "Просмотрел";
+    verbRunning = "Просматриваю";
+    verbPending = "Просмотреть";
+    target = a.path || ".";
+  } else if (action === "verify_syntax") {
+    icon = "🔬";
+    verbDone = "Проверил синтаксис";
+    verbRunning = "Проверяю синтаксис";
+    verbPending = "Проверить синтаксис";
+    target = base || path;
+  } else if (action === "selftest") {
+    icon = "🧪";
+    verbDone = "Самопроверка";
+    verbRunning = "Самопроверка";
+    verbPending = "Самопроверка";
+    target = a.only ? `[${a.only}]` : "";
   }
 
-  if (msg.reasoning && String(msg.reasoning).trim().length > 10) {
-    const det = document.createElement("details");
-    det.className = "agent-reasoning";
-    const sum = document.createElement("summary");
-    sum.textContent = "💭 Рассуждения агента";
-    det.appendChild(sum);
-    const rBody = document.createElement("div");
-    rBody.textContent = msg.reasoning;
-    det.appendChild(rBody);
-    body.appendChild(det);
+  let text;
+  if (isError) {
+    text = `${verbDone} — ошибка${target ? ": " + target : ""}`;
+  } else if (status === "pending") {
+    text = `${verbPending} ${target}`.trim();
+  } else if (status === "auto") {
+    text = `${verbRunning} ${target}`.trim();
+  } else if (status === "done") {
+    text = `${verbDone} ${target}`.trim();
+  } else if (status === "denied") {
+    text = `${verbPending} ${target} — отклонено`.trim();
+  } else {
+    text = `${action} ${target}`.trim();
   }
 
-  if (
-    msg.toolAction.action === "apply_patch" &&
-    Array.isArray(msg.toolAction.patches)
-  ) {
-    body.appendChild(renderPatchPreview(msg.toolAction.patches));
-  }
-  if (msg.toolAction.action === "write_file" && msg.toolAction.content) {
-    const pre = document.createElement("pre");
-    const c = msg.toolAction.content;
-    pre.textContent =
-      c.length > 1500 ? c.slice(0, 1500) + `\n... (${c.length})` : c;
-    body.appendChild(pre);
-  }
-  el.appendChild(body);
+  return { icon, text };
+}
 
-  // ─── Кнопки / статус ───
+function _getActionLineMeta(msg) {
+  const m = msg.execMeta || {};
+  const a = msg.toolAction || {};
+  const parts = [];
+  if (a.action === "read_file" || a.action === "recall_file") {
+    if (m.length != null) parts.push(`${m.length} симв.`);
+    if (m.fromCache) parts.push("кэш");
+  } else if (a.action === "apply_patch") {
+    if (m.appliedCount)
+      parts.push(
+        `${m.appliedCount} ${_plural(m.appliedCount, "патч", "патча", "патчей")}`,
+      );
+    if (typeof m.delta === "number" && m.delta !== 0)
+      parts.push((m.delta > 0 ? "+" : "") + m.delta);
+  } else if (a.action === "write_file") {
+    if (m.created) parts.push("создан");
+    else if (typeof m.delta === "number" && m.delta !== 0)
+      parts.push((m.delta > 0 ? "+" : "") + m.delta);
+  } else if (a.action === "run_shell") {
+    if (m.exitCode != null) parts.push(`exit ${m.exitCode}`);
+  } else if (a.action === "grep") {
+    if (m.matches != null) parts.push(`${m.matches} совп.`);
+  } else if (a.action === "list_dir") {
+    if (m.count != null) parts.push(`${m.count} эл.`);
+  } else if (a.action === "verify_syntax") {
+    if (m.ok != null) parts.push(m.ok ? "OK" : "ошибка");
+  } else if (a.action === "selftest") {
+    if (m.passed != null && m.failed != null)
+      parts.push(`${m.passed}/${m.passed + m.failed}`);
+  }
+  return parts.join(" · ");
+}
+
+function _buildGroupSummaryText(msgs) {
+  const c = {
+    write: 0,
+    read: 0,
+    shell: 0,
+    search: 0,
+    verify: 0,
+    other: 0,
+  };
+  for (const m of msgs) {
+    const a = (m.toolAction && m.toolAction.action) || "";
+    if (a === "apply_patch" || a === "write_file") c.write++;
+    else if (a === "read_file" || a === "recall_file") c.read++;
+    else if (a === "run_shell") c.shell++;
+    else if (a === "grep" || a === "list_dir") c.search++;
+    else if (a === "verify_syntax" || a === "selftest") c.verify++;
+    else c.other++;
+  }
+  const parts = [];
+  if (c.write)
+    parts.push(
+      `Изменил ${c.write} ${_plural(c.write, "файл", "файла", "файлов")}`,
+    );
+  if (c.read)
+    parts.push(
+      `прочитал ${c.read} ${_plural(c.read, "файл", "файла", "файлов")}`,
+    );
+  if (c.shell)
+    parts.push(
+      `выполнил ${c.shell} ${_plural(c.shell, "команду", "команды", "команд")}`,
+    );
+  if (c.search) parts.push("исследовал проект");
+  if (c.verify) parts.push("проверил код");
+  if (c.other)
+    parts.push(
+      `${c.other} ${_plural(c.other, "действие", "действия", "действий")}`,
+    );
+  let text = parts.join(", ");
+  if (text) text = text.charAt(0).toUpperCase() + text.slice(1);
+  return text || "Действия";
+}
+
+function _computeGroupDuration(msgs) {
+  let minStart = Infinity;
+  let maxEnd = -Infinity;
+  let sum = 0;
+  let hasAny = false;
+  for (const m of msgs) {
+    const start = m.startedAt || m.timestamp || Date.now();
+    const elapsed =
+      typeof m.elapsedMs === "number"
+        ? m.elapsedMs
+        : m.status === "auto"
+          ? Date.now() - start
+          : 0;
+    if (elapsed > 0) hasAny = true;
+    minStart = Math.min(minStart, start);
+    maxEnd = Math.max(maxEnd, start + elapsed);
+    sum += elapsed;
+  }
+  if (!hasAny) return "";
+  const span = maxEnd - minStart;
+  return _formatDurationMs(span > 0 ? span : sum);
+}
+
+// Извлекает из fullText только содержимое файла для read_file/recall_file:
+// отрезает «Файл X (N симв., прочитан ЦЕЛИКОМ): …» сверху и
+// «✓ Файл прочитан полностью…» / «⚠️ ПОКАЗАНА ТОЛЬКО ЧАСТЬ…» снизу.
+function _extractReadFileContent(msg) {
+  const ft = msg.fullText;
+  const a = msg.toolAction || {};
+  if (!ft) return null;
+  if (a.action !== "read_file" && a.action !== "recall_file") return null;
+  const colonNl = ft.indexOf(":\n");
+  if (colonNl < 0) return null;
+  const start = colonNl + 2;
+  let end = ft.length;
+  for (const marker of ["\n\n✓", "\n\n⚠️"]) {
+    const mi = ft.indexOf(marker, start);
+    if (mi >= 0 && mi < end) end = mi;
+  }
+  return ft.slice(start, end);
+}
+
+const ACTION_RESULT_MAX_CHARS = 8000;
+
+// ─── Рендер строки «✨ Размышлял» ───
+
+function renderReasoningItem(msg) {
+  if (!msg || !msg.reasoning || String(msg.reasoning).trim().length <= 10)
+    return null;
+
+  const wrap = document.createElement("div");
+  wrap.className = "action-item action-reasoning-item";
+  if (msg._reasoningExpanded) wrap.classList.add("expanded");
+
+  const line = document.createElement("div");
+  line.className = "action-line action-reasoning-line";
+
+  const icon = document.createElement("span");
+  icon.className = "al-icon";
+  icon.textContent = "✨";
+
+  const text = document.createElement("span");
+  text.className = "al-text";
+  text.textContent = "Размышлял";
+
+  const chevron = document.createElement("span");
+  chevron.className = "al-chevron";
+  chevron.textContent = wrap.classList.contains("expanded") ? "▾" : "▸";
+
+  line.appendChild(icon);
+  line.appendChild(text);
+  line.appendChild(chevron);
+
+  line.onclick = (e) => {
+    e.stopPropagation();
+    const willExpand = !wrap.classList.contains("expanded");
+    wrap.classList.toggle("expanded", willExpand);
+    msg._reasoningExpanded = willExpand;
+    chevron.textContent = willExpand ? "▾" : "▸";
+  };
+
+  wrap.appendChild(line);
+
+  const details = document.createElement("div");
+  details.className = "action-line-details";
+  const rBox = document.createElement("div");
+  rBox.className = "agent-reasoning";
+  const rBody = document.createElement("div");
+  rBody.textContent = msg.reasoning;
+  rBox.appendChild(rBody);
+  details.appendChild(rBox);
+  wrap.appendChild(details);
+
+  return wrap;
+}
+
+// ─── Рендер одной строки действия ───
+
+function renderActionItem(msg, index) {
+  const wrap = document.createElement("div");
+  wrap.className = "action-item";
+  if (msg._lineExpanded || msg.status === "pending")
+    wrap.classList.add("expanded");
+
+  const line = document.createElement("div");
+  line.className = "action-line";
+  if (msg.isError) line.classList.add("error");
+  if (msg.status === "pending") line.classList.add("pending");
+  if (msg.status === "auto") line.classList.add("running");
+
+  const { icon, text } = describeActionCompact(msg);
+
+  const iconEl = document.createElement("span");
+  iconEl.className = "al-icon";
+  iconEl.textContent = icon;
+
+  const textEl = document.createElement("span");
+  textEl.className = "al-text";
+  textEl.textContent = text;
+  textEl.title = text;
+
+  const metaStr = _getActionLineMeta(msg);
+  const metaEl = document.createElement("span");
+  metaEl.className = "al-meta";
+  metaEl.textContent = metaStr;
+
+  const timeEl = document.createElement("span");
+  timeEl.className = "al-time";
+  if (msg.elapsedMs != null) {
+    timeEl.textContent = _formatDurationMs(msg.elapsedMs);
+  }
+
+  const chevron = document.createElement("span");
+  chevron.className = "al-chevron";
+  chevron.textContent = wrap.classList.contains("expanded") ? "▾" : "▸";
+
+  line.appendChild(iconEl);
+  line.appendChild(textEl);
+  if (metaStr) line.appendChild(metaEl);
+  if (timeEl.textContent) line.appendChild(timeEl);
+  line.appendChild(chevron);
+
+  line.onclick = (e) => {
+    e.stopPropagation();
+    const willExpand = !wrap.classList.contains("expanded");
+    wrap.classList.toggle("expanded", willExpand);
+    msg._lineExpanded = willExpand;
+    chevron.textContent = willExpand ? "▾" : "▸";
+  };
+
+  wrap.appendChild(line);
+
+  const details = document.createElement("div");
+  details.className = "action-line-details";
+
+  // Pending: кнопки Разрешить / Отклонить
   if (msg.status === "pending") {
     const actions = document.createElement("div");
     actions.className = "agent-card-actions";
@@ -177,7 +400,6 @@ function renderAgentCard(msg) {
     const deny = document.createElement("button");
     deny.className = "deny";
     deny.textContent = "❌ Отклонить";
-
     let resolved = false;
     const doResolve = (val) => {
       if (resolved) return;
@@ -186,28 +408,357 @@ function renderAgentCard(msg) {
       deny.disabled = true;
       if (typeof msg.resolve === "function") msg.resolve(val);
     };
-
     allow.onclick = () => doResolve(true);
     deny.onclick = () => doResolve(false);
     actions.appendChild(allow);
     actions.appendChild(deny);
-    el.appendChild(actions);
-  } else if (
-    (msg.status === "done" || msg.status === "auto") &&
-    msg.resultText
-  ) {
+    details.appendChild(actions);
+  }
+
+  // Специфичные для действия превью
+  const a = msg.toolAction || {};
+  if (a.action === "apply_patch" && Array.isArray(a.patches)) {
+    details.appendChild(renderPatchPreview(a.patches));
+  } else if (a.action === "write_file" && a.content) {
+    const pre = document.createElement("pre");
+    pre.className = "action-result-pre";
+    const c = String(a.content);
+    pre.textContent =
+      c.length > 1500 ? c.slice(0, 1500) + `\n... (${c.length})` : c;
+    details.appendChild(pre);
+  } else if (a.action === "run_shell") {
+    const pre = document.createElement("pre");
+    pre.className = "shell-command-preview";
+    pre.textContent = "$ " + String(a.command || "");
+    details.appendChild(pre);
+  }
+
+  // Полный результат действия (fullText) — содержимое файла / список / вывод / отчёт.
+  // Для read_file и recall_file вырезаем только контент без заголовка/хвоста.
+  if (msg.fullText) {
+    let src = msg.fullText;
+    if (a.action === "read_file" || a.action === "recall_file") {
+      const extracted = _extractReadFileContent(msg);
+      if (extracted != null) src = extracted;
+    }
+    const txt =
+      src.length > ACTION_RESULT_MAX_CHARS
+        ? src.slice(0, ACTION_RESULT_MAX_CHARS) +
+          `\n... (показано ${ACTION_RESULT_MAX_CHARS} из ${src.length})`
+        : src;
+    const pre = document.createElement("pre");
+    pre.className = "action-result-pre";
+    pre.textContent = txt;
+    details.appendChild(pre);
+  } else if (msg.resultText) {
+    // Фолбэк для старых сообщений (без fullText) и для ошибок без него
     const st = document.createElement("div");
     st.className = "agent-card-status" + (msg.isError ? " error" : "");
     st.textContent = msg.resultText;
-    el.appendChild(st);
+    details.appendChild(st);
   } else if (msg.status === "denied") {
     const st = document.createElement("div");
     st.className = "agent-card-status";
     st.textContent = "Действие отклонено пользователем.";
-    el.appendChild(st);
+    details.appendChild(st);
   }
+
+  wrap.appendChild(details);
+  return wrap;
+}
+
+// ─── Рендер группы действий ───
+
+function renderActionGroup(actionItems) {
+  const msgs = actionItems.map((it) => it.msg);
+  const groupEl = document.createElement("div");
+  groupEl.className = "action-group";
+
+  const firstCardId =
+    (msgs[0] && msgs[0].toolAction && msgs[0].toolAction._cardId) ||
+    "g_" + (actionItems[0] ? actionItems[0].index : Date.now());
+
+  if (!window._agentGroupOpen) window._agentGroupOpen = new Set();
+  if (window._agentGroupOpen.has(firstCardId))
+    groupEl.classList.add("expanded");
+  if (msgs.some((m) => m.status === "pending"))
+    groupEl.classList.add("expanded");
+
+  const summary = document.createElement("div");
+  summary.className = "action-group-summary";
+
+  const chevron = document.createElement("span");
+  chevron.className = "ag-chevron";
+  chevron.textContent = groupEl.classList.contains("expanded") ? "▾" : "▸";
+
+  const textSpan = document.createElement("span");
+  textSpan.className = "ag-text";
+  textSpan.textContent = _buildGroupSummaryText(msgs);
+
+  const dur = _computeGroupDuration(msgs);
+  const timeSpan = document.createElement("span");
+  timeSpan.className = "ag-time";
+  timeSpan.textContent = dur;
+
+  summary.appendChild(chevron);
+  summary.appendChild(textSpan);
+  if (dur) summary.appendChild(timeSpan);
+
+  summary.onclick = (e) => {
+    e.stopPropagation();
+    const willExpand = !groupEl.classList.contains("expanded");
+    groupEl.classList.toggle("expanded", willExpand);
+    chevron.textContent = willExpand ? "▾" : "▸";
+    if (willExpand) window._agentGroupOpen.add(firstCardId);
+    else window._agentGroupOpen.delete(firstCardId);
+  };
+
+  groupEl.appendChild(summary);
+
+  const list = document.createElement("div");
+  list.className = "action-group-list";
+
+  const showReasoning = !(
+    window.ideSettings && window.ideSettings.showReasoning === false
+  );
+
+  for (const it of actionItems) {
+    if (showReasoning) {
+      const r = renderReasoningItem(it.msg);
+      if (r) list.appendChild(r);
+    }
+    list.appendChild(renderActionItem(it.msg, it.index));
+  }
+
+  groupEl.appendChild(list);
+  return groupEl;
+}
+
+// ─── Рендер всего «тёрна» агента ───
+
+function renderAgentTurn(items) {
+  const finalAssistant =
+    [...items]
+      .reverse()
+      .find(
+        (it) =>
+          it.msg.role === "assistant" &&
+          it.msg.kind !== "agent-action" &&
+          !it.msg.isPending,
+      ) || null;
+  const pendingAssistant =
+    items.find((it) => it.msg.role === "assistant" && it.msg.isPending) || null;
+  const refAssistant = finalAssistant || pendingAssistant;
+  const refMsg = refAssistant ? refAssistant.msg : null;
+
+  const el = document.createElement("div");
+  el.className = "chat-message assistant agent-turn";
+  if (pendingAssistant) el.classList.add("pending-turn");
+  if (refMsg && refMsg.isError) el.classList.add("error");
+  if (refMsg && refMsg.isSummary) el.classList.add("summary-message");
+
+  const meta = document.createElement("div");
+  meta.className = "meta meta-top";
+
+  const timeStr =
+    refMsg && refMsg.timestamp
+      ? new Date(refMsg.timestamp).toLocaleTimeString("ru-RU", {
+          hour: "2-digit",
+          minute: "2-digit",
+        })
+      : "";
+
+  const parts = [];
+  if (refMsg && refMsg.isError) parts.push("⚠️ Ошибка");
+  else parts.push("🤖 AI");
+  const modelLabel =
+    refMsg && (refMsg.model || refMsg.providerName || refMsg.provider);
+  if (modelLabel) parts.push(modelLabel);
+  if (refMsg && refMsg.providerName && refMsg.providerName !== modelLabel)
+    parts.push(refMsg.providerName);
+  if (
+    finalAssistant &&
+    finalAssistant.msg.filesUsed &&
+    finalAssistant.msg.filesUsed.length
+  )
+    parts.push(finalAssistant.msg.filesUsed.length + " файлов");
+  if (refMsg && refMsg.reasoning) parts.push("🧠");
+  if (refMsg && refMsg.isSummary) parts.push("📦 summary");
+
+  const left = document.createElement("span");
+  left.className = "meta-left";
+  left.textContent = parts.join(" · ");
+  const right = document.createElement("span");
+  right.className = "meta-time";
+  right.textContent = timeStr;
+  meta.appendChild(left);
+  meta.appendChild(right);
+  el.appendChild(meta);
+
+  const stepsEl = document.createElement("div");
+  stepsEl.className = "turn-steps";
+
+  let group = [];
+  const flushGroup = () => {
+    if (!group.length) return;
+    stepsEl.appendChild(renderActionGroup(group));
+    group = [];
+  };
+
+  const showReasoning = !(
+    window.ideSettings && window.ideSettings.showReasoning === false
+  );
+
+  for (const it of items) {
+    const m = it.msg;
+    if (m.kind === "agent-action") {
+      group.push(it);
+      continue;
+    }
+    if (m.role === "assistant") {
+      flushGroup();
+      if (m.isPending) {
+        const pendingDiv = document.createElement("div");
+        pendingDiv.className = "turn-pending";
+        if (m.progressLog && m.progressLog.length) {
+          const det = document.createElement("details");
+          det.className = "progress-log-details";
+          const sum = document.createElement("summary");
+          sum.className = "progress-log-summary";
+          sum.textContent = `🛠 Выполняется… (${m.progressLog.length} шагов)`;
+          det.appendChild(sum);
+
+          const list = document.createElement("div");
+          list.className = "progress-log";
+
+          const displayLogs = m.progressLog.slice(-5);
+          if (m.progressLog.length > 5) {
+            const hiddenInfo = document.createElement("div");
+            hiddenInfo.className = "progress-item hidden-info";
+            hiddenInfo.innerHTML = `<span>… скрыто ${m.progressLog.length - 5} предыдущих шагов</span>`;
+            list.appendChild(hiddenInfo);
+          }
+          displayLogs.forEach((step, i) => {
+            const isLast = i === displayLogs.length - 1;
+            const isActive = m.isPending && isLast;
+            const itemEl = document.createElement("div");
+            itemEl.className =
+              "progress-item " + (isActive ? "active" : "done");
+            if (isActive) {
+              const spinner = document.createElement("div");
+              spinner.className = "spinner";
+              itemEl.appendChild(spinner);
+            } else {
+              const check = document.createElement("span");
+              check.className = "check";
+              check.textContent = "✓";
+              itemEl.appendChild(check);
+            }
+            const textEl = document.createElement("span");
+            textEl.textContent = step.text;
+            itemEl.appendChild(textEl);
+            list.appendChild(itemEl);
+          });
+
+          det.appendChild(list);
+          pendingDiv.appendChild(det);
+        } else {
+          const line = document.createElement("div");
+          line.className = "turn-pending-line";
+          line.innerHTML = '<span class="spinner"></span> Думает…';
+          pendingDiv.appendChild(line);
+        }
+        stepsEl.appendChild(pendingDiv);
+      } else {
+        const textDiv = document.createElement("div");
+        textDiv.className = "content turn-text";
+        if (m.isError) textDiv.classList.add("turn-text-error");
+
+        if (m.reasoning && showReasoning) {
+          const det = document.createElement("details");
+          det.className = "thinking-block";
+          const sum = document.createElement("summary");
+          sum.textContent = "💭 Размышления";
+          det.appendChild(sum);
+          const tc = document.createElement("div");
+          tc.className = "thinking-content";
+          tc.textContent = m.reasoning;
+          det.appendChild(tc);
+          textDiv.appendChild(det);
+        }
+
+        if (m.isError) {
+          textDiv.textContent = m.content;
+        } else {
+          textDiv.innerHTML = renderMarkdown(m.content);
+          textDiv.querySelectorAll("pre code").forEach((block) => {
+            if (window.hljs && !block.classList.contains("hljs")) {
+              try {
+                hljs.highlightElement(block);
+              } catch {}
+            }
+          });
+          enhanceCodeBlocks(textDiv);
+        }
+        stepsEl.appendChild(textDiv);
+      }
+    }
+  }
+  flushGroup();
+
+  el.appendChild(stepsEl);
+
+  if (
+    finalAssistant &&
+    finalAssistant.msg.filesUsed &&
+    finalAssistant.msg.filesUsed.length
+  ) {
+    const fu = document.createElement("div");
+    fu.className = "files-used";
+    fu.textContent = "📁 " + finalAssistant.msg.filesUsed.join(", ");
+    el.appendChild(fu);
+  }
+
+  if (finalAssistant) {
+    const fm = finalAssistant.msg;
+    const idx = finalAssistant.index;
+    if (!fm.isPending && !fm.isError && !fm.isSummary && idx >= 0) {
+      const actions = document.createElement("div");
+      actions.className = "msg-actions msg-actions-top";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "msg-action-btn";
+      copyBtn.textContent = "📋 Копировать";
+      copyBtn.title = "Скопировать текст в буфер обмена";
+      copyBtn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(fm.content);
+          copyBtn.textContent = "✓";
+          setTimeout(() => (copyBtn.textContent = "📋 Копировать"), 1200);
+        } catch {}
+      };
+      actions.appendChild(copyBtn);
+
+      const regenBtn = document.createElement("button");
+      regenBtn.className = "msg-action-btn";
+      regenBtn.textContent = "↻ Регенерировать";
+      regenBtn.onclick = () => regenerateMessage(idx);
+      actions.appendChild(regenBtn);
+
+      const contBtn = document.createElement("button");
+      contBtn.className = "msg-action-btn";
+      contBtn.textContent = "⏵ Продолжить";
+      contBtn.onclick = () => continueMessage(idx);
+      actions.appendChild(contBtn);
+
+      el.appendChild(actions);
+    }
+  }
+
   return el;
 }
+
+// ─── Хелперы классификации действий ───
 
 function isWriteAction(toolAction) {
   return (
@@ -215,8 +766,6 @@ function isWriteAction(toolAction) {
   );
 }
 
-// Действия, которые МОГУТ изменить проект (включая команды-обёртки).
-//   В режиме «Только чтение» они запрещены.
 function isMutatingAction(toolAction) {
   return isWriteAction(toolAction) || toolAction.action === "run_shell";
 }
@@ -229,6 +778,8 @@ function isCriticalSelfEdit(toolAction) {
     SELF_CRITICAL_BASENAMES.has(toolAction.path.split("/").pop())
   );
 }
+
+// ─── Создание карточек (API для agent-run.js) ───
 
 function showActionCard(toolAction, reasoning) {
   return new Promise((resolve) => {
@@ -271,7 +822,14 @@ function showActionCardAuto(toolAction, reasoning, headerLabel) {
   });
 }
 
-function updateCardStatus(toolAction, status, resultText, ok = true) {
+function updateCardStatus(
+  toolAction,
+  status,
+  resultText,
+  ok = true,
+  meta = null,
+  fullText = null,
+) {
   for (const m of chatHistory) {
     if (
       m.kind === "agent-action" &&
@@ -280,9 +838,13 @@ function updateCardStatus(toolAction, status, resultText, ok = true) {
       m.status !== "done" &&
       m.status !== "denied"
     ) {
+      const wasPending = m.status === "pending";
       m.status = status;
       m.resultText = resultText;
       m.isError = !ok;
+      if (meta) m.execMeta = meta;
+      if (fullText) m.fullText = fullText;
+      if (wasPending) m._lineExpanded = true;
       if (m.startedAt) m.elapsedMs = Date.now() - m.startedAt;
       break;
     }

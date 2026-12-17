@@ -1,14 +1,55 @@
 // sources/js/chat-render.js
 // Рендер чата: добавление сообщений, инкрементальные обновления,
-// отрисовка user/assistant/agent-card.
+// отрисовка user/assistant/agent-turn.
 // editingMessageIdx объявлена в chat.js (оркестратор).
 
 function addMessage(role, content, opts = {}) {
   const msg = { role, content, timestamp: Date.now(), ...opts };
   chatHistory.push(msg);
-  appendMessage(msg);
+  if (role === "assistant") {
+    const prev = chatHistory[chatHistory.length - 2];
+    if (prev && prev.kind === "agent-action") {
+      renderChat();
+    } else {
+      appendMessage(msg);
+    }
+  } else {
+    appendMessage(msg);
+  }
   saveState();
   return msg;
+}
+
+function _findTurnBounds(idx) {
+  if (idx < 0 || idx >= chatHistory.length) return null;
+  const cur = chatHistory[idx];
+  if (!cur || cur.role === "user") return null;
+  if (cur.kind !== "agent-action" && cur.role !== "assistant") return null;
+
+  let start = idx;
+  let end = idx;
+  while (start > 0) {
+    const p = chatHistory[start - 1];
+    if (p.role === "user") break;
+    if (p.kind === "agent-action" || p.role === "assistant") start--;
+    else break;
+  }
+  while (end + 1 < chatHistory.length) {
+    const n = chatHistory[end + 1];
+    if (n.role === "user") break;
+    if (n.kind === "agent-action" || n.role === "assistant") end++;
+    else break;
+  }
+
+  let hasAction = false;
+  for (let k = start; k <= end; k++) {
+    if (chatHistory[k].kind === "agent-action") {
+      hasAction = true;
+      break;
+    }
+  }
+  if (!hasAction) return null;
+  return { start, end };
 }
 
 function renderChat() {
@@ -28,13 +69,49 @@ function renderChat() {
       '<div class="chat-empty">Начните диалог с ИИ.</div>';
     return;
   }
-  for (let i = 0; i < chatHistory.length; i++) {
+
+  let i = 0;
+  while (i < chatHistory.length) {
     const msg = chatHistory[i];
-    let node;
-    if (msg.kind === "agent-action") node = renderAgentCard(msg);
-    else node = renderMessage(msg, i);
+    if (msg.role === "user") {
+      const node = renderMessage(msg, i);
+      node.dataset.index = String(i);
+      chatMessagesEl.appendChild(node);
+      i++;
+      continue;
+    }
+    if (msg.kind === "agent-action" || msg.role === "assistant") {
+      const items = [];
+      let j = i;
+      while (j < chatHistory.length) {
+        const m = chatHistory[j];
+        if (m.role === "user") break;
+        if (m.kind === "agent-action" || m.role === "assistant") {
+          items.push({ msg: m, index: j });
+          j++;
+        } else break;
+      }
+      const hasAction = items.some((it) => it.msg.kind === "agent-action");
+      if (hasAction) {
+        const node = renderAgentTurn(items);
+        node.dataset.index = String(i);
+        chatMessagesEl.appendChild(node);
+        i = j;
+        continue;
+      } else {
+        for (const it of items) {
+          const node = renderMessage(it.msg, it.index);
+          node.dataset.index = String(it.index);
+          chatMessagesEl.appendChild(node);
+        }
+        i = j;
+        continue;
+      }
+    }
+    const node = renderMessage(msg, i);
     node.dataset.index = String(i);
     chatMessagesEl.appendChild(node);
+    i++;
   }
 
   if (editingMessageIdx >= 0) {
@@ -57,7 +134,8 @@ function appendMessage(msg) {
 
   const idx = chatHistory.indexOf(msg);
   let node;
-  if (msg.kind === "agent-action") node = renderAgentCard(msg);
+  if (msg.kind === "agent-action")
+    node = renderAgentTurn([{ msg, index: idx }]);
   else node = renderMessage(msg, idx);
   node.dataset.index = String(idx);
   chatMessagesEl.appendChild(node);
@@ -72,16 +150,34 @@ function replaceMessageAt(idx, msg) {
     renderChat();
     return;
   }
+
+  const bounds = _findTurnBounds(idx);
+  if (bounds) {
+    const oldTurn = chatMessagesEl.querySelector(
+      `.chat-message.agent-turn[data-index="${bounds.start}"]`,
+    );
+    if (oldTurn) {
+      const items = [];
+      for (let k = bounds.start; k <= bounds.end; k++) {
+        items.push({ msg: chatHistory[k], index: k });
+      }
+      const newTurn = renderAgentTurn(items);
+      newTurn.dataset.index = String(bounds.start);
+      oldTurn.replaceWith(newTurn);
+      return;
+    }
+    renderChat();
+    return;
+  }
+
   const oldNode = chatMessagesEl.querySelector(
-    `.chat-message[data-index="${idx}"], .agent-card[data-index="${idx}"]`,
+    `.chat-message[data-index="${idx}"]`,
   );
   if (!oldNode) {
     renderChat();
     return;
   }
-  let node;
-  if (msg.kind === "agent-action") node = renderAgentCard(msg);
-  else node = renderMessage(msg, idx);
+  const node = renderMessage(msg, idx);
   node.dataset.index = String(idx);
   oldNode.replaceWith(node);
 }
@@ -228,7 +324,6 @@ function renderMessage(msg, idx) {
   if (hasLogs) {
     const logWrap = document.createElement("details");
     logWrap.className = "progress-log-details";
-    if (msg.isPending) logWrap.open = true;
 
     const summary = document.createElement("summary");
     summary.className = "progress-log-summary";
