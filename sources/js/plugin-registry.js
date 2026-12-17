@@ -7,6 +7,7 @@
 //   • <script> для entry
 // Предоставляет API: register, getSectionIds, getPaletteCommands,
 // getSettingsSections, onSectionActivate / onSectionDeactivate, handleProgress.
+// Плюс управление включением/отключением плагинов (disabledPlugins в ideSettings).
 
 window.AICH = window.AICH || {};
 
@@ -44,6 +45,9 @@ window.AICH.plugins = {
         console.error(`[plugins] ${m.id} load failed:`, e);
       }
     }
+
+    // Применяем сохранённое состояние «включён/отключён» ко всем плагинам.
+    this.applyDisabledState();
 
     console.log(
       `[plugins] frontend loaded: ${this._registry.size}/${manifests.length}`,
@@ -185,6 +189,54 @@ window.AICH.plugins = {
       }
     }
     return false;
+  },
+
+  // ─── Управление включением/отключением плагинов ───
+
+  getDisabledSet() {
+    const arr = window.ideSettings?.disabledPlugins;
+    return new Set(Array.isArray(arr) ? arr : []);
+  },
+
+  isSectionDisabled(section) {
+    if (!section) return false;
+    const m = this._manifests.find((x) => x.section === section);
+    if (!m) return false;
+    return this.getDisabledSet().has(m.id);
+  },
+
+  applyDisabledState() {
+    const disabled = this.getDisabledSet();
+    for (const m of this._manifests) {
+      this._applyPluginVisibility(m, !disabled.has(m.id));
+    }
+  },
+
+  _applyPluginVisibility(m, enabled) {
+    if (!m || !m.section) return;
+    const railBtn = document.querySelector(
+      `.rail-btn[data-section="${m.section}"]`,
+    );
+    if (railBtn) railBtn.style.display = enabled ? "" : "none";
+
+    const section = document.getElementById("section-" + m.section);
+    if (section && !enabled) {
+      if (
+        typeof currentSection !== "undefined" &&
+        currentSection === m.section
+      ) {
+        if (typeof window.switchSection === "function") {
+          window.switchSection("project", true);
+        }
+      }
+    }
+  },
+
+  setPluginEnabled(id, enabled) {
+    const m = this._manifests.find((x) => x.id === id);
+    if (!m) return false;
+    this._applyPluginVisibility(m, !!enabled);
+    return true;
   },
 };
 

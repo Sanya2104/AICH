@@ -245,7 +245,7 @@ async function checkDomContract(r) {
     for (const m of src.matchAll(/\.id\s*=\s*["'`]([A-Za-z][\w-]*)["'`]/g))
       dynamicIds.add(m[1]);
     for (const m of src.matchAll(
-      /\b(?:makeNumberRow|makeRow|makeToggleRow)\(\s*"([A-Za-z][\w-]*)"/g,
+      /\b(?:makeNumberRow|makeRangeRow|makeSelectRow|makeRow|makeToggleRow)\(\s*"([A-Za-z][\w-]*)"/g,
     ))
       dynamicIds.add(m[1]);
     for (const m of src.matchAll(

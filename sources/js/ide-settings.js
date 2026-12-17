@@ -23,6 +23,8 @@ const DEFAULT_IDE_SETTINGS = {
   freeLlmApiEnabled: false,
   freeLlmApiBaseUrl: "",
   freeLlmApiKey: "",
+  // Плагины
+  disabledPlugins: [],
   // Android
   adbPath: "",
 };
@@ -61,6 +63,9 @@ function loadIdeSettings() {
   }
   if (!Array.isArray(window.ideSettings.disabledProviders)) {
     window.ideSettings.disabledProviders = [];
+  }
+  if (!Array.isArray(window.ideSettings.disabledPlugins)) {
+    window.ideSettings.disabledPlugins = [];
   }
   window.ideSettings.showReasoning = true;
   const validThemes = ["dark", "light", "system"];
@@ -157,6 +162,7 @@ const IDE_SETTINGS_SECTIONS = [
   { id: "editor", icon: "📝", label: "Редактор" },
   { id: "ai", icon: "🤖", label: "ИИ" },
   { id: "proxy", icon: "🌐", label: "Прокси" },
+  { id: "plugins", icon: "🧩", label: "Плагины" },
 ];
 
 function _allSettingsSections() {
@@ -210,6 +216,7 @@ function renderIdeSettingsContent(id) {
   else if (id === "editor") renderEditorSettings(contentEl);
   else if (id === "ai") renderAISettings(contentEl);
   else if (id === "proxy") renderProxySettings(contentEl);
+  else if (id === "plugins") renderPluginsSettings(contentEl);
   else {
     const pluginSec = (
       window.AICH?.plugins?.getSettingsSections?.() || []
@@ -498,6 +505,97 @@ function renderProxySettings(root) {
   freeGroup.appendChild(keyRow);
 
   wrap.appendChild(freeGroup);
+  root.appendChild(wrap);
+}
+
+// ─── Плагины ───
+
+function renderPluginsSettings(root) {
+  const wrap = document.createElement("div");
+  wrap.className = "ide-settings-form";
+
+  wrap.appendChild(makeHeader("Плагины", "Управление подключёнными плагинами"));
+
+  const manifests = window.AICH?.plugins?.getManifests?.() || [];
+  const disabled = new Set(window.ideSettings.disabledPlugins || []);
+  const enabledCount =
+    manifests.length - manifests.filter((m) => disabled.has(m.id)).length;
+
+  const group = document.createElement("div");
+  group.className = "ide-settings-group";
+
+  const h = document.createElement("h3");
+  h.textContent = `Подключено ${enabledCount} из ${manifests.length}`;
+  group.appendChild(h);
+
+  if (!manifests.length) {
+    const empty = document.createElement("div");
+    empty.className = "ide-settings-empty";
+    empty.textContent = "Плагины не найдены.";
+    group.appendChild(empty);
+    wrap.appendChild(group);
+    root.appendChild(wrap);
+    return;
+  }
+
+  for (const m of manifests) {
+    const row = document.createElement("div");
+    row.className = "ide-settings-row";
+
+    const left = document.createElement("div");
+    left.className = "ide-settings-row-label";
+
+    const title = document.createElement("span");
+    title.className = "ide-settings-row-title";
+    const iconSpan = document.createElement("span");
+    iconSpan.textContent = m.icon || "🔌";
+    iconSpan.style.marginRight = "6px";
+    title.appendChild(iconSpan);
+    title.appendChild(document.createTextNode(m.name || m.id));
+    left.appendChild(title);
+
+    const hint = document.createElement("span");
+    hint.className = "ide-settings-row-hint";
+    hint.textContent = m.description || m.id;
+    left.appendChild(hint);
+
+    const right = document.createElement("div");
+    right.className = "ide-settings-row-control";
+
+    const switchLabel = document.createElement("label");
+    switchLabel.className = "switch";
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !disabled.has(m.id);
+    cb.title = "Включить / отключить плагин";
+    cb.onchange = () => {
+      const ok = window.AICH?.plugins?.setPluginEnabled?.(m.id, cb.checked);
+      if (ok === false) {
+        cb.checked = !cb.checked;
+        return;
+      }
+      const cur = new Set(window.ideSettings.disabledPlugins || []);
+      if (cb.checked) cur.delete(m.id);
+      else cur.add(m.id);
+      window.ideSettings.disabledPlugins = [...cur];
+      saveIdeSettings();
+      const newEnabled = manifests.length - cur.size;
+      h.textContent = `Подключено ${newEnabled} из ${manifests.length}`;
+    };
+
+    const slider = document.createElement("span");
+    slider.className = "slider";
+    switchLabel.appendChild(cb);
+    switchLabel.appendChild(slider);
+
+    right.appendChild(switchLabel);
+    row.appendChild(left);
+    row.appendChild(right);
+    group.appendChild(row);
+  }
+
+  wrap.appendChild(group);
   root.appendChild(wrap);
 }
 

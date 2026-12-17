@@ -11,6 +11,11 @@ function switchSection(name, force = false) {
   if (!name) return;
   if (currentSection === name && !force) return;
 
+  // Не переключаемся на отключённый плагин.
+  if (window.AICH?.plugins?.isSectionDisabled?.(name)) {
+    return;
+  }
+
   const prevSection = currentSection;
   currentSection = name;
 
@@ -208,6 +213,11 @@ function restoreLayoutState() {
     ? state.section
     : "project";
   currentLayout = state?.layout === "single" ? "single" : "hsplit";
+
+  // Не восстанавливать секцию, принадлежащую отключённому плагину.
+  if (window.AICH?.plugins?.isSectionDisabled?.(currentSection)) {
+    currentSection = "project";
+  }
 
   document.querySelectorAll(".rail-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.section === currentSection);
