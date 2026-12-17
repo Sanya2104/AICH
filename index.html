@@ -10,10 +10,10 @@
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=7" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=13" />
     <link rel="stylesheet" href="sources/styles/tabs.css?v=1" />
-    <link rel="stylesheet" href="sources/styles/chat.css?v=23" />
+    <link rel="stylesheet" href="sources/styles/chat.css?v=25" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=9" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=4" />
-    <link rel="stylesheet" href="sources/styles/themes.css?v=9" />
+    <link rel="stylesheet" href="sources/styles/themes.css?v=11" />
 
     <script type="importmap">
       {
@@ -148,7 +148,7 @@
                 color: #fff;
                 font-weight: 700;
               "
-              title="Агент завершил работу — есть результат"
+              title="ИИ завершил работу — есть результат"
               >!</span
             >
           </button>
@@ -316,7 +316,19 @@
                   <span class="agent-status-arrow" id="agentStatusArrow"
                     >▼</span
                   >
-                  <span>Статус ИИ</span>
+                  <span class="agent-status-title">Статус ИИ</span>
+                  <button
+                    class="agent-status-refresh-btn"
+                    id="agentStatusRefreshBtn"
+                    type="button"
+                    title="Проверить доступность моделей (ping)"
+                    onclick="
+                      event.stopPropagation();
+                      pingProvidersNow();
+                    "
+                  >
+                    ↻
+                  </button>
                 </div>
                 <div class="agent-status-list" id="agentStatusList">
                   <div class="agent-empty">Загрузка...</div>
@@ -798,7 +810,7 @@
     <script src="sources/js/utils.js?v=1"></script>
     <script src="sources/js/plugin-registry.js?v=7"></script>
     <script src="sources/js/core-dom.js?v=1"></script>
-    <script src="sources/js/core-state.js?v=1"></script>
+    <script src="sources/js/core-state.js?v=2"></script>
     <script src="sources/js/core-helpers.js?v=1"></script>
     <script src="sources/js/core-ipc.js?v=1"></script>
     <script src="sources/js/core-sessions.js?v=2"></script>
@@ -810,18 +822,18 @@
     <script src="sources/js/sidebar.js?v=19"></script>
     <script src="sources/js/chat-markdown.js?v=1"></script>
     <script src="sources/js/chat-render.js?v=1"></script>
-    <script src="sources/js/chat-actions.js?v=1"></script>
-    <script src="sources/js/chat.js?v=29"></script>
+    <script src="sources/js/chat-actions.js?v=2"></script>
+    <script src="sources/js/chat.js?v=30"></script>
     <script src="sources/js/agent-context.js?v=2"></script>
     <script src="sources/js/agent-ui.js?v=8"></script>
     <script src="sources/js/actions.js?v=17"></script>
     <script src="sources/js/agent-run-queue.js?v=1"></script>
     <script src="sources/js/agent-run-guards.js?v=1"></script>
     <script src="sources/js/agent-run.js?v=26"></script>
-    <script src="sources/js/send.js?v=9"></script>
+    <script src="sources/js/send.js?v=10"></script>
     <script src="sources/js/palette.js?v=10"></script>
     <script src="sources/js/sessions.js?v=8"></script>
-    <script src="sources/js/shortcuts.js?v=18"></script>
+    <script src="sources/js/shortcuts.js?v=19"></script>
     <script src="sources/js/layout.js?v=11"></script>
     <script src="sources/js/ide-settings-core.js?v=1"></script>
     <script src="sources/js/ide-settings-ui.js?v=1"></script>

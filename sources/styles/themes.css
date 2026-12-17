@@ -499,6 +499,16 @@ html[data-theme="light"] .agent-status-arrow,
 html[data-theme="light"] .agent-logs-arrow {
   color: #888;
 }
+
+html[data-theme="light"] .agent-status-refresh-btn {
+  color: #666;
+}
+html[data-theme="light"] .agent-status-refresh-btn:hover:not(:disabled) {
+  background: #e8e8e8;
+  color: #000;
+  border-color: #c0c0c0;
+}
+
 html[data-theme="light"] .agent-logs-count {
   background: #f3f3f3;
   color: #555;
@@ -1457,4 +1467,22 @@ html[data-theme="light"] .v-resizer {
 html[data-theme="light"] .v-resizer:hover,
 html[data-theme="light"] body.vresizing .v-resizer {
   background: #0969da;
+}
+
+/* ============ Индикатор «ИИ работает» в рельсе (светлая тема) ============ */
+html[data-theme="light"] .rail-btn.agent-running::after {
+  background: #0969da;
+  box-shadow: 0 0 0 0 rgba(9, 105, 218, 0.7);
+  animation-name: rail-running-pulse-light;
+}
+@keyframes rail-running-pulse-light {
+  0% {
+    box-shadow: 0 0 0 0 rgba(9, 105, 218, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 10px rgba(9, 105, 218, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(9, 105, 218, 0);
+  }
 }

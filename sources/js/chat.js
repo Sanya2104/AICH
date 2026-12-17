@@ -31,6 +31,11 @@ function setBusy(isBusy) {
   cancelBtn.style.display = isBusy ? "" : "none";
   if (!isBusy) cancelBtn.disabled = false;
   updateSelectionButton();
+
+  // Пульсация на иконке «ИИ» в рельсе, пока busy (агент / чат / regenerate / summary).
+  if (typeof setAgentRailRunning === "function") {
+    setAgentRailRunning(isBusy);
+  }
 }
 
 function startProgressTimer(prefix) {

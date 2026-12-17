@@ -4,13 +4,7 @@
 
 import https from "node:https";
 import http from "node:http";
-import {
-  AI_PROVIDERS,
-  AI_BAD_REQUEST_COOLDOWN_MS,
-  AI_NOT_FOUND_COOLDOWN_MS,
-  AI_NETWORK_HARD_COOLDOWN_MS,
-  AI_NETWORK_SOFT_COOLDOWN_MS,
-} from "./config.js";
+import { AI_PROVIDERS } from "./config.js";
 
 export const providerCooldowns = new Map();
 export const providerHealth = new Map();
@@ -282,18 +276,22 @@ export function buildProviderList(options) {
   });
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// Пинг моделей — ЧИСТАЯ ДИАГНОСТИКА.
+// Не ставит cooldown (не блокирует модель в fallback-цепочке), только
+// обновляет providerHealth → это отображается в UI «Статус ИИ».
+// Старый cooldown (если был) снимается перед запросом — иначе разовая
+// проверка так и висела бы поверх реального «живого» статуса.
+// ═══════════════════════════════════════════════════════════════════
 export async function pingAllProviders(options = {}) {
   const providers = buildProviderList(options);
   await Promise.all(
     providers.map(async (p) => {
       if (!p.endpoint) return;
-      if (!isProviderAvailable(p.id)) {
-        updateHealth(p.id, {
-          status: "cooldown",
-          lastError: "в кулдауне",
-        });
-        return;
-      }
+
+      // Пинг всегда пытается проверить модель заново — старый cooldown снимаем.
+      providerCooldowns.delete(p.id);
+
       const reqStart = Date.now();
       const pingBody = JSON.stringify({
         model: p.model,
@@ -324,19 +322,18 @@ export async function pingAllProviders(options = {}) {
             responseChars: res.text.length,
           });
         } else if (res.status === 429 || res.status === 402) {
-          setCooldown(p.id, p.cooldownMs);
-          recordCooldown(p.id, `${res.status}: лимит`, latency);
+          // Важно: НЕ setCooldown — только фиксируем факт лимита в health.
+          recordFailure(p.id, "error", `${res.status}: лимит`, latency);
           logAI({
             provider: p,
             model: p.model,
             operation: "ping",
-            status: "cooldown",
+            status: "error",
             latencyMs: latency,
             requestChars: pingBody.length,
             errorMessage: `${res.status}: лимит`,
           });
         } else if (res.status === 400) {
-          setCooldown(p.id, AI_BAD_REQUEST_COOLDOWN_MS);
           recordFailure(p.id, "error", "HTTP 400", latency);
           logAI({
             provider: p,
@@ -348,7 +345,6 @@ export async function pingAllProviders(options = {}) {
             errorMessage: "HTTP 400",
           });
         } else if (res.status === 404) {
-          setCooldown(p.id, AI_NOT_FOUND_COOLDOWN_MS);
           recordFailure(p.id, "error", "HTTP 404", latency);
           logAI({
             provider: p,
@@ -373,11 +369,8 @@ export async function pingAllProviders(options = {}) {
         }
       } catch (e) {
         if (isNetworkError(e)) {
-          const hard = isNetworkHard(e);
-          setCooldown(
-            p.id,
-            hard ? AI_NETWORK_HARD_COOLDOWN_MS : AI_NETWORK_SOFT_COOLDOWN_MS,
-          );
+          // Тоже без setCooldown: сеть могла отвалиться только у этой машины
+          // (DNS/файрвол) — не хотим «сажать» провайдера на час.
           recordFailure(p.id, "network", e.message);
           logAI({
             provider: p,

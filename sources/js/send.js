@@ -167,6 +167,15 @@ async function runChatRequest(opts) {
   }
 
   playNotificationSound();
+
+  // Бейдж в рельсе — если пользователь не в разделе «ИИ агент».
+  if (
+    typeof currentSection !== "undefined" &&
+    currentSection !== "agent" &&
+    typeof showAgentRailBadge === "function"
+  ) {
+    showAgentRailBadge();
+  }
 }
 
 async function sendMessage() {

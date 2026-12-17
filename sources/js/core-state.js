@@ -70,7 +70,7 @@ const IMAGE_EXTENSIONS = new Set([
   ".tiff",
 ]);
 
-// Rail badges
+// ─── Rail badges ───
 function showAgentRailBadge() {
   const badge = document.getElementById("agentRailBadge");
   if (badge) badge.style.display = "";
@@ -79,5 +79,20 @@ function hideAgentRailBadge() {
   const badge = document.getElementById("agentRailBadge");
   if (badge) badge.style.display = "none";
 }
+
+// Индикатор «ИИ работает» — пульсирующая точка на кнопке раздела «ИИ» в рельсе.
+// Вызывается из setBusy(true/false) в chat.js — покрывает и обычный чат, и агента,
+// и regenerate, и summarize.
+function setAgentRailRunning(isRunning) {
+  const railBtn = document.querySelector('.rail-btn[data-section="agent"]');
+  if (!railBtn) return;
+  railBtn.classList.toggle("agent-running", !!isRunning);
+  if (isRunning) {
+    const badge = document.getElementById("agentRailBadge");
+    if (badge) badge.style.display = "none";
+  }
+}
+
 window.showAgentRailBadge = showAgentRailBadge;
 window.hideAgentRailBadge = hideAgentRailBadge;
+window.setAgentRailRunning = setAgentRailRunning;

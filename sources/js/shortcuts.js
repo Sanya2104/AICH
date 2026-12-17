@@ -134,53 +134,86 @@ document.addEventListener("keydown", (e) => {
 window.addEventListener("beforeunload", saveState);
 
 // ============ Providers status ============
+
+// Обновляет подписи в выпадающем списке моделей (добавляет/убирает «⏸ Nс»).
+// Используется и в refreshProvidersStatus(), и в pingProvidersNow().
+function updateModelSelectProvidersStatus(providers) {
+  const disabled = new Set(
+    Array.isArray(window.ideSettings?.disabledProviders)
+      ? window.ideSettings.disabledProviders
+      : [],
+  );
+  const freeLlmApi =
+    typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
+  const ms = getModelSelect();
+  if (!ms) return;
+
+  for (const p of providers) {
+    if (!p || typeof p.id !== "string") continue;
+    const item = [...ms.querySelectorAll(".dd-item")].find(
+      (o) => o.dataset.value === p.id,
+    );
+    if (!item) continue;
+    const baseName = item.dataset.base || item.textContent;
+    if (disabled.has(p.id)) {
+      item.textContent = baseName;
+    } else if (p.id === "freellmapi" && !freeLlmApi) {
+      item.textContent = baseName;
+    } else if (p.available) {
+      item.textContent = baseName;
+    } else {
+      const cooldown =
+        typeof p.cooldownLeftMs === "number" ? p.cooldownLeftMs : 0;
+      const left = Math.ceil(cooldown / 1000);
+      item.textContent = `${baseName} (⏸ ${left}с)`;
+    }
+  }
+}
+
+// Флаг: идёт пинг моделей (кнопка ↻ нажата) — блокируем таймерные обновления
+// статуса, чтобы не перетирать свежие результаты пинга.
+let providersPingInProgress = false;
+
 async function refreshProvidersStatus() {
+  if (providersPingInProgress) return;
   try {
     const freeLlmApi =
       typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
     const res = await window.ipcCall("providers-status", { freeLlmApi });
     if (!res.ok) return;
     if (!Array.isArray(res.data)) return;
-
-    const disabled = new Set(
-      Array.isArray(window.ideSettings?.disabledProviders)
-        ? window.ideSettings.disabledProviders
-        : [],
-    );
-
-    for (const p of res.data) {
-      if (!p || typeof p.id !== "string") continue;
-      const ms = getModelSelect();
-      if (!ms) continue;
-      const item = [...ms.querySelectorAll(".dd-item")].find(
-        (o) => o.dataset.value === p.id,
-      );
-      if (!item) continue;
-      const baseName = item.dataset.base || item.textContent;
-      if (disabled.has(p.id)) {
-        item.textContent = baseName;
-      } else if (p.id === "freellmapi" && !freeLlmApi) {
-        item.textContent = baseName;
-      } else if (p.available) {
-        item.textContent = baseName;
-      } else {
-        const cooldown =
-          typeof p.cooldownLeftMs === "number" ? p.cooldownLeftMs : 0;
-        const left = Math.ceil(cooldown / 1000);
-        item.textContent = `${baseName} (⏸ ${left}с)`;
-      }
-    }
+    updateModelSelectProvidersStatus(res.data);
     renderAgentStatusList(res.data);
   } catch {}
 }
 
 async function pingProvidersNow() {
+  if (providersPingInProgress) return;
+  providersPingInProgress = true;
+
+  const btn = document.getElementById("agentStatusRefreshBtn");
+  const prevText = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳";
+  }
+
   try {
     const freeLlmApi =
       typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
     const res = await window.ipcCall("providers-ping", { freeLlmApi });
-    if (res.ok && Array.isArray(res.data)) renderAgentStatusList(res.data);
-  } catch {}
+    if (res.ok && Array.isArray(res.data)) {
+      updateModelSelectProvidersStatus(res.data);
+      renderAgentStatusList(res.data);
+    }
+  } catch {
+  } finally {
+    providersPingInProgress = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = prevText || "↻";
+    }
+  }
 }
 
 function renderAgentStatusList(providers) {

@@ -173,6 +173,15 @@ async function regenerateMessage(idx) {
     replaceMessageAt(idx, msg);
     saveState();
     playNotificationSound();
+
+    // Бейдж в рельсе — если пользователь не в разделе «ИИ агент».
+    if (
+      typeof currentSection !== "undefined" &&
+      currentSection !== "agent" &&
+      typeof showAgentRailBadge === "function"
+    ) {
+      showAgentRailBadge();
+    }
   }
 }
 
@@ -241,6 +250,15 @@ async function summarizeHistory() {
     setBusy(false);
     projectProgressEl.textContent = "";
     playNotificationSound();
+
+    // Бейдж в рельсе — если пользователь не в разделе «ИИ агент».
+    if (
+      typeof currentSection !== "undefined" &&
+      currentSection !== "agent" &&
+      typeof showAgentRailBadge === "function"
+    ) {
+      showAgentRailBadge();
+    }
   }
 }
 
