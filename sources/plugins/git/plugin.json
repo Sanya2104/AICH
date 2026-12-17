@@ -1,0 +1,14 @@
+{
+  "id": "git",
+  "name": "Git — изменения",
+  "label": "Git",
+  "icon": "🌿",
+  "section": "git",
+  "order": 60,
+  "description": "Git-репозиторий: статус, diff, история, коммиты и синхронизация с remote",
+  "styles": ["frontend/git.css"],
+  "html": "frontend/section.html",
+  "entry": "frontend/index.js",
+  "backend": "backend/index.js",
+  "ipcActions": ["git-status", "git-diff", "git-log", "git-commit", "git-sync"]
+}

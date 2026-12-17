@@ -6,15 +6,14 @@
     <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
     <link rel="stylesheet" href="sources/styles/main.css?v=5" />
-    <link rel="stylesheet" href="sources/styles/layout.css?v=7" />
+    <link rel="stylesheet" href="sources/styles/layout.css?v=8" />
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=6" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=11" />
     <link rel="stylesheet" href="sources/styles/tabs.css?v=1" />
     <link rel="stylesheet" href="sources/styles/chat.css?v=23" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=8" />
-    <link rel="stylesheet" href="sources/styles/git.css?v=8" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=3" />
-    <link rel="stylesheet" href="sources/styles/themes.css?v=3" />
+    <link rel="stylesheet" href="sources/styles/themes.css?v=4" />
 
     <script type="importmap">
       {
@@ -139,13 +138,6 @@
           <button class="rail-btn" data-section="search" title="Поиск">
             <span class="rail-icon">🔍</span>
             <span class="rail-label">Поиск</span>
-          </button>
-          <button class="rail-btn" data-section="git" title="Git">
-            <span class="rail-icon">🌿</span>
-            <span class="rail-label">Git</span>
-            <span class="rail-badge" id="gitRailBadge" style="display: none"
-              >0</span
-            >
           </button>
 
           <button class="rail-btn" data-section="agent" title="ИИ агент">
@@ -443,92 +435,6 @@
                 style="display: none"
               ></div>
               <div id="searchResults" class="search-results"></div>
-            </div>
-          </section>
-
-          <section class="section" id="section-git" data-section="git">
-            <div class="git-sidebar" id="gitSidebar">
-              <div class="git-sidebar-header">
-                <span class="git-branch" id="gitBranch">🌿 —</span>
-                <button class="git-refresh" id="gitRefreshBtn" title="Обновить">
-                  ↻
-                </button>
-              </div>
-              <div class="git-files" id="gitFiles"></div>
-
-              <div
-                class="git-commit-section"
-                id="gitCommitSection"
-                style="display: none"
-              >
-                <div class="git-commit-form" id="gitCommitForm">
-                  <div class="git-commit-header">
-                    <span>💾 Коммит</span>
-                    <button
-                      class="git-commit-select-all"
-                      id="gitCommitSelectAll"
-                      title="Выбрать/снять все файлы"
-                    >
-                      Все
-                    </button>
-                  </div>
-                  <textarea
-                    class="git-commit-input"
-                    id="gitCommitMessage"
-                    placeholder="Сообщение коммита (Ctrl+Enter — коммит)…"
-                    rows="2"
-                  ></textarea>
-                  <div class="git-commit-actions">
-                    <button class="git-commit-btn" id="gitCommitBtn" disabled>
-                      💾 Коммит
-                    </button>
-                    <span class="git-commit-count" id="gitCommitCount"></span>
-                  </div>
-                </div>
-
-                <div class="git-sync-block" id="gitSyncBlock">
-                  <button
-                    class="git-sync-btn"
-                    id="gitSyncBtn"
-                    title="Синхронизировать изменения (fetch + pull + push)"
-                  >
-                    🔄 Синхронизировать
-                  </button>
-                </div>
-              </div>
-
-              <div
-                class="v-resizer"
-                id="gitHistoryResizer"
-                title="Потяните, чтобы изменить высоту истории коммитов"
-              ></div>
-
-              <div class="git-history-section" id="gitHistorySection">
-                <div class="git-history-header" onclick="toggleGitHistory()">
-                  <span class="git-history-arrow" id="gitHistoryArrow">▼</span>
-                  <span>История коммитов</span>
-                </div>
-                <div class="git-history-list" id="gitHistoryList">
-                  <div class="git-empty">Загрузка...</div>
-                </div>
-              </div>
-            </div>
-
-            <div
-              class="resizer"
-              id="gitResizer"
-              title="Перетащите, чтобы изменить ширину"
-            ></div>
-
-            <div class="git-diff-pane">
-              <div class="git-diff-header">
-                <span id="gitDiffTitle">Выберите файл слева</span>
-              </div>
-              <div class="git-diff-content" id="gitDiffContent">
-                <div class="git-empty">
-                  Выберите файл в списке изменённых слева
-                </div>
-              </div>
             </div>
           </section>
 
@@ -1089,29 +995,28 @@
     <script src="sources/js/plugin-registry.js?v=2"></script>
     <script src="sources/js/core.js?v=28"></script>
     <script src="sources/js/dialogs.js?v=2"></script>
-    <script src="sources/js/editor.js?v=16"></script>
+    <script src="sources/js/editor.js?v=17"></script>
     <script src="sources/js/editor-tabs.js?v=6"></script>
     <script src="sources/js/xml-render.js?v=1"></script>
     <script src="sources/js/editor-preview-xml.js?v=3"></script>
     <script src="sources/js/editor-preview-md.js?v=1"></script>
     <script src="sources/js/file-ops.js?v=1"></script>
-    <script src="sources/js/sidebar.js?v=16"></script>
+    <script src="sources/js/sidebar.js?v=17"></script>
     <script src="sources/js/chat.js?v=27"></script>
     <script src="sources/js/agent-context.js?v=1"></script>
     <script src="sources/js/agent-ui.js?v=8"></script>
     <script src="sources/js/ui-panels.js?v=9"></script>
-    <script src="sources/js/git.js?v=10"></script>
-    <script src="sources/js/actions.js?v=14"></script>
+    <script src="sources/js/actions.js?v=15"></script>
     <script src="sources/js/npm-scripts.js?v=4"></script>
     <script src="sources/js/agent-run.js?v=24"></script>
     <script src="sources/js/send.js?v=8"></script>
-    <script src="sources/js/palette.js?v=8"></script>
+    <script src="sources/js/palette.js?v=9"></script>
     <script src="sources/js/sessions.js?v=8"></script>
     <script src="sources/js/shortcuts.js?v=16"></script>
     <script src="sources/js/layout.js?v=10"></script>
     <script src="sources/js/ide-settings.js?v=11"></script>
     <script src="sources/js/theme.js?v=1"></script>
-    <script src="sources/js/boot.js?v=13"></script>
+    <script src="sources/js/boot.js?v=14"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=11"></script>
   </body>
 </html>

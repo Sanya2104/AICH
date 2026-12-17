@@ -28,7 +28,6 @@ if (typeof selftestBtn !== "undefined" && selftestBtn) {
   renderChat();
   updateContextUI();
   setupSidebarResizer();
-  setupGitResizer();
   setupAgentResizer();
   setupIdeSettingsResizer();
   updateTokenCounter();

@@ -1,5 +1,6 @@
-// sources/server/git.js
-// Git: чтение статуса, diff, история коммитов + коммит + синхронизация.
+// sources/plugins/git/backend/index.js
+// Backend плагина Git — перенос sources/server/git.js.
+// Регистрирует IPC: git-status, git-diff, git-log, git-commit, git-sync.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -12,8 +13,6 @@ const GIT_TIMEOUT_MS = 15_000;
 const GIT_MAX_BUFFER = 8 * 1024 * 1024;
 
 async function gitRun(root, args) {
-  // core.quotepath=false — отключает восьмеричное экранирование
-  // не-ASCII путей (например, кириллицы) и лишние кавычки в выводе git.
   return execFileP("git", ["-c", "core.quotepath=false", ...args], {
     cwd: root,
     windowsHide: true,
@@ -26,10 +25,7 @@ let _gitAvailabilityCache = null;
 async function checkGitAvailable() {
   if (_gitAvailabilityCache !== null) return _gitAvailabilityCache;
   try {
-    await execFileP("git", ["--version"], {
-      windowsHide: true,
-      timeout: 5000,
-    });
+    await execFileP("git", ["--version"], { windowsHide: true, timeout: 5000 });
     _gitAvailabilityCache = true;
   } catch {
     _gitAvailabilityCache = false;
@@ -53,19 +49,12 @@ async function getBranch(root) {
       "--abbrev-ref",
       "HEAD",
     ]);
-    const b = stdout.trim();
-    return b || "(no branch)";
+    return stdout.trim() || "(no branch)";
   } catch {
     return "(no commits yet)";
   }
 }
 
-// ═══ Состояние синхронизации с remote ═══
-// Возвращает { hasRemote, hasUpstream, ahead, behind, unpushed }.
-//   ahead    — коммиты впереди upstream (при hasUpstream).
-//   behind   — коммиты позади upstream (при hasUpstream).
-//   unpushed — коммиты, не достижимые из любых remote-tracking веток
-//              (при hasRemote, но без upstream) — первый push.
 async function getGitSyncInfo(root) {
   const info = {
     hasRemote: false,
@@ -74,7 +63,6 @@ async function getGitSyncInfo(root) {
     behind: 0,
     unpushed: 0,
   };
-
   try {
     const r = await gitRun(root, ["remote"]);
     info.hasRemote = !!r.stdout.trim();
@@ -82,7 +70,6 @@ async function getGitSyncInfo(root) {
     return info;
   }
   if (!info.hasRemote) return info;
-
   try {
     const u = await gitRun(root, [
       "rev-parse",
@@ -94,7 +81,6 @@ async function getGitSyncInfo(root) {
   } catch {
     info.hasUpstream = false;
   }
-
   try {
     if (info.hasUpstream) {
       const a = await gitRun(root, ["rev-list", "--count", "@{u}..HEAD"]);
@@ -102,9 +88,6 @@ async function getGitSyncInfo(root) {
       const b = await gitRun(root, ["rev-list", "--count", "HEAD..@{u}"]);
       info.behind = parseInt(b.stdout.trim(), 10) || 0;
     } else {
-      // Есть remote, но текущая ветка не имеет upstream —
-      // считаем все локальные коммиты, не лежащие ни в одной
-      // remote-tracking ветке (первый push -u origin HEAD).
       const c = await gitRun(root, [
         "rev-list",
         "--count",
@@ -114,10 +97,7 @@ async function getGitSyncInfo(root) {
       ]);
       info.unpushed = parseInt(c.stdout.trim(), 10) || 0;
     }
-  } catch {
-    // best effort
-  }
-
+  } catch {}
   return info;
 }
 
@@ -127,17 +107,10 @@ function parsePorcelainStatus(porcelain) {
     if (!raw) continue;
     const xy = raw.slice(0, 2);
     let p = raw.slice(3);
-    if (p.includes(" -> ")) {
-      p = p.split(" -> ").pop();
-    }
+    if (p.includes(" -> ")) p = p.split(" -> ").pop();
     let status;
-    if (xy === "??") {
-      status = "?";
-    } else {
-      const x = xy[0];
-      const y = xy[1];
-      status = x !== " " ? x : y;
-    }
+    if (xy === "??") status = "?";
+    else status = xy[0] !== " " ? xy[0] : xy[1];
     files.push({ path: p, status });
   }
   return files;
@@ -146,8 +119,7 @@ function parsePorcelainStatus(porcelain) {
 async function applyNumstat(root, files) {
   let stdout;
   try {
-    const r = await gitRun(root, ["diff", "--numstat", "HEAD"]);
-    stdout = r.stdout;
+    stdout = (await gitRun(root, ["diff", "--numstat", "HEAD"])).stdout;
   } catch {
     return;
   }
@@ -156,11 +128,9 @@ async function applyNumstat(root, files) {
     if (!line) continue;
     const parts = line.split("\t");
     if (parts.length !== 3) continue;
-    const additions = parseInt(parts[0], 10);
-    const deletions = parseInt(parts[1], 10);
     map[parts[2]] = {
-      additions: Number.isFinite(additions) ? additions : 0,
-      deletions: Number.isFinite(deletions) ? deletions : 0,
+      additions: parseInt(parts[0], 10) || 0,
+      deletions: parseInt(parts[1], 10) || 0,
     };
   }
   for (const f of files) {
@@ -171,78 +141,52 @@ async function applyNumstat(root, files) {
   }
 }
 
-export async function getGitStatus(root) {
+async function getGitStatus(root) {
   if (!root) throw new Error("Не указан корень проекта");
-
   const gitAvailable = await checkGitAvailable();
-  if (!gitAvailable) {
-    return {
-      isRepo: false,
-      branch: "",
-      files: [],
-      gitAvailable: false,
-      hasRemote: false,
-      hasUpstream: false,
-      ahead: 0,
-      behind: 0,
-      unpushed: 0,
-    };
-  }
-
-  if (!(await isGitRepo(root))) {
-    return {
-      isRepo: false,
-      branch: "",
-      files: [],
-      gitAvailable: true,
-      hasRemote: false,
-      hasUpstream: false,
-      ahead: 0,
-      behind: 0,
-      unpushed: 0,
-    };
-  }
-
+  const base = {
+    isRepo: false,
+    branch: "",
+    files: [],
+    gitAvailable,
+    hasRemote: false,
+    hasUpstream: false,
+    ahead: 0,
+    behind: 0,
+    unpushed: 0,
+  };
+  if (!gitAvailable) return base;
+  if (!(await isGitRepo(root))) return base;
   const branch = await getBranch(root);
-
   const { stdout: porcelain } = await gitRun(root, [
     "status",
     "--porcelain",
     "-uall",
   ]);
   const files = parsePorcelainStatus(porcelain);
-
   await applyNumstat(root, files);
-
   files.sort((a, b) => a.path.localeCompare(b.path));
-
   const sync = await getGitSyncInfo(root);
-
   return {
     isRepo: true,
     branch,
     files,
     gitAvailable: true,
-    hasRemote: sync.hasRemote,
-    hasUpstream: sync.hasUpstream,
-    ahead: sync.ahead,
-    behind: sync.behind,
-    unpushed: sync.unpushed,
+    ...sync,
   };
 }
 
 function buildUntrackedDiff(content) {
   if (!content) return "";
   const lines = content.split("\n");
-  const header = `@@ -0,0 +1,${lines.length} @@`;
-  const body = lines.map((l) => "+" + l).join("\n");
-  return header + "\n" + body;
+  return (
+    `@@ -0,0 +1,${lines.length} @@\n` + lines.map((l) => "+" + l).join("\n")
+  );
 }
 
-export async function getGitDiff(root, relPath) {
+async function getGitDiff(root, relPath) {
   if (!root) throw new Error("Не указан корень проекта");
   if (!relPath) throw new Error("Не указан путь файла");
-
   if (!(await checkGitAvailable())) return "";
   if (!(await isGitRepo(root))) return "";
 
@@ -250,43 +194,19 @@ export async function getGitDiff(root, relPath) {
   try {
     await gitRun(root, ["ls-files", "--error-unmatch", "--", relPath]);
     isTracked = true;
-  } catch {
-    isTracked = false;
-  }
+  } catch {}
 
   if (isTracked) {
-    try {
-      const { stdout } = await gitRun(root, [
-        "diff",
-        "--no-color",
-        "HEAD",
-        "--",
-        relPath,
-      ]);
-      if (stdout.trim()) return stdout;
-    } catch {}
-
-    try {
-      const { stdout } = await gitRun(root, [
-        "diff",
-        "--no-color",
-        "--cached",
-        "--",
-        relPath,
-      ]);
-      if (stdout.trim()) return stdout;
-    } catch {}
-
-    try {
-      const { stdout } = await gitRun(root, [
-        "diff",
-        "--no-color",
-        "--",
-        relPath,
-      ]);
-      if (stdout.trim()) return stdout;
-    } catch {}
-
+    for (const args of [
+      ["diff", "--no-color", "HEAD", "--", relPath],
+      ["diff", "--no-color", "--cached", "--", relPath],
+      ["diff", "--no-color", "--", relPath],
+    ]) {
+      try {
+        const { stdout } = await gitRun(root, args);
+        if (stdout.trim()) return stdout;
+      } catch {}
+    }
     return "";
   }
 
@@ -298,7 +218,6 @@ export async function getGitDiff(root, relPath) {
   ) {
     throw new Error("Путь вне проекта");
   }
-
   try {
     const content = await readFile(fullPath, "utf-8");
     return buildUntrackedDiff(content);
@@ -307,21 +226,18 @@ export async function getGitDiff(root, relPath) {
   }
 }
 
-export async function getGitLog(root, limit = 50) {
+async function getGitLog(root, limit = 50) {
   if (!root) throw new Error("Не указан корень проекта");
   if (!(await checkGitAvailable())) return [];
   if (!(await isGitRepo(root))) return [];
-
   try {
     const { stdout } = await gitRun(root, [
       "log",
-      `-n`,
+      "-n",
       String(limit),
       "--pretty=format:%h|%an|%ar|%s|%d",
     ]);
-
     if (!stdout.trim()) return [];
-
     return stdout
       .split("\n")
       .filter(Boolean)
@@ -340,10 +256,8 @@ export async function getGitLog(root, limit = 50) {
   }
 }
 
-// ═══ КОММИТ ═══
-export async function gitCommit(root, message, paths) {
+async function gitCommit(root, message, paths) {
   if (!root) throw new Error("Не указан корень проекта");
-
   if (!(await checkGitAvailable())) {
     throw new Error(
       "git не установлен в системе. Установите git и добавьте в PATH.",
@@ -354,14 +268,11 @@ export async function gitCommit(root, message, paths) {
       "Проект не является git-репозиторием. Выполните 'git init' в корне проекта.",
     );
   }
-
   const msg = String(message || "").trim();
   if (!msg) throw new Error("Пустое сообщение коммита.");
-
   if (!Array.isArray(paths) || !paths.length) {
     throw new Error("Не выбрано ни одного файла для коммита.");
   }
-
   const rootResolved = path.resolve(root);
   const cleanPaths = [];
   for (const raw of paths) {
@@ -373,15 +284,16 @@ export async function gitCommit(root, message, paths) {
     }
     cleanPaths.push(p);
   }
-  if (!cleanPaths.length) {
-    throw new Error("Не выбрано ни одного валидного файла для коммита.");
-  }
+  if (!cleanPaths.length)
+    throw new Error("Не выбрано ни одного валидного файла.");
 
   try {
     await gitRun(root, ["add", "--", ...cleanPaths]);
   } catch (e) {
-    const errText = (e.stderr || e.message || "").trim();
-    throw new Error("Не удалось добавить файлы в индекс: " + errText);
+    throw new Error(
+      "Не удалось добавить файлы в индекс: " +
+        ((e.stderr || e.message || "").trim() || e),
+    );
   }
 
   let commitOut = "";
@@ -411,17 +323,13 @@ export async function gitCommit(root, message, paths) {
 
   let hash = "";
   try {
-    const { stdout } = await gitRun(root, ["rev-parse", "--short", "HEAD"]);
-    hash = stdout.trim();
+    hash = (await gitRun(root, ["rev-parse", "--short", "HEAD"])).stdout.trim();
   } catch {}
-
   return { ok: true, hash, message: msg, stdout: commitOut };
 }
 
-// ═══ СИНХРОНИЗАЦИЯ ═══
-export async function gitSync(root) {
+async function gitSync(root) {
   if (!root) throw new Error("Не указан корень проекта");
-
   if (!(await checkGitAvailable())) {
     throw new Error(
       "git не установлен в системе. Установите git и добавьте в PATH.",
@@ -432,7 +340,6 @@ export async function gitSync(root) {
       "Проект не является git-репозиторием. Выполните 'git init' в корне проекта.",
     );
   }
-
   const results = [];
 
   try {
@@ -462,9 +369,7 @@ export async function gitSync(root) {
       "@{u}",
     ]);
     hasUpstream = true;
-  } catch {
-    hasUpstream = false;
-  }
+  } catch {}
 
   if (hasUpstream) {
     try {
@@ -483,7 +388,6 @@ export async function gitSync(root) {
       }
       throw new Error("git pull: " + errText);
     }
-
     try {
       const r = await gitRun(root, ["push"]);
       results.push("push: OK" + (r.stdout ? "\n" + r.stdout.trim() : ""));
@@ -523,3 +427,14 @@ export async function gitSync(root) {
 
   return { ok: true, output: results.join("\n\n") };
 }
+
+export default {
+  id: "git",
+  handlers: {
+    "git-status": async (p) => await getGitStatus(p.root),
+    "git-diff": async (p) => await getGitDiff(p.root, p.path),
+    "git-log": async (p) => await getGitLog(p.root),
+    "git-commit": async (p) => await gitCommit(p.root, p.message, p.paths),
+    "git-sync": async (p) => await gitSync(p.root),
+  },
+};

@@ -48,9 +48,6 @@ function switchSection(name, force = false) {
   updateLayoutSwitcherVisibility(name);
 
   // Ядровые секции
-  if (name === "git" && typeof refreshGit === "function") {
-    refreshGit();
-  }
   if (name === "agent" && typeof renderSessionsList === "function") {
     renderSessionsList();
   }
@@ -71,7 +68,6 @@ function updateTopbarTitle(name) {
   const map = {
     project: "Проект",
     search: "Поиск",
-    git: "Git — изменения",
     agent: "ИИ агент",
     settings: "Настройки IDE",
   };
@@ -167,8 +163,6 @@ function closeAllMenus() {
 }
 
 function setupRailAndLayout() {
-  // Делегирование на #rail — клики по динамически добавленным
-  // кнопкам плагинов работают без перепривязки.
   const rail = document.getElementById("rail");
   if (rail && !rail.dataset.railBound) {
     rail.dataset.railBound = "1";
@@ -205,7 +199,7 @@ function restoreLayoutState() {
     if (raw) state = JSON.parse(raw);
   } catch {}
 
-  const coreSections = ["project", "search", "git", "agent", "settings"];
+  const coreSections = ["project", "search", "agent", "settings"];
   const pluginSections = window.AICH?.plugins?.getSectionIds?.() || [];
   const knownSections = [...coreSections, ...pluginSections];
 
@@ -214,7 +208,6 @@ function restoreLayoutState() {
     : "project";
   currentLayout = state?.layout === "single" ? "single" : "hsplit";
 
-  // Не восстанавливать секцию, принадлежащую отключённому плагину.
   if (window.AICH?.plugins?.isSectionDisabled?.(currentSection)) {
     currentSection = "project";
   }

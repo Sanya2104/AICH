@@ -163,9 +163,10 @@ async function loadRoot(root, opts = {}) {
     console.warn("watch-project:", e);
   }
 
-  if (typeof refreshGit === "function") {
-    refreshGit().catch(() => {});
-  }
+  // Плагины: уведомить о загрузке проекта (git-refresh и т.п.)
+  try {
+    window.AICH?.plugins?.dispatch?.("onProjectLoaded", root);
+  } catch {}
 
   if (typeof loadNpmScripts === "function") {
     loadNpmScripts().catch(() => {});
@@ -242,8 +243,10 @@ async function saveAllOpenFiles() {
     }
   }, 2500);
 
-  if (saved > 0 && typeof refreshGit === "function") {
-    refreshGit().catch(() => {});
+  if (saved > 0) {
+    try {
+      window.AICH?.plugins?.dispatch?.("onFilesSaved");
+    } catch {}
   }
 }
 
@@ -293,7 +296,9 @@ async function closeProject() {
   if (selfEditIndicator) selfEditIndicator.style.display = "none";
   if (restartBtn) restartBtn.style.display = "none";
 
-  if (typeof clearGitView === "function") clearGitView();
+  try {
+    window.AICH?.plugins?.dispatch?.("onProjectClosed");
+  } catch {}
 
   saveState();
 }

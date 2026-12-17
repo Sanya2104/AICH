@@ -7,7 +7,8 @@
 //   • <script> для entry
 // Предоставляет API: register, getSectionIds, getPaletteCommands,
 // getSettingsSections, onSectionActivate / onSectionDeactivate, handleProgress.
-// Плюс управление включением/отключением плагинов (disabledPlugins в ideSettings).
+// Плюс управление включением/отключением плагинов (disabledPlugins в ideSettings)
+// и механизм dispatch для вызова хуков (onProjectLoaded, onFilesSaved, и т.п.).
 
 window.AICH = window.AICH || {};
 
@@ -237,6 +238,23 @@ window.AICH.plugins = {
     if (!m) return false;
     this._applyPluginVisibility(m, !!enabled);
     return true;
+  },
+
+  // ─── Универсальный dispatch хуков ───
+  // Позволяет ядру дёргать события (onProjectLoaded / onFilesSaved / ...)
+  // без знания о конкретных плагинах.
+
+  dispatch(eventName, ...args) {
+    if (!eventName) return;
+    for (const [id, rt] of this._registry) {
+      if (typeof rt[eventName] === "function") {
+        try {
+          rt[eventName](...args);
+        } catch (e) {
+          console.error(`[plugins] ${id}.${eventName}:`, e);
+        }
+      }
+    }
   },
 };
 

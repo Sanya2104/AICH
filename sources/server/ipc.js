@@ -1,5 +1,5 @@
 // sources/server/ipc.js
-// IPC-роутер. Плагинные действия (terminal-*, logcat-*) обрабатываются
+// IPC-роутер. Плагинные действия (terminal-*, logcat-*, git-*) обрабатываются
 // через plugin-registry (tryPluginAction) до основного switch.
 
 import path from "path";
@@ -34,13 +34,6 @@ import {
 } from "./fs.js";
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
 import { searchInProject, replaceInFile, replaceInProject } from "./search.js";
-import {
-  getGitStatus,
-  getGitDiff,
-  getGitLog,
-  gitCommit,
-  gitSync,
-} from "./git.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import { listNpmScripts, runNpmScript } from "./npm.js";
@@ -277,7 +270,7 @@ async function processIpcMessage(req, webview, appRoot) {
   };
 
   try {
-    // ─── Плагинные действия (terminal-*, logcat-*, …) ───
+    // ─── Плагинные действия (git-*, terminal-*, logcat-*, …) ───
     if (hasPluginAction(action)) {
       const ctx = makePluginCtx(id, progress, appRoot);
       const pres = await tryPluginAction(action, payload || {}, ctx);
@@ -588,21 +581,6 @@ async function processIpcMessage(req, webview, appRoot) {
         }
         break;
       }
-      case "git-status":
-        result = await getGitStatus(payload.root);
-        break;
-      case "git-diff":
-        result = await getGitDiff(payload.root, payload.path);
-        break;
-      case "git-log":
-        result = await getGitLog(payload.root);
-        break;
-      case "git-commit":
-        result = await gitCommit(payload.root, payload.message, payload.paths);
-        break;
-      case "git-sync":
-        result = await gitSync(payload.root);
-        break;
       case "npm-scripts-list": {
         const root = await validateRoot(payload.root);
         result = await listNpmScripts(root);
@@ -667,8 +645,6 @@ async function processIpcMessage(req, webview, appRoot) {
 }
 
 export function registerIpcHandlers(webview, appRoot) {
-  // Прогреваем плагины один раз при старте, чтобы первый же IPC
-  // уже мог дёргать terminal-* / logcat-*.
   ensurePluginsLoaded().catch((e) => {
     console.error("[IPC] Plugins preload failed:", e);
   });

@@ -26,12 +26,6 @@ function buildPaletteItems() {
   });
   items.push({
     type: "command",
-    label: "🌿 Git — изменения",
-    action: () => switchSection("git"),
-    disabled: !currentRoot,
-  });
-  items.push({
-    type: "command",
     label: "🤖 ИИ агент",
     action: () => switchSection("agent"),
   });
@@ -41,7 +35,7 @@ function buildPaletteItems() {
     action: () => switchSection("settings"),
   });
 
-  // Команды плагинов (Терминал, Logcat, …)
+  // Команды плагинов (Git, Терминал, Logcat, …)
   if (window.AICH && window.AICH.plugins) {
     try {
       const pluginCmds = window.AICH.plugins.getPaletteCommands();

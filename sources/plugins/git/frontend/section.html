@@ -1,0 +1,77 @@
+<section class="section" id="section-git" data-section="git">
+  <div class="git-sidebar" id="gitSidebar">
+    <div class="git-sidebar-header">
+      <span class="git-branch" id="gitBranch">🌿 —</span>
+      <button class="git-refresh" id="gitRefreshBtn" title="Обновить">↻</button>
+    </div>
+    <div class="git-files" id="gitFiles"></div>
+
+    <div class="git-commit-section" id="gitCommitSection" style="display: none">
+      <div class="git-commit-form" id="gitCommitForm">
+        <div class="git-commit-header">
+          <span>💾 Коммит</span>
+          <button
+            class="git-commit-select-all"
+            id="gitCommitSelectAll"
+            title="Выбрать/снять все файлы"
+          >
+            Все
+          </button>
+        </div>
+        <textarea
+          class="git-commit-input"
+          id="gitCommitMessage"
+          placeholder="Сообщение коммита (Ctrl+Enter — коммит)…"
+          rows="2"
+        ></textarea>
+        <div class="git-commit-actions">
+          <button class="git-commit-btn" id="gitCommitBtn" disabled>
+            💾 Коммит
+          </button>
+          <span class="git-commit-count" id="gitCommitCount"></span>
+        </div>
+      </div>
+
+      <div class="git-sync-block" id="gitSyncBlock">
+        <button
+          class="git-sync-btn"
+          id="gitSyncBtn"
+          title="Синхронизировать изменения (fetch + pull + push)"
+        >
+          🔄 Синхронизировать
+        </button>
+      </div>
+    </div>
+
+    <div
+      class="v-resizer"
+      id="gitHistoryResizer"
+      title="Потяните, чтобы изменить высоту истории коммитов"
+    ></div>
+
+    <div class="git-history-section" id="gitHistorySection">
+      <div class="git-history-header" onclick="toggleGitHistory()">
+        <span class="git-history-arrow" id="gitHistoryArrow">▼</span>
+        <span>История коммитов</span>
+      </div>
+      <div class="git-history-list" id="gitHistoryList">
+        <div class="git-empty">Загрузка...</div>
+      </div>
+    </div>
+  </div>
+
+  <div
+    class="resizer"
+    id="gitResizer"
+    title="Перетащите, чтобы изменить ширину"
+  ></div>
+
+  <div class="git-diff-pane">
+    <div class="git-diff-header">
+      <span id="gitDiffTitle">Выберите файл слева</span>
+    </div>
+    <div class="git-diff-content" id="gitDiffContent">
+      <div class="git-empty">Выберите файл в списке изменённых слева</div>
+    </div>
+  </div>
+</section>

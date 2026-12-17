@@ -209,7 +209,6 @@
   flex: 1;
 }
 
-/* Бейдж количества изменённых файлов (Git) — нейтральный серый. */
 .rail-badge {
   position: absolute;
   top: 2px;
@@ -249,7 +248,6 @@
 }
 
 /* ============ Раскладки внутри секций ============ */
-/* Проект: проводник | редактор */
 #section-project {
   flex-direction: row;
 }
@@ -268,7 +266,6 @@
   display: flex;
 }
 
-/* Агент: сессии | чат */
 #section-agent {
   flex-direction: row;
 }
@@ -284,15 +281,9 @@
   flex-direction: row;
 }
 
-/* Поиск и настройки — одна панель */
 #section-search,
 #section-settings {
   flex-direction: column;
-}
-
-/* Git — сайдбар + diff (всегда hsplit) */
-#section-git {
-  flex-direction: row;
 }
 
 /* ============ Настройки IDE (заглушка) ============ */

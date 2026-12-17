@@ -238,9 +238,11 @@ async function saveCurrentFile() {
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
 
-    // Используем ЛЕГКОВЕСНОЕ обновление бейджа
-    if (!isExternal && typeof refreshGitBadgeOnly === "function") {
-      refreshGitBadgeOnly().catch(() => {});
+    // Уведомить плагины (git badge и т.п.)
+    if (!isExternal) {
+      try {
+        window.AICH?.plugins?.dispatch?.("onFilesSaved");
+      } catch {}
     }
   } catch (e) {
     showAlert("Ошибка: " + (e.message || e));

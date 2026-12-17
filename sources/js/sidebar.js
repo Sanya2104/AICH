@@ -67,20 +67,6 @@ function setupSidebarResizer() {
   });
 }
 
-function setupGitResizer() {
-  const resizer = document.getElementById("gitResizer");
-  const panel = document.getElementById("gitSidebar");
-  if (!resizer || !panel) return;
-  setupResizer(resizer, panel, {
-    minWidth: 220,
-    maxWidth: 500,
-    onResizeEnd: (w) => {
-      savedGitSidebarWidth = w;
-      saveState();
-    },
-  });
-}
-
 function setupAgentResizer() {
   const resizer = document.getElementById("agentResizer");
   const panel = document.getElementById("agentSessions");
@@ -440,8 +426,10 @@ async function refreshFromDisk(changedPaths) {
     } catch {}
   }
 
-  if (currentRoot && typeof refreshGitBadgeOnly === "function") {
-    refreshGitBadgeOnly().catch(() => {});
+  if (currentRoot) {
+    try {
+      window.AICH?.plugins?.dispatch?.("onFilesChanged");
+    } catch {}
   }
 }
 
@@ -456,9 +444,9 @@ async function manualRefreshTree() {
 
 let _fileChangeDebounce = null;
 window.onFileChanged = function (paths) {
-  if (typeof refreshGitBadgeOnly === "function") {
-    refreshGitBadgeOnly().catch(() => {});
-  }
+  try {
+    window.AICH?.plugins?.dispatch?.("onFilesChanged");
+  } catch {}
   if (paths && paths.some((p) => p === "package.json")) {
     if (typeof loadNpmScripts === "function") {
       loadNpmScripts().catch(() => {});
@@ -487,11 +475,6 @@ if (fileListEl) {
 }
 
 // ═══ Вертикальные ресайзеры скрывающихся блоков ═══
-//
-// Все 4 блока (npm-скрипты, git-история, статус ИИ, логи ИИ) расположены
-// НИЖЕ своего ресайзера — ресайзер является верхней границей панели.
-// Поэтому перетаскивание ресайзера ВВЕРХ должно УВЕЛИЧИВАТЬ высоту панели,
-// а ВНИЗ — уменьшать. Соответственно: newHeight = startHeight - delta.
 
 function applyPanelHeight(panelEl, height, collapsed) {
   if (!panelEl) return;
@@ -540,8 +523,6 @@ function setupVerticalResizer(resizerEl, panelEl, opts = {}) {
   document.addEventListener("mousemove", function (e) {
     if (!dragging) return;
     const delta = e.clientY - startY;
-    // ИНВЕРСИЯ: ресайзер — верхняя граница панели. Тянем вверх (delta<0) —
-    // панель растёт. Тянем вниз (delta>0) — панель сжимается.
     let newHeight = startHeight - delta;
     const maxH = getMaxHeight();
     newHeight = Math.max(minHeight, Math.min(maxH, newHeight));
@@ -591,21 +572,6 @@ function setupPanelResizers() {
     });
   }
 
-  const gitHist = document.getElementById("gitHistorySection");
-  const gitRes = document.getElementById("gitHistoryResizer");
-  if (gitHist && gitRes) {
-    setupVerticalResizer(gitRes, gitHist, {
-      minHeight: 40,
-      onResizeEnd: function (h) {
-        savedGitHistoryHeight = h;
-        saveState();
-      },
-    });
-    observePanelCollapse(gitHist, gitRes, function () {
-      return savedGitHistoryHeight;
-    });
-  }
-
   const stSec = document.getElementById("agentStatusSection");
   const stRes = document.getElementById("agentStatusResizer");
   if (stSec && stRes) {
@@ -638,7 +604,6 @@ function setupPanelResizers() {
 }
 
 window.setupSidebarResizer = setupSidebarResizer;
-window.setupGitResizer = setupGitResizer;
 window.setupAgentResizer = setupAgentResizer;
 window.setupIdeSettingsResizer = setupIdeSettingsResizer;
 window.setupPanelResizers = setupPanelResizers;

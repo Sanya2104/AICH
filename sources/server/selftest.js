@@ -26,7 +26,6 @@ import {
 } from "./fs.js";
 import { searchInProject, replaceInFile } from "./search.js";
 import { listNpmScripts } from "./npm.js";
-import { getGitStatus } from "./git.js";
 import { extractAction } from "./agent.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -48,7 +47,6 @@ class Report {
         g.checks.push({ name, ok: true, skipped: true, detail: reason }),
       throw: async (name, fn) => {
         try {
-          // await — на случай, если проверка использует динамический import
           const detail = await fn();
           g.checks.push({
             name,
@@ -176,7 +174,6 @@ async function checkAssets(r) {
   }
   g.check("index.html читается", true);
 
-  // Все локальные src/href должны существовать
   const refs = [];
   for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
     const u = m[1];
@@ -194,14 +191,12 @@ async function checkAssets(r) {
     missing.slice(0, 5).join(", "),
   );
 
-  // Версии кэша ?v=N — только числа (иначе WebView отдаст старый кэш)
   const badVer = [];
   for (const m of html.matchAll(/[?&]v=([^"\s]+)/g)) {
     if (!/^\d+$/.test(m[1])) badVer.push(m[0]);
   }
   g.check("версии ?v=N числовые", badVer.length === 0, badVer.join(", "));
 
-  // Баланс <script>/<style>
   const openScript = (html.match(/<script\b/g) || []).length;
   const closeScript = (html.match(/<\/script>/g) || []).length;
   g.check(
@@ -223,7 +218,6 @@ async function checkDomContract(r) {
   const htmlIds = new Set();
   for (const m of html.matchAll(/\bid="([^"]+)"/g)) htmlIds.add(m[1]);
 
-  // id из plugin-html (sources/plugins/**/*.html) — тоже валидные.
   const pluginHtml = collectHtmlFiles(
     path.join(APP_ROOT, "sources", "plugins"),
   );
@@ -234,7 +228,6 @@ async function checkDomContract(r) {
     } catch {}
   }
 
-  // JS — все файлы под sources/ (включая плагины)
   const jsFiles = collectJsFiles(path.join(APP_ROOT, "sources"));
 
   const dynamicIds = new Set();
@@ -284,7 +277,6 @@ async function checkCss(r) {
   const problems = [];
   for (const f of files) {
     const src = fs.readFileSync(f, "utf-8");
-    // игнорируем содержимое url(...) и комментариев
     const clean = src
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/url\([^)]*\)/g, "url()");
@@ -338,8 +330,6 @@ async function checkConfig(r) {
     if (leaked.length) return "не блокируется: " + leaked.join(", ");
     return true;
   });
-  // Промпт агента должен перечислять ВСЕ действия, которые реально умеет agentExecute.
-  // Рассинхронизация = модель шлёт действие, которое сервер отвергает.
   await g.throw("промпт перечисляет все действия агента", async () => {
     const { AGENT_SYSTEM_PROMPT } = await import("./config.js");
     const known = [
@@ -414,7 +404,6 @@ async function checkFs(r) {
     g.check("бинарные файлы не читаются как текст", binaryBlocked);
 
     await fsCreateFileInRoot(sandbox, "new/c.txt", "c").catch(async (e) => {
-      // родитель должен существовать — создаём и повторяем
       if (/Родительская папка/.test(e.message)) {
         await fsp.mkdir(path.join(sandbox, "new"), { recursive: true });
         await fsCreateFileInRoot(sandbox, "new/c.txt", "c");
@@ -471,7 +460,6 @@ async function checkSearch(r) {
       after.includes("ALPHA") && !after.includes("alpha"),
     );
 
-    // Замена не должна ломать $-последовательности в не-regex режиме
     await replaceInFile(sandbox, "code.js", "ALPHA", "$&1");
     const afterDollar = await readFileInRoot(sandbox, "code.js");
     g.check(
@@ -510,12 +498,20 @@ async function checkGit(r) {
     return;
   }
   try {
-    const st = await getGitStatus(APP_ROOT);
-    g.check(
-      "git status отвечает",
-      st && typeof st === "object",
-      st && st.error ? st.error : "",
-    );
+    await new Promise((resolve, reject) => {
+      const proc = spawn("git", ["status", "--porcelain"], {
+        cwd: APP_ROOT,
+        windowsHide: true,
+      });
+      let err = "";
+      proc.stderr.on("data", (d) => (err += d.toString()));
+      proc.on("error", reject);
+      proc.on("close", (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(err.trim() || `git exit ${code}`));
+      });
+    });
+    g.check("git status отвечает", true);
   } catch (e) {
     g.check("git status отвечает", false, e.message);
   }
@@ -540,7 +536,6 @@ async function checkAgent(r) {
       const a = extractAction("просто текст без действия");
       return a && a.action ? "мусор принят за действие: " + a.action : true;
     } catch (e) {
-      // Ожидаемое поведение — явная ошибка, а не тихое действие
       if (/вернула текст вместо JSON/.test(e.message)) return true;
       throw e;
     }
@@ -605,8 +600,6 @@ async function checkPlugins(r) {
     missing.slice(0, 5).join(", "),
   );
 
-  // Проверка IPC-коллизий: манифест объявляет ipcActions, backend их реализует.
-  // Утилита: список уже занятых ядром actions (ключевые, чтобы не гонять switch)
   const CORE_ACTIONS = new Set([
     "pick-folder",
     "pick-file",
@@ -637,11 +630,6 @@ async function checkPlugins(r) {
     "cancel-analysis",
     "agent-step",
     "agent-execute",
-    "git-status",
-    "git-diff",
-    "git-log",
-    "git-commit",
-    "git-sync",
     "npm-scripts-list",
     "npm-run-script",
     "npm-stop-script",
@@ -668,14 +656,12 @@ async function checkPlugins(r) {
 
 async function checkBoot(r) {
   const g = r.group("boot");
-  // Серверные модули должны импортироваться без окна — это аварийный путь восстановления
   const mods = [
     "./config.js",
     "./ai.js",
     "./fs.js",
     "./search.js",
     "./npm.js",
-    "./git.js",
     "./agent.js",
     "./analysis.js",
     "./watcher.js",
@@ -694,7 +680,6 @@ async function checkBoot(r) {
     bad.length === 0,
     bad.slice(0, 3).join(" | "),
   );
-  // agentMaxSteps живёт в настройках IDE и создаётся динамически — проверим, что рендер-функция на месте
   g.check(
     "динамический рендер настроек ИИ",
     fs.existsSync(path.join(APP_ROOT, "sources", "js", "ide-settings.js")),

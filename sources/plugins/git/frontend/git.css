@@ -1,5 +1,6 @@
 /* ============================================================
-   git.css — раздел Git: список изменённых файлов + diff + история.
+   git.css — плагин Git (секция «Git»).
+   Полностью автономен: тёмная и светлая темы внутри файла.
    ============================================================ */
 
 #section-git {
@@ -59,7 +60,6 @@
   padding: 4px 0;
   min-height: 100px;
 }
-
 .git-file-item {
   display: flex;
   align-items: center;
@@ -217,7 +217,6 @@
 .git-commit-item:hover {
   background: #2a2d2e;
 }
-
 .git-commit-item::before {
   content: "";
   position: absolute;
@@ -230,7 +229,6 @@
 .git-commit-item:last-child::before {
   bottom: 50%;
 }
-
 .git-commit-item::after {
   content: "";
   position: absolute;
@@ -251,24 +249,20 @@
   flex: 1;
   min-width: 0;
 }
-
 .git-commit-top {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
-
 .git-commit-hash {
   color: #888;
   font-size: 11px;
 }
-
 .git-commit-author {
   color: #6a9955;
   font-size: 11px;
 }
-
 .git-commit-ref {
   background: #3178c6;
   color: #fff;
@@ -278,7 +272,6 @@
   font-weight: 600;
   white-space: nowrap;
 }
-
 .git-commit-message {
   color: #ccc;
   overflow: hidden;
@@ -382,9 +375,7 @@
   padding-right: 8px;
 }
 
-/* ============================================================
-   git.css — секция коммита / синхронизации
-   ============================================================ */
+/* ============ Секция коммита / синхронизации ============ */
 
 .git-commit-section {
   flex-shrink: 0;
@@ -396,14 +387,11 @@
   border-top: 1px solid #1a1a1a;
   border-bottom: 1px solid #1a1a1a;
 }
-
-/* Форма коммита (когда есть незакоммиченные изменения) */
 .git-commit-form {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-
 .git-commit-header {
   display: flex;
   align-items: center;
@@ -415,7 +403,6 @@
   text-transform: uppercase;
   letter-spacing: 0.3px;
 }
-
 .git-commit-select-all {
   background: transparent;
   border: 1px solid #444;
@@ -436,7 +423,6 @@
   color: #fff;
   border-color: #555;
 }
-
 .git-commit-input {
   width: 100%;
   min-height: 48px;
@@ -459,14 +445,12 @@
 .git-commit-input::placeholder {
   color: #666;
 }
-
 .git-commit-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-
 .git-commit-btn {
   padding: 5px 14px;
   background: #0e639c;
@@ -491,20 +475,16 @@
   border-color: #444;
   cursor: not-allowed;
 }
-
 .git-commit-count {
   font-size: 11px;
   color: #888;
   font-family: "Consolas", monospace;
   font-variant-numeric: tabular-nums;
 }
-
-/* Блок синхронизации (показывается, когда есть что пушить) */
 .git-sync-block {
   display: flex;
   flex-direction: column;
 }
-
 .git-sync-btn {
   padding: 6px 14px;
   background: #2a4a7a;
@@ -527,7 +507,6 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
-
 .git-file-checkbox {
   flex-shrink: 0;
   width: 14px;
@@ -535,4 +514,191 @@
   accent-color: #0e639c;
   cursor: pointer;
   margin: 0;
+}
+
+/* ============================================================
+   Светлая тема (перенесено из themes.css)
+   ============================================================ */
+
+html[data-theme="light"] .git-sidebar {
+  background: #f3f3f3;
+  border-right-color: #d0d0d0;
+}
+html[data-theme="light"] .git-sidebar-header {
+  background: #ffffff;
+  border-bottom-color: #d0d0d0;
+}
+html[data-theme="light"] .git-branch {
+  color: #2e7d32;
+}
+html[data-theme="light"] .git-refresh {
+  color: #555;
+}
+html[data-theme="light"] .git-refresh:hover {
+  background: #e8e8e8;
+  color: #000;
+  border-color: #c0c0c0;
+}
+html[data-theme="light"] .git-files {
+  background: #ffffff;
+}
+html[data-theme="light"] .git-file-item {
+  color: #1f2328;
+  border-bottom-color: #e5e5e5;
+}
+html[data-theme="light"] .git-file-item:hover {
+  background: #e5f1fb;
+}
+html[data-theme="light"] .git-file-item.selected {
+  background: #cce4f7;
+  color: #000;
+}
+html[data-theme="light"] .git-file-stat {
+  color: #666;
+}
+html[data-theme="light"] .git-file-stat .add {
+  color: #1a7f37;
+}
+html[data-theme="light"] .git-file-stat .del {
+  color: #cf222e;
+}
+html[data-theme="light"] .git-empty {
+  color: #777;
+}
+html[data-theme="light"] .git-empty-hint code {
+  background: #f0f0f0;
+  color: #2e7d32;
+}
+html[data-theme="light"] .git-history-section {
+  background: #f3f3f3;
+  border-top-color: #d0d0d0;
+}
+html[data-theme="light"] .git-history-header {
+  background: #ffffff;
+  color: #333;
+}
+html[data-theme="light"] .git-history-header:hover {
+  background: #e8e8e8;
+}
+html[data-theme="light"] .git-commit-item {
+  border-bottom-color: #e5e5e5;
+}
+html[data-theme="light"] .git-commit-item:hover {
+  background: #e5f1fb;
+}
+html[data-theme="light"] .git-commit-item::before {
+  background: #c8c8c8;
+}
+html[data-theme="light"] .git-commit-item::after {
+  border-color: #f3f3f3;
+}
+html[data-theme="light"] .git-commit-hash {
+  color: #666;
+}
+html[data-theme="light"] .git-commit-author {
+  color: #2e7d32;
+}
+html[data-theme="light"] .git-commit-message {
+  color: #1f2328;
+}
+html[data-theme="light"] .git-commit-section {
+  background: #f3f3f3;
+  border-color: #d0d0d0;
+}
+html[data-theme="light"] .git-commit-header {
+  color: #333;
+}
+html[data-theme="light"] .git-commit-select-all {
+  color: #555;
+  border-color: #c8c8c8;
+}
+html[data-theme="light"] .git-commit-select-all:hover {
+  background: #e8e8e8;
+  color: #000;
+  border-color: #aaa;
+}
+html[data-theme="light"] .git-commit-input {
+  background: #ffffff;
+  color: #1f2328;
+  border-color: #c8c8c8;
+}
+html[data-theme="light"] .git-commit-input:focus {
+  border-color: #0969da;
+}
+html[data-theme="light"] .git-commit-input::placeholder {
+  color: #888;
+}
+html[data-theme="light"] .git-commit-btn {
+  background: #0969da;
+  color: #fff;
+  border-color: #0969da;
+}
+html[data-theme="light"] .git-commit-btn:hover:not(:disabled) {
+  background: #0b5cad;
+  border-color: #0b5cad;
+}
+html[data-theme="light"] .git-commit-btn:disabled {
+  background: #e8e8e8;
+  color: #999;
+  border-color: #c8c8c8;
+}
+html[data-theme="light"] .git-sync-btn {
+  background: #2a4a7a;
+  color: #fff;
+  border-color: #2a4a7a;
+}
+html[data-theme="light"] .git-sync-btn:hover:not(:disabled) {
+  background: #3a5a8a;
+  border-color: #3a5a8a;
+}
+html[data-theme="light"] .git-commit-count {
+  color: #666;
+}
+html[data-theme="light"] .git-diff-pane {
+  background: #ffffff;
+}
+html[data-theme="light"] .git-diff-header {
+  background: #f3f3f3;
+  color: #333;
+  border-bottom-color: #d0d0d0;
+}
+html[data-theme="light"] .git-diff-content {
+  background: #fafafa;
+  color: #1f2328;
+}
+html[data-theme="light"] .git-diff-hunk {
+  background: #e8f1ff;
+  color: #0b4f9c;
+  border-color: #cfe0ff;
+}
+html[data-theme="light"] .git-diff-line.same {
+  color: #1f2328;
+}
+html[data-theme="light"] .git-diff-line.add {
+  background: #e6ffed;
+  color: #1a7f37;
+}
+html[data-theme="light"] .git-diff-line.del {
+  background: #ffeef0;
+  color: #b31d28;
+}
+html[data-theme="light"] .git-diff-line.meta {
+  color: #666;
+}
+html[data-theme="light"] .git-diff-lineno,
+html[data-theme="light"] .git-diff-prefix {
+  color: #888;
+}
+html[data-theme="light"] .git-diff-line.add .git-diff-lineno,
+html[data-theme="light"] .git-diff-line.del .git-diff-lineno {
+  color: #666;
+}
+html[data-theme="light"] .git-diff-line.add .git-diff-prefix {
+  color: #1a7f37;
+}
+html[data-theme="light"] .git-diff-line.del .git-diff-prefix {
+  color: #cf222e;
+}
+html[data-theme="light"] .git-file-checkbox {
+  accent-color: #0969da;
 }
