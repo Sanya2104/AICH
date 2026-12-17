@@ -536,11 +536,95 @@ function renderGitFiles() {
     item.appendChild(st);
     item.appendChild(name);
     item.appendChild(stat);
+
+    // Кнопка отката: справа от строки файла.
+    const discardBtn = document.createElement("button");
+    discardBtn.type = "button";
+    discardBtn.className = "git-file-discard-btn";
+    discardBtn.title = "Откатить изменения (вернуть к HEAD / удалить)";
+    discardBtn.setAttribute("aria-label", "Откатить изменения");
+    discardBtn.textContent = "↺";
+    discardBtn.onclick = (e) => {
+      e.stopPropagation();
+      discardGitFile(f.path, f.status);
+    };
+    item.appendChild(discardBtn);
+
     item.onclick = () => selectGitFile(f.path);
     filesEl.appendChild(item);
   }
 
   renderGitCommitSection();
+}
+
+// ─── Откат изменений файла ───
+
+async function discardGitFile(path, status) {
+  if (!currentRoot || !path) return;
+  const isUntracked = status === "?";
+  const isAdded = status === "A";
+
+  let msg;
+  if (isUntracked) {
+    msg =
+      `Удалить неотслеживаемый файл?\n\n` +
+      `${path}\n\n` +
+      `Файл не в git-индексе. Он будет удалён с диска безвозвратно.`;
+  } else if (isAdded) {
+    msg =
+      `Убрать файл из индекса и удалить с диска?\n\n` +
+      `${path}\n\n` +
+      `Файл помечен как добавленный (A). Откат удалит его из индекса и с диска.`;
+  } else {
+    msg =
+      `Откатить изменения в файле?\n\n` +
+      `${path}\n\n` +
+      `Файл будет возвращён к состоянию последнего коммита (HEAD). ` +
+      `Несохранённые изменения будут потеряны.`;
+  }
+
+  const ok = await showConfirm(msg, {
+    type: "warning",
+    title: "Откатить изменения",
+    okText: isUntracked || isAdded ? "Удалить" : "Откатить",
+  });
+  if (!ok) return;
+
+  try {
+    const res = await window.ipcCall("git-discard", {
+      root: currentRoot,
+      path,
+    });
+    if (!res.ok) {
+      showAlert("Ошибка отката:\n" + res.data, {
+        title: "Git Discard",
+        type: "error",
+      });
+      return;
+    }
+
+    if (gitSelectedPath === path) {
+      gitSelectedPath = null;
+      const diffTitleEl = document.getElementById("gitDiffTitle");
+      const diffContentEl = document.getElementById("gitDiffContent");
+      if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (diffContentEl) {
+        diffContentEl.innerHTML =
+          '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
+      }
+    }
+
+    // Синхронизировать вкладки/дерево с диском.
+    if (typeof refreshFromDisk === "function") {
+      try {
+        await refreshFromDisk([path]);
+      } catch {}
+    }
+
+    await refreshGit();
+  } catch (e) {
+    showAlert("Ошибка: " + (e.message || e));
+  }
 }
 
 async function selectGitFile(path) {
@@ -755,6 +839,7 @@ window.updateGitBadge = updateGitBadge;
 window.toggleGitHistory = toggleGitHistory;
 window.doGitCommit = doGitCommit;
 window.doGitSync = doGitSync;
+window.discardGitFile = discardGitFile;
 
 try {
   _attachRailBadge();

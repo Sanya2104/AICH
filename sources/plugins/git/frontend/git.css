@@ -129,6 +129,41 @@
   color: #c33;
 }
 
+/* Кнопка «откатить изменения» (↺) — справа от файла */
+.git-file-discard-btn {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: #888;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  transition:
+    background 0.1s ease,
+    color 0.1s ease,
+    border-color 0.1s ease,
+    transform 0.08s ease;
+}
+.git-file-discard-btn:hover {
+  background: #3a1a1a;
+  color: #e8a0a0;
+  border-color: #5a3030;
+}
+.git-file-discard-btn:active {
+  transform: scale(0.92);
+}
+.git-file-discard-btn:focus-visible {
+  outline: 2px solid #0e639c;
+  outline-offset: 1px;
+}
+
 .git-empty {
   padding: 30px 20px;
   text-align: center;
@@ -562,6 +597,20 @@ html[data-theme="light"] .git-file-stat .add {
 html[data-theme="light"] .git-file-stat .del {
   color: #cf222e;
 }
+
+html[data-theme="light"] .git-file-discard-btn {
+  color: #888;
+}
+html[data-theme="light"] .git-file-discard-btn:hover {
+  background: #ffebe9;
+  color: #cf222e;
+  border-color: #f5c2c7;
+}
+html[data-theme="light"] .git-file-discard-btn:focus-visible {
+  outline: 2px solid #0969da;
+  outline-offset: 1px;
+}
+
 html[data-theme="light"] .git-empty {
   color: #777;
 }

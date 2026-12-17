@@ -10,5 +10,12 @@
   "html": "frontend/section.html",
   "entry": "frontend/index.js",
   "backend": "backend/index.js",
-  "ipcActions": ["git-status", "git-diff", "git-log", "git-commit", "git-sync"]
+  "ipcActions": [
+    "git-status",
+    "git-diff",
+    "git-log",
+    "git-commit",
+    "git-sync",
+    "git-discard"
+  ]
 }

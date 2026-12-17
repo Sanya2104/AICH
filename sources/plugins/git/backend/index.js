@@ -1,11 +1,11 @@
 // sources/plugins/git/backend/index.js
 // Backend плагина Git — перенос sources/server/git.js.
-// Регистрирует IPC: git-status, git-diff, git-log, git-commit, git-sync.
+// Регистрирует IPC: git-status, git-diff, git-log, git-commit, git-sync, git-discard.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
-import { readFile } from "node:fs/promises";
+import { readFile, stat, unlink, rm } from "node:fs/promises";
 
 const execFileP = promisify(execFile);
 
@@ -428,6 +428,78 @@ async function gitSync(root) {
   return { ok: true, output: results.join("\n\n") };
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// git-discard: откат изменений файла до HEAD
+//   • tracked (M / D / R / staged): git reset HEAD -- path → git checkout HEAD -- path
+//   • added (A, только в индексе): reset + unlink с диска
+//   • untracked (??): unlink с диска
+// ═══════════════════════════════════════════════════════════════════
+async function gitDiscard(root, relPath) {
+  if (!root) throw new Error("Не указан корень проекта");
+  if (!relPath) throw new Error("Не указан путь файла");
+  if (!(await checkGitAvailable())) {
+    throw new Error(
+      "git не установлен в системе. Установите git и добавьте в PATH.",
+    );
+  }
+  if (!(await isGitRepo(root))) {
+    throw new Error("Проект не является git-репозиторием.");
+  }
+
+  const rootResolved = path.resolve(root);
+  const fullPath = path.resolve(rootResolved, relPath);
+  if (
+    !fullPath.startsWith(rootResolved + path.sep) &&
+    fullPath !== rootResolved
+  ) {
+    throw new Error("Путь вне проекта: " + relPath);
+  }
+
+  // 1. Снимаем staged-состояние (если файл был add'нут, но не в HEAD).
+  //    git reset HEAD -- path безопасен: не трогает рабочую копию,
+  //    только убирает файл из индекса (если он там был, но не в HEAD).
+  try {
+    await gitRun(root, ["reset", "HEAD", "--", relPath]);
+  } catch {}
+
+  // 2. Проверяем, tracked ли файл (есть в индексе / в HEAD).
+  let tracked = false;
+  try {
+    await gitRun(root, ["ls-files", "--error-unmatch", "--", relPath]);
+    tracked = true;
+  } catch {
+    tracked = false;
+  }
+
+  if (tracked) {
+    // Восстановить файл из HEAD (индекс + рабочая копия).
+    try {
+      await gitRun(root, ["checkout", "HEAD", "--", relPath]);
+    } catch (e) {
+      const errText = (e.stderr || e.message || "").trim() || String(e);
+      throw new Error("git checkout: " + errText);
+    }
+    return { ok: true, path: relPath, action: "checkout" };
+  }
+
+  // 3. Untracked (или был added и мы его только что сняли из индекса):
+  //    удаляем с диска, если существует.
+  try {
+    const s = await stat(fullPath);
+    if (s.isDirectory()) {
+      await rm(fullPath, { recursive: true, force: false });
+    } else {
+      await unlink(fullPath);
+    }
+  } catch (e) {
+    if (e.code === "ENOENT") {
+      return { ok: true, path: relPath, action: "noop" };
+    }
+    throw new Error("Не удалось удалить файл: " + (e.message || e));
+  }
+  return { ok: true, path: relPath, action: "delete" };
+}
+
 export default {
   id: "git",
   handlers: {
@@ -436,5 +508,6 @@ export default {
     "git-log": async (p) => await getGitLog(p.root),
     "git-commit": async (p) => await gitCommit(p.root, p.message, p.paths),
     "git-sync": async (p) => await gitSync(p.root),
+    "git-discard": async (p) => await gitDiscard(p.root, p.path),
   },
 };
