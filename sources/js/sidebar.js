@@ -583,6 +583,15 @@ function setupPanelResizers() {
   }
 }
 
+const scheduleRenderFileList =
+  typeof Utils !== "undefined" && typeof Utils.rafBatch === "function"
+    ? Utils.rafBatch(function () {
+        renderFileList();
+      })
+    : function () {
+        renderFileList();
+      };
+
 window.setupSidebarResizer = setupSidebarResizer;
 window.setupAgentResizer = setupAgentResizer;
 window.setupIdeSettingsResizer = setupIdeSettingsResizer;

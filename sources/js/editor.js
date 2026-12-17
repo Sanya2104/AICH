@@ -160,7 +160,13 @@ function setDirty(dirty) {
   tab.isDirty = dirty;
   updateEditorTitle();
   renderTabBar();
-  renderFileList();
+  // Дерево обновляем батчем (requestAnimationFrame). Это некритично
+  // синхронно, а при массовых изменениях (агент) — снижает нагрузку.
+  if (typeof scheduleRenderFileList === "function") {
+    scheduleRenderFileList();
+  } else {
+    renderFileList();
+  }
 }
 
 function updateContextUI() {

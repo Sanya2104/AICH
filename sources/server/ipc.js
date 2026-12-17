@@ -1,6 +1,9 @@
 // sources/server/ipc.js
 // IPC-роутер. Плагинные действия (git-*, terminal-*, logcat-*, search-*,
-// npm-*) обрабатываются через plugin-registry (tryPluginAction) до switch.
+// npm-*, smali-*) обрабатываются через plugin-registry до основного
+// dispatch. Встроенные действия — в реестре ipcHandlers (Map).
+// Каждый handler: (payload, ctx) → result. ctx: { reply, progress, appRoot }.
+// Если handler уже вызвал ctx.reply самостоятельно — возвращает { __replied: true }.
 
 import path from "path";
 import { platform } from "node:os";
@@ -44,7 +47,6 @@ import {
 } from "./plugin-registry.js";
 
 const execFileAsync = promisify(execFile);
-
 const activeJobs = new Map();
 let activeIpcCount = 0;
 
@@ -237,6 +239,316 @@ function makePluginCtx(id, progress, appRoot) {
   };
 }
 
+// ═══════════════════════════════════════════════════════════════
+// Реестр встроенных IPC-действий
+// ═══════════════════════════════════════════════════════════════
+
+const ipcHandlers = new Map();
+
+function registerIpc(action, fn) {
+  ipcHandlers.set(action, fn);
+}
+
+registerIpc("plugins-list", async () => {
+  await ensurePluginsLoaded();
+  return listPluginManifests();
+});
+
+registerIpc("plugin-file", async (payload) => {
+  await ensurePluginsLoaded();
+  const p = String(payload && payload.path ? payload.path : "").trim();
+  if (!p) throw new Error("Пустой путь");
+  return await readPluginFile(p);
+});
+
+registerIpc("pick-folder", async () => await pickFolder());
+registerIpc("pick-file", async () => await pickFile());
+
+registerIpc("close-app", async (_payload, ctx) => {
+  ctx.reply(true, { closing: true });
+  stopJobsWithProc();
+  setTimeout(() => process.exit(0), 300);
+  return { __replied: true };
+});
+
+registerIpc("register-allowed-path", async (payload) => {
+  const p = String(payload.path || "").trim();
+  if (!p) throw new Error("Пустой путь");
+  registerAllowedPath(p);
+  return { registered: true, path: path.resolve(p) };
+});
+
+registerIpc("list-files", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await listFiles(root);
+});
+
+registerIpc("read-file", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await readFileInRoot(root, payload.path);
+});
+
+registerIpc("read-image", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await readImageInRoot(root, payload.path);
+});
+
+registerIpc("read-absolute-file", async (payload) => {
+  return await readFileAbsolute(payload.path);
+});
+
+registerIpc("read-absolute-image", async (payload) => {
+  return await readImageAbsolute(payload.path);
+});
+
+registerIpc("save-absolute-file", async (payload) => {
+  return await writeFileAbsolute(payload.path, payload.content);
+});
+
+registerIpc("save-file", async (payload) => {
+  const root = await validateRoot(payload.root);
+  const relPath = payload.path;
+  if (!relPath) throw new Error("Не указан путь для save-file");
+  const fullPath = resolveInsideRoot(root, relPath);
+  await mkdir(path.dirname(fullPath), { recursive: true });
+  const content = String(payload.content ?? "");
+  const byteLen = Buffer.byteLength(content, "utf-8");
+  if (byteLen > MAX_SAVE_BYTES) {
+    throw new Error(
+      `Содержимое слишком большое: ${(byteLen / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
+    );
+  }
+  await writeFile(fullPath, content, "utf-8");
+  return { saved: true, path: relPath, size: byteLen };
+});
+
+registerIpc("fs-mkdir", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await fsMkdirInRoot(root, payload.path);
+});
+
+registerIpc("fs-create-file", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await fsCreateFileInRoot(root, payload.path, payload.content || "");
+});
+
+registerIpc("fs-rename", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await fsRenameInRoot(root, payload.from, payload.to);
+});
+
+registerIpc("fs-delete", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await fsDeleteInRoot(root, payload.path);
+});
+
+registerIpc("fs-copy", async (payload) => {
+  const root = await validateRoot(payload.root);
+  return await fsCopyInRoot(root, payload.from, payload.to);
+});
+
+registerIpc("watch-project", async (payload, ctx) => {
+  const root = await validateRoot(payload.root);
+  startProjectWatcher(ctx.webview, root);
+  return { watching: true, root };
+});
+
+registerIpc("unwatch-project", async () => {
+  stopProjectWatcher();
+  return { watching: false };
+});
+
+registerIpc("summarize-chat", async (payload) => {
+  return await summarizeChat(
+    payload.messages || [],
+    payload.preferredProvider || null,
+    {
+      disabledProviders: payload.disabledProviders || [],
+      freeLlmApi: payload.freeLlmApi || null,
+    },
+  );
+});
+
+registerIpc("is-self-edit", async (payload, ctx) => {
+  const isSelf =
+    payload.root && path.resolve(payload.root) === path.resolve(ctx.appRoot);
+  return { isSelf: !!isSelf, appRoot: ctx.appRoot };
+});
+
+registerIpc("restart-app", async (_payload, ctx) => {
+  ctx.reply(true, { restarting: true });
+  stopJobsWithProc();
+  setTimeout(() => {
+    try {
+      const isPkg = typeof process.pkg !== "undefined";
+      const isSEA = !!(process.versions && process.versions.sea);
+      const args = isPkg || isSEA ? [] : process.argv.slice(1);
+      const child = spawn(process.execPath, args, {
+        detached: true,
+        stdio: "ignore",
+        cwd: process.cwd(),
+        windowsHide: false,
+      });
+      child.on("spawn", () => {
+        setTimeout(() => process.exit(0), 200);
+      });
+      child.on("error", (e) => {
+        console.error("Restart spawn failed:", e);
+        setTimeout(() => process.exit(0), 1000);
+      });
+      child.unref();
+    } catch (e) {
+      console.error("Restart spawn failed:", e);
+      setTimeout(() => process.exit(0), 1000);
+    }
+  }, 300);
+  return { __replied: true };
+});
+
+registerIpc("ask-ai", async (payload, ctx) => {
+  const job = { controller: new AbortController() };
+  activeJobs.set(ctx.id, job);
+  try {
+    return await askAI(
+      payload.prompt,
+      payload.code,
+      payload.filePath,
+      job.controller.signal,
+      payload.preferredProvider || null,
+      {
+        thinking: !!payload.thinking,
+        disabledProviders: payload.disabledProviders || [],
+        freeLlmApi: payload.freeLlmApi || null,
+      },
+    );
+  } finally {
+    activeJobs.delete(ctx.id);
+  }
+});
+
+registerIpc("analyze-project", async (payload, ctx) => {
+  const job = { controller: new AbortController() };
+  activeJobs.set(ctx.id, job);
+  try {
+    return await analyzeProject(
+      payload.root,
+      payload.prompt,
+      ctx.progress,
+      job.controller.signal,
+      payload.preferredProvider || null,
+      {
+        thinking: !!payload.thinking,
+        disabledProviders: payload.disabledProviders || [],
+        freeLlmApi: payload.freeLlmApi || null,
+      },
+    );
+  } finally {
+    activeJobs.delete(ctx.id);
+  }
+});
+
+registerIpc("analyze-project-full", async (payload, ctx) => {
+  const job = { controller: new AbortController() };
+  activeJobs.set(ctx.id, job);
+  try {
+    return await analyzeProjectFull(
+      payload.root,
+      payload.prompt,
+      ctx.progress,
+      job.controller.signal,
+      payload.preferredProvider || null,
+      {
+        thinking: !!payload.thinking,
+        disabledProviders: payload.disabledProviders || [],
+        freeLlmApi: payload.freeLlmApi || null,
+      },
+    );
+  } finally {
+    activeJobs.delete(ctx.id);
+  }
+});
+
+registerIpc("cancel-analysis", async () => {
+  for (const job of activeJobs.values()) {
+    try {
+      job.controller.abort();
+    } catch {}
+  }
+  activeJobs.clear();
+  return { cancelled: true };
+});
+
+registerIpc("agent-step", async (payload, ctx) => {
+  const job = { controller: new AbortController() };
+  activeJobs.set(ctx.id, job);
+  try {
+    return await agentStep(
+      payload.root,
+      payload.history,
+      payload.preferredProvider || null,
+      job.controller.signal,
+      {
+        thinking: !!payload.thinking,
+        task: payload.task,
+        taskKind: payload.taskKind || "modify",
+        disabledProviders: payload.disabledProviders || [],
+        freeLlmApi: payload.freeLlmApi || null,
+      },
+    );
+  } finally {
+    activeJobs.delete(ctx.id);
+  }
+});
+
+registerIpc("agent-execute", async (payload, ctx) => {
+  const job = { controller: new AbortController() };
+  activeJobs.set(ctx.id, job);
+  try {
+    return await agentExecute(
+      payload.root,
+      payload.toolAction,
+      ctx.appRoot,
+      job.controller.signal,
+      payload.history,
+      payload.readFragments,
+    );
+  } finally {
+    activeJobs.delete(ctx.id);
+  }
+});
+
+registerIpc("selftest", async (payload) => {
+  const { runSelftest, formatSelftest } = await import("./selftest.js");
+  const report = await runSelftest({
+    only: payload && payload.only ? String(payload.only) : null,
+  });
+  return { ...report, text: formatSelftest(report) };
+});
+
+registerIpc("providers-status", async (payload) => {
+  const customFree = payload && payload.freeLlmApi;
+  return getProviderStatusList({ freeLlmApi: customFree || null });
+});
+
+registerIpc("providers-ping", async (payload) => {
+  const customFree = payload && payload.freeLlmApi;
+  return await pingAllProviders({ freeLlmApi: customFree || null });
+});
+
+registerIpc("ai-logs-get", async (payload) => {
+  const limit = payload && payload.limit ? Number(payload.limit) : 200;
+  return { logs: getAILogs(limit) };
+});
+
+registerIpc("ai-logs-clear", async () => {
+  clearAILogs();
+  return { cleared: true };
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Диспетчер
+// ═══════════════════════════════════════════════════════════════
+
 async function processIpcMessage(req, webview, appRoot) {
   const { id, action, payload } = req;
 
@@ -250,7 +562,10 @@ async function processIpcMessage(req, webview, appRoot) {
   }
   activeIpcCount++;
 
+  let replied = false;
   const reply = (ok, data) => {
+    if (replied) return;
+    replied = true;
     try {
       webview.evaluateScript(
         `window.onIpcResponse && window.onIpcResponse(${id}, ${ok}, ${JSON.stringify(data ?? null)})`,
@@ -268,9 +583,10 @@ async function processIpcMessage(req, webview, appRoot) {
   };
 
   try {
+    // Плагинные действия
     if (hasPluginAction(action)) {
-      const ctx = makePluginCtx(id, progress, appRoot);
-      const pres = await tryPluginAction(action, payload || {}, ctx);
+      const pctx = makePluginCtx(id, progress, appRoot);
+      const pres = await tryPluginAction(action, payload || {}, pctx);
       if (pres.handled) {
         if (pres.ok) {
           reply(true, pres.result);
@@ -281,305 +597,19 @@ async function processIpcMessage(req, webview, appRoot) {
       }
     }
 
-    let result;
-    switch (action) {
-      case "plugins-list":
-        await ensurePluginsLoaded();
-        result = listPluginManifests();
-        break;
-      case "plugin-file": {
-        await ensurePluginsLoaded();
-        const p = String(payload && payload.path ? payload.path : "").trim();
-        if (!p) throw new Error("Пустой путь");
-        result = await readPluginFile(p);
-        break;
-      }
-      case "pick-folder":
-        result = await pickFolder();
-        break;
-      case "pick-file":
-        result = await pickFile();
-        break;
-      case "close-app":
-        reply(true, { closing: true });
-        stopJobsWithProc();
-        setTimeout(() => process.exit(0), 300);
-        return;
-      case "register-allowed-path": {
-        const p = String(payload.path || "").trim();
-        if (!p) throw new Error("Пустой путь");
-        registerAllowedPath(p);
-        result = { registered: true, path: path.resolve(p) };
-        break;
-      }
-      case "list-files": {
-        const root = await validateRoot(payload.root);
-        result = await listFiles(root);
-        break;
-      }
-      case "read-file": {
-        const root = await validateRoot(payload.root);
-        result = await readFileInRoot(root, payload.path);
-        break;
-      }
-      case "read-image": {
-        const root = await validateRoot(payload.root);
-        result = await readImageInRoot(root, payload.path);
-        break;
-      }
-      case "read-absolute-file":
-        result = await readFileAbsolute(payload.path);
-        break;
-      case "read-absolute-image":
-        result = await readImageAbsolute(payload.path);
-        break;
-      case "save-absolute-file":
-        result = await writeFileAbsolute(payload.path, payload.content);
-        break;
-      case "save-file": {
-        const root = await validateRoot(payload.root);
-        const relPath = payload.path;
-        if (!relPath) throw new Error("Не указан путь для save-file");
-        const fullPath = resolveInsideRoot(root, relPath);
-        await mkdir(path.dirname(fullPath), { recursive: true });
-        const content = String(payload.content ?? "");
-        const byteLen = Buffer.byteLength(content, "utf-8");
-        if (byteLen > MAX_SAVE_BYTES) {
-          throw new Error(
-            `Содержимое слишком большое: ${(byteLen / 1024 / 1024).toFixed(1)} MB (макс ${(MAX_SAVE_BYTES / 1024 / 1024).toFixed(0)} MB)`,
-          );
-        }
-        await writeFile(fullPath, content, "utf-8");
-        result = { saved: true, path: relPath, size: byteLen };
-        break;
-      }
-      case "fs-mkdir": {
-        const root = await validateRoot(payload.root);
-        result = await fsMkdirInRoot(root, payload.path);
-        break;
-      }
-      case "fs-create-file": {
-        const root = await validateRoot(payload.root);
-        result = await fsCreateFileInRoot(
-          root,
-          payload.path,
-          payload.content || "",
-        );
-        break;
-      }
-      case "fs-rename": {
-        const root = await validateRoot(payload.root);
-        result = await fsRenameInRoot(root, payload.from, payload.to);
-        break;
-      }
-      case "fs-delete": {
-        const root = await validateRoot(payload.root);
-        result = await fsDeleteInRoot(root, payload.path);
-        break;
-      }
-      case "fs-copy": {
-        const root = await validateRoot(payload.root);
-        result = await fsCopyInRoot(root, payload.from, payload.to);
-        break;
-      }
-      case "watch-project": {
-        const root = await validateRoot(payload.root);
-        startProjectWatcher(webview, root);
-        result = { watching: true, root };
-        break;
-      }
-      case "unwatch-project":
-        stopProjectWatcher();
-        result = { watching: false };
-        break;
-      case "summarize-chat":
-        result = await summarizeChat(
-          payload.messages || [],
-          payload.preferredProvider || null,
-          {
-            disabledProviders: payload.disabledProviders || [],
-            freeLlmApi: payload.freeLlmApi || null,
-          },
-        );
-        break;
-      case "is-self-edit": {
-        const isSelf =
-          payload.root && path.resolve(payload.root) === path.resolve(appRoot);
-        result = { isSelf: !!isSelf, appRoot };
-        break;
-      }
-      case "restart-app": {
-        reply(true, { restarting: true });
-        stopJobsWithProc();
-        setTimeout(() => {
-          try {
-            const isPkg = typeof process.pkg !== "undefined";
-            const isSEA = !!(process.versions && process.versions.sea);
-            const args = isPkg || isSEA ? [] : process.argv.slice(1);
-            const child = spawn(process.execPath, args, {
-              detached: true,
-              stdio: "ignore",
-              cwd: process.cwd(),
-              windowsHide: false,
-            });
-            child.on("spawn", () => {
-              setTimeout(() => process.exit(0), 200);
-            });
-            child.on("error", (e) => {
-              console.error("Restart spawn failed:", e);
-              setTimeout(() => process.exit(0), 1000);
-            });
-            child.unref();
-          } catch (e) {
-            console.error("Restart spawn failed:", e);
-            setTimeout(() => process.exit(0), 1000);
-          }
-        }, 300);
-        return;
-      }
-      case "ask-ai": {
-        const job = { controller: new AbortController() };
-        activeJobs.set(id, job);
-        try {
-          result = await askAI(
-            payload.prompt,
-            payload.code,
-            payload.filePath,
-            job.controller.signal,
-            payload.preferredProvider || null,
-            {
-              thinking: !!payload.thinking,
-              disabledProviders: payload.disabledProviders || [],
-              freeLlmApi: payload.freeLlmApi || null,
-            },
-          );
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "analyze-project": {
-        const job = { controller: new AbortController() };
-        activeJobs.set(id, job);
-        try {
-          result = await analyzeProject(
-            payload.root,
-            payload.prompt,
-            progress,
-            job.controller.signal,
-            payload.preferredProvider || null,
-            {
-              thinking: !!payload.thinking,
-              disabledProviders: payload.disabledProviders || [],
-              freeLlmApi: payload.freeLlmApi || null,
-            },
-          );
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "analyze-project-full": {
-        const job = { controller: new AbortController() };
-        activeJobs.set(id, job);
-        try {
-          result = await analyzeProjectFull(
-            payload.root,
-            payload.prompt,
-            progress,
-            job.controller.signal,
-            payload.preferredProvider || null,
-            {
-              thinking: !!payload.thinking,
-              disabledProviders: payload.disabledProviders || [],
-              freeLlmApi: payload.freeLlmApi || null,
-            },
-          );
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "cancel-analysis":
-        for (const job of activeJobs.values()) {
-          try {
-            job.controller.abort();
-          } catch {}
-        }
-        activeJobs.clear();
-        result = { cancelled: true };
-        break;
-      case "agent-step": {
-        const job = { controller: new AbortController() };
-        activeJobs.set(id, job);
-        try {
-          result = await agentStep(
-            payload.root,
-            payload.history,
-            payload.preferredProvider || null,
-            job.controller.signal,
-            {
-              thinking: !!payload.thinking,
-              task: payload.task,
-              taskKind: payload.taskKind || "modify",
-              disabledProviders: payload.disabledProviders || [],
-              freeLlmApi: payload.freeLlmApi || null,
-            },
-          );
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "agent-execute": {
-        const job = { controller: new AbortController() };
-        activeJobs.set(id, job);
-        try {
-          result = await agentExecute(
-            payload.root,
-            payload.toolAction,
-            appRoot,
-            job.controller.signal,
-            payload.history,
-            payload.readFragments,
-          );
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "selftest": {
-        const { runSelftest, formatSelftest } = await import("./selftest.js");
-        const report = await runSelftest({
-          only: payload && payload.only ? String(payload.only) : null,
-        });
-        result = { ...report, text: formatSelftest(report) };
-        break;
-      }
-      case "providers-status": {
-        const customFree = payload && payload.freeLlmApi;
-        result = getProviderStatusList({ freeLlmApi: customFree || null });
-        break;
-      }
-      case "providers-ping": {
-        const customFree = payload && payload.freeLlmApi;
-        result = await pingAllProviders({ freeLlmApi: customFree || null });
-        break;
-      }
-      case "ai-logs-get": {
-        const limit = payload && payload.limit ? Number(payload.limit) : 200;
-        result = { logs: getAILogs(limit) };
-        break;
-      }
-      case "ai-logs-clear": {
-        clearAILogs();
-        result = { cleared: true };
-        break;
-      }
-      default:
-        throw new Error("Unknown action: " + action);
+    // Встроенные действия
+    const handler = ipcHandlers.get(action);
+    if (!handler) {
+      throw new Error("Unknown action: " + action);
     }
-    reply(true, result);
+
+    const ctx = { reply, progress, appRoot, webview, id };
+    const result = await handler(payload || {}, ctx);
+    if (result && result.__replied) {
+      // reply уже вызван изнутри
+    } else {
+      reply(true, result);
+    }
   } catch (e) {
     reply(false, String(e.message || e));
   } finally {

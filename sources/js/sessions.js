@@ -4,7 +4,13 @@
 
 function renderSessionsList() {
   if (!sessionsListEl) return;
-  const sessions = loadSessions().sort((a, b) => b.updatedAt - a.updatedAt);
+  const sessions = loadSessions().map(s => {
+    // ensure each session has its own cache object
+    if (!s.cache) {
+      s.cache = {};
+    }
+    return s;
+  }).sort((a, b) => b.updatedAt - a.updatedAt);
   sessionsListEl.innerHTML = "";
   if (!sessions.length) {
     sessionsListEl.innerHTML = '<div class="sessions-empty">Нет сессий</div>';

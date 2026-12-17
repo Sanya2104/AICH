@@ -701,9 +701,14 @@ async function checkBoot(r) {
     bad.length === 0,
     bad.slice(0, 3).join(" | "),
   );
+  const ideSettingsFiles = [
+    "ide-settings-core.js",
+    "ide-settings-ui.js",
+  ].filter((f) => !fs.existsSync(path.join(APP_ROOT, "sources", "js", f)));
   g.check(
-    "динамический рендер настроек ИИ",
-    fs.existsSync(path.join(APP_ROOT, "sources", "js", "ide-settings.js")),
+    "рендер настроек ИИ (core + ui)",
+    ideSettingsFiles.length === 0,
+    ideSettingsFiles.length ? "не найдены: " + ideSettingsFiles.join(", ") : "",
   );
 }
 

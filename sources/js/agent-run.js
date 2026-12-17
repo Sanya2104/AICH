@@ -1,15 +1,14 @@
 // sources/js/agent-run.js
-// Цикл агента: retry, самокоррекция, обрезка контекста,
-// защита от зацикливания и пустых done.
-// Хелперы контекста/истории (trimHistoryForModel, buildPriorAgentContext,
-// describeLastAction, _shortHash, _hashPatches) — в agent-context.js.
-
-// ─── Утилиты state ───
-
-function _disabledProvidersArray() {
-  const arr = window.ideSettings?.disabledProviders;
-  return Array.isArray(arr) ? arr.slice() : [];
-}
+// Оркестратор цикла агента: retry, самокоррекция, обрезка контекста,
+// выполнение действий (apply_patch / write_file / run_shell / …).
+//
+// Вынесено в отдельные файлы:
+//   • agent-run-queue.js  — очередь доп. сообщений пользователя
+//   • agent-run-guards.js — лимиты, пинки, loop detection, isRefusalMessage
+//   • agent-context.js    — buildPriorAgentContext, describeLastAction
+//
+// Общее состояние цикла (шаги, счётчики, история, флаги) живёт в объекте
+// `ctx`, чтобы guards/queue могли его мутировать.
 
 function findResumableAgentState() {
   for (let i = chatHistory.length - 1; i >= 0; i--) {
@@ -29,15 +28,6 @@ function markAllResumableStatesAs(status) {
   }
 }
 
-// ─── Классификация типа задачи ───
-// От неё зависит поведение агента: на "привет" / "какая погода?" агент НЕ
-// должен читать файлы проекта. На "добавь кнопку" — должен.
-//
-// Эвристика:
-//   • "вопросные" стартовые слова → question
-//   • модифицирующие глаголы → modify
-//   • по умолчанию → question (безопаснее: не заставлять агента менять код)
-
 const _TASK_QUESTION_START_RE =
   /^(как|что|зачем|почему|где|когда|кто|какой|какая|какое|какие|сколько|можно\s+ли|стоит\s+ли|помоги\s+понять|объясни|расскажи|help|how|what|why|where|when|who|which|can\s+you|could\s+you|please\s+explain)/i;
 
@@ -49,7 +39,6 @@ function _classifyTaskKind(task) {
   if (!t) return "modify";
   if (_TASK_QUESTION_START_RE.test(t)) return "question";
   if (_TASK_MODIFY_RE.test(t)) return "modify";
-  // Короткий вопрос без модифицирующих глаголов → question
   return "question";
 }
 
@@ -60,10 +49,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     resumeState.task &&
     resumeState.history.length > 0;
 
-  // Тип задачи (см. _classifyTaskKind). От него зависят:
-  //   • формулировка task-напоминания в agent.js;
-  //   • лимиты пинков (для question — снижены);
-  //   • реакция на "не могу" (для question — валидный ответ, не отказ).
   const taskKind = _classifyTaskKind(task);
   const isQuestionTask = taskKind === "question";
 
@@ -73,8 +58,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     markAllResumableStatesAs("abandoned");
   }
 
-  // ВАЖНО: agentRunning выставляем ДО setBusy(true), чтобы setBusy разрешил
-  // ввод в chatInput во время работы агента (для очереди доп. сообщений).
   agentRunning = true;
   setBusy(true);
 
@@ -95,107 +78,148 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     if (idx >= 0) replaceMessageAt(idx, assistantMsg);
   };
 
-  let stopReason = null;
-  let lastProvider = "";
-  let lastProviderName = "";
-  let lastModel = "";
+  // ─── Setup limits & context ───
+  const autoApprove = getAutoApprove();
+  const HARD_LIMIT = getAgentHardLimit();
+  const TIME_BUDGET_MS = Math.max(
+    300_000,
+    Math.min(5_400_000, HARD_LIMIT * 60_000),
+  );
+  const RECON_STEPS = 5;
+  const MAX_RETRY_PER_ACTION = 3;
+  const MAX_CONSECUTIVE_ERRORS = 15;
+  const MAX_STEP_RETRIES = 4;
+  const MAX_FRAGMENT_READS = 8;
+  const MAX_TOTAL_READS = 20;
+  const IDLE_LIMIT = 14;
+  const MAX_NUDGES = 12;
+  const MAX_EMPTY_DONE_NUDGES = 3;
+  const DUPLICATE_READ_PROMPT_AT = 2;
+  const MAX_STEPS_WITHOUT_WRITE = 10;
 
-  let history = [];
-  let step = 0;
-  let writesPerformed = 0;
-  let readFragments = new Set();
-  let fileReadCount = {};
-  const changedFiles = new Set();
-  let lastToolAction = null;
+  const effectiveMaxNudges = isQuestionTask ? 3 : MAX_NUDGES;
+  const effectiveIdleLimit = isQuestionTask ? 6 : IDLE_LIMIT;
+  const effectiveMaxStepsWithoutWrite = isQuestionTask
+    ? 1000
+    : MAX_STEPS_WITHOUT_WRITE;
+  const effectiveMaxTotalReads = isQuestionTask ? 1000 : MAX_TOTAL_READS;
+
+  const startedAt = Date.now();
+  const fileMap = currentFiles
+    .slice(0, 60)
+    .map((f) => f.path)
+    .join("\n");
+  const fileMapBlock = currentFiles.length
+    ? `\n\nФайлы проекта (${currentFiles.length}${currentFiles.length > 60 ? ", первые 60" : ""}):\n${fileMap}`
+    : '\n\n(Проект пуст — начни с list_dir("."))';
+
+  const priorContext = buildPriorAgentContext();
+
+  let projectMetaBlock = "";
+  try {
+    const npmRes = await window.ipcCall("npm-scripts-list", {
+      root: currentRoot,
+    });
+    if (npmRes.ok && npmRes.data) {
+      const d = npmRes.data;
+      const lines = [];
+      if (d.packageManager)
+        lines.push(`Пакетный менеджер: ${d.packageManager}`);
+      const scripts = Array.isArray(d.scripts) ? d.scripts : [];
+      if (scripts.length) {
+        const pm = d.packageManager || "npm";
+        lines.push(
+          `npm-скрипты (запускай через run_shell: "${pm} run <name>"):`,
+        );
+        for (const s of scripts.slice(0, 20)) {
+          lines.push(`  • ${s.name} → ${s.command}`);
+        }
+        if (scripts.length > 20) {
+          lines.push(`  … и ещё ${scripts.length - 20}`);
+        }
+      } else if (d.found) {
+        lines.push("В package.json нет npm-скриптов.");
+      }
+      if (lines.length) {
+        projectMetaBlock =
+          "\n\n📦 СВЕДЕНИЯ О ПРОЕКТЕ (используй для проверки/сборки):\n" +
+          lines.join("\n");
+      }
+    }
+  } catch {}
+
+  // ─── ctx: общее мутабельное состояние ───
+  const ctx = {
+    // Задача
+    task,
+    taskKind,
+    isQuestionTask,
+    // История
+    history: [],
+    // Счётчики/состояние
+    step: 0,
+    writesPerformed: 0,
+    readFragments: new Set(),
+    fileReadCount: {},
+    changedFiles: new Set(),
+    lastToolAction: null,
+    stopReason: null,
+    lastProvider: "",
+    lastProviderName: "",
+    lastModel: "",
+    nudgeCount: 0,
+    emptyDoneNudgeCount: 0,
+    idleStreak: 0,
+    consecutiveErrors: 0,
+    stepRetries: 0,
+    sameContentNudgeUsed: false,
+    totalReads: 0,
+    duplicateReadStreak: 0,
+    stepsWithoutWrite: 0,
+    retryByKey: {},
+    recentKeys: [],
+    // Лимиты
+    autoApprove,
+    HARD_LIMIT,
+    TIME_BUDGET_MS,
+    RECON_STEPS,
+    MAX_RETRY_PER_ACTION,
+    MAX_CONSECUTIVE_ERRORS,
+    MAX_STEP_RETRIES,
+    MAX_FRAGMENT_READS,
+    MAX_TOTAL_READS,
+    IDLE_LIMIT,
+    MAX_NUDGES,
+    MAX_EMPTY_DONE_NUDGES,
+    DUPLICATE_READ_PROMPT_AT,
+    MAX_STEPS_WITHOUT_WRITE,
+    effectiveMaxNudges,
+    effectiveIdleLimit,
+    effectiveMaxStepsWithoutWrite,
+    effectiveMaxTotalReads,
+    startedAt,
+    disabledProviders: Utils.getDisabledProvidersArray(),
+    freeLlmApi: getFreeLlmApiConfig(),
+    // Инфраструктура
+    updateLog: updateAgentLog,
+  };
 
   try {
-    const autoApprove = getAutoApprove();
-    const HARD_LIMIT = getAgentHardLimit();
-    const TIME_BUDGET_MS = Math.max(
-      300_000,
-      Math.min(5_400_000, HARD_LIMIT * 60_000),
-    );
-    const RECON_STEPS = 5;
-    const MAX_RETRY_PER_ACTION = 3;
-    const MAX_CONSECUTIVE_ERRORS = 15;
-    const MAX_STEP_RETRIES = 4;
-    const MAX_FRAGMENT_READS = 8;
-    const MAX_TOTAL_READS = 20;
-    const IDLE_LIMIT = 14;
-    const MAX_NUDGES = 12;
-    const MAX_EMPTY_DONE_NUDGES = 3;
-    const DUPLICATE_READ_PROMPT_AT = 2;
-    const MAX_STEPS_WITHOUT_WRITE = 10;
-
-    // Эффективные лимиты для question-задач: агент отвечает на вопрос
-    // ("привет", "какая погода?"), не должен упорно читать файлы и получать
-    // 12 пинков "используй apply_patch".
-    const effectiveMaxNudges = isQuestionTask ? 3 : MAX_NUDGES;
-    const effectiveIdleLimit = isQuestionTask ? 6 : IDLE_LIMIT;
-    const effectiveMaxStepsWithoutWrite = isQuestionTask
-      ? 1000
-      : MAX_STEPS_WITHOUT_WRITE;
-    const effectiveMaxTotalReads = isQuestionTask ? 1000 : MAX_TOTAL_READS;
-
-    const startedAt = Date.now();
-    const fileMap = currentFiles
-      .slice(0, 60)
-      .map((f) => f.path)
-      .join("\n");
-    const fileMapBlock = currentFiles.length
-      ? `\n\nФайлы проекта (${currentFiles.length}${currentFiles.length > 60 ? ", первые 60" : ""}):\n${fileMap}`
-      : '\n\n(Проект пуст — начни с list_dir("."))';
-
-    const priorContext = buildPriorAgentContext();
-
-    let projectMetaBlock = "";
-    try {
-      const npmRes = await window.ipcCall("npm-scripts-list", {
-        root: currentRoot,
-      });
-      if (npmRes.ok && npmRes.data) {
-        const d = npmRes.data;
-        const lines = [];
-        if (d.packageManager)
-          lines.push(`Пакетный менеджер: ${d.packageManager}`);
-        const scripts = Array.isArray(d.scripts) ? d.scripts : [];
-        if (scripts.length) {
-          const pm = d.packageManager || "npm";
-          lines.push(
-            `npm-скрипты (запускай через run_shell: "${pm} run <name>"):`,
-          );
-          for (const s of scripts.slice(0, 20)) {
-            lines.push(`  • ${s.name} → ${s.command}`);
-          }
-          if (scripts.length > 20) {
-            lines.push(`  … и ещё ${scripts.length - 20}`);
-          }
-        } else if (d.found) {
-          lines.push("В package.json нет npm-скриптов.");
-        }
-        if (lines.length) {
-          projectMetaBlock =
-            "\n\n📦 СВЕДЕНИЯ О ПРОЕКТЕ (используй для проверки/сборки):\n" +
-            lines.join("\n");
-        }
-      }
-    } catch {}
-
+    // ─── Resume vs fresh: заполняем ctx.history ───
     if (resume) {
-      history = resumeState.history.slice();
-      step = 0;
-      writesPerformed = Number(resumeState.writesPerformed) || 0;
-      readFragments = new Set(
+      ctx.history = resumeState.history.slice();
+      ctx.writesPerformed = Number(resumeState.writesPerformed) || 0;
+      ctx.readFragments = new Set(
         Array.isArray(resumeState.readFragments)
           ? resumeState.readFragments
           : [],
       );
-      fileReadCount = { ...(resumeState.fileReadCount || {}) };
+      ctx.fileReadCount = { ...(resumeState.fileReadCount || {}) };
       if (Array.isArray(resumeState.changedFiles)) {
-        for (const p of resumeState.changedFiles) changedFiles.add(p);
+        for (const p of resumeState.changedFiles) ctx.changedFiles.add(p);
       }
 
-      const changedList = [...changedFiles];
+      const changedList = [...ctx.changedFiles];
       const filesNote = changedList.length
         ? `\nУЖЕ ИЗМЕНЕНЫ ФАЙЛЫ: ${changedList.join(", ")}. Не переделывай их, если не требуется.`
         : "";
@@ -207,7 +231,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           `НЕ считай это зацикливанием. Продолжай с того же места.`
         : "";
 
-      history.push({
+      ctx.history.push({
         role: "user",
         content:
           `▶️ ПРОДОЛЖЕНИЕ ПОСЛЕ СБОЯ («${resumeState.stopReason || "?"}»).\n` +
@@ -224,13 +248,13 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     } else {
       const mem = window._agentSessionMemory;
       if (mem && mem.sessionId === currentSessionId) {
-        readFragments = new Set(
+        ctx.readFragments = new Set(
           Array.isArray(mem.readFragments) ? mem.readFragments : [],
         );
-        fileReadCount = { ...(mem.fileReadCount || {}) };
+        ctx.fileReadCount = { ...(mem.fileReadCount || {}) };
       }
 
-      history = [
+      ctx.history = [
         {
           role: "user",
           content:
@@ -244,170 +268,45 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       ];
     }
 
-    let finished = false;
-    let nudgeCount = 0;
-    let emptyDoneNudgeCount = 0;
-    let idleStreak = 0;
-    let consecutiveErrors = 0;
-    let stepRetries = 0;
-    let sameContentNudgeUsed = false;
-    let totalReads = 0;
-    let duplicateReadStreak = 0;
-    let stepsWithoutWrite = 0;
-    const retryByKey = {};
-    const recentKeys = [];
-    const disabledProviders = _disabledProvidersArray();
-    const freeLlmApi = getFreeLlmApiConfig();
+    // ─── Основной цикл ───
+    while (true) {
+      // 1. Очередь доп. сообщений
+      drainAgentMessageQueue(ctx);
 
-    while (!finished) {
-      // ─── Вытягиваем из очереди доп. сообщения пользователя, отправленные
-      //     во время работы агента, и инжектируем их в history.
-      //     Это происходит ПЕРЕД запросом к модели на текущем шаге, чтобы
-      //     модель увидела новую информацию и учла её в планировании.
-      if (
-        Array.isArray(window.agentMessageQueue) &&
-        window.agentMessageQueue.length
-      ) {
-        for (const q of window.agentMessageQueue) {
-          history.push({
-            role: "user",
-            content: `📨 ДОПОЛНЕНИЕ ОТ ПОЛЬЗОВАТЕЛЯ (получено во время твоей работы; учти в своих дальнейших действиях и планах):\n${q.text}`,
-          });
-          // Снимаем с сообщения в chatHistory пометку «в очереди»
-          if (q.msgRef) {
-            q.msgRef.isQueued = false;
-            const qIdx = chatHistory.indexOf(q.msgRef);
-            if (qIdx >= 0) replaceMessageAt(qIdx, q.msgRef);
-          }
-          updateAgentLog(
-            `📨 Получено доп. сообщение: "${String(q.text).slice(0, 80)}"`,
-          );
-        }
-        window.agentMessageQueue.length = 0;
-      }
+      // 2. Guards (лимиты + пинки + loop detection)
+      if (checkHardLimits(ctx)) break;
 
-      if (step >= HARD_LIMIT) {
-        stopReason = `Достигнут потолок шагов (${HARD_LIMIT}).`;
-        break;
-      }
-      if (Date.now() - startedAt > TIME_BUDGET_MS) {
-        stopReason = `Таймаут агента (${Math.round(TIME_BUDGET_MS / 60000)} мин).`;
-        break;
-      }
-      if (consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
-        stopReason = `Агент получил ${consecutiveErrors} ошибок подряд без успеха.`;
-        break;
-      }
+      let g;
+      g = guardStepsWithoutWrite(ctx);
+      if (g === "continue") continue;
+      if (g === "stop") break;
 
-      // Пинки "шагов без записи" — только для modify-задач.
-      if (
-        stepsWithoutWrite >= effectiveMaxStepsWithoutWrite &&
-        writesPerformed === 0
-      ) {
-        if (nudgeCount < effectiveMaxNudges) {
-          nudgeCount++;
-          updateAgentLog(
-            `⚠️ ${stepsWithoutWrite} шагов без записи. Требую план + действие. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
-          );
-          history.push({
-            role: "user",
-            content:
-              `🚨 Ты сделал ${stepsWithoutWrite} шагов (read/grep/list_dir) и НЕ СДЕЛАЛ НИ ОДНОГО ИЗМЕНЕНИЯ.\n\n` +
-              `СЕЙЧАС ЖЕ:\n` +
-              `1. В reasoning сформулируй КОРОТКИЙ ПЛАН: какие файлы менять и что именно (1–2 предложения на файл).\n` +
-              `2. Следующим действием вызови apply_patch или write_file для ПЕРВОГО пункта плана.\n` +
-              `3. Если задача требует только чтения — верни done с ответом.\n\n` +
-              `НЕ ЧИТАЙ БОЛЬШЕ ФАЙЛОВ. У тебя уже достаточно информации в контексте.`,
-          });
-          stepsWithoutWrite = 0;
-          recentKeys.length = 0;
-          continue;
-        } else {
-          stopReason = `Агент ${stepsWithoutWrite} шагов не делал изменений.`;
-          break;
-        }
-      }
+      g = guardTotalReads(ctx);
+      if (g === "continue") continue;
+      if (g === "stop") break;
 
-      if (totalReads >= effectiveMaxTotalReads && writesPerformed === 0) {
-        if (nudgeCount < effectiveMaxNudges) {
-          nudgeCount++;
-          updateAgentLog(
-            `⚠️ Прочитано ${totalReads} фрагментов. Требую действие. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
-          );
-          history.push({
-            role: "user",
-            content: `🚨 Ты прочитал уже ${totalReads} фрагментов и до сих пор НЕ СДЕЛАЛ НИ ОДНОГО ИЗМЕНЕНИЯ. ХВАТИТ ЧИТАТЬ. СЕЙЧАС ЖЕ используй apply_patch или write_file. Если задача требует только чтения — верни done с ответом.`,
-          });
-          totalReads = 0;
-          recentKeys.length = 0;
-          continue;
-        } else {
-          stopReason = `Агент прочитал ${totalReads} фрагментов, но ничего не изменил.`;
-          break;
-        }
-      }
+      g = guardIdleStreak(ctx);
+      if (g === "continue") continue;
+      if (g === "stop") break;
 
-      if (idleStreak >= effectiveIdleLimit) {
-        if (nudgeCount < effectiveMaxNudges) {
-          nudgeCount++;
-          updateAgentLog(
-            `⚠️ ${idleStreak} шагов без изменений. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
-          );
-          history.push({
-            role: "user",
-            content: `🚨 Ты сделал ${idleStreak} шагов без реальных изменений. Если задача требует изменения файла — СЕЙЧАС ЖЕ используй apply_patch или write_file. Если задача была только на чтение — верни done с ответом.`,
-          });
-          idleStreak = 0;
-          recentKeys.length = 0;
-          continue;
-        } else {
-          stopReason = `Агент ${effectiveIdleLimit} шагов ничего не менял.`;
-          break;
-        }
-      }
+      g = guardRepeatedFragments(ctx);
+      if (g === "stop") break;
 
-      const repeatedFragments = Object.entries(fileReadCount).filter(
-        ([_, c]) => c >= MAX_FRAGMENT_READS,
-      );
-      if (repeatedFragments.length && writesPerformed === 0) {
-        const [fragment, count] = repeatedFragments[0];
-        stopReason = `Фрагмент "${fragment}" прочитан ${count} раз(а), но ни одного изменения.`;
-        break;
-      }
+      g = guardLoopDetection(ctx);
+      if (g === "continue") continue;
+      if (g === "stop") break;
 
-      if (recentKeys.length >= AGENT_LOOP_WINDOW) {
-        const tail = recentKeys.slice(-AGENT_LOOP_WINDOW);
-        if (tail.every((k) => k === tail[0])) {
-          const isReadSameFile = tail[0].startsWith("read_file:");
-          if (isReadSameFile && nudgeCount < effectiveMaxNudges) {
-            nudgeCount++;
-            const file = tail[0].split(":")[1];
-            updateAgentLog(
-              `⚠️ Зацикливание на read_file("${file}"). Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
-            );
-            history.push({
-              role: "user",
-              content: `🚨 Ты несколько раз подряд читаешь "${file}". НЕ ЧИТАЙ СНОВА через read_file. Используй recall_file или переходи к apply_patch.`,
-            });
-            recentKeys.length = 0;
-            continue;
-          }
-          stopReason = `Зацикливание на "${tail[0]}".`;
-          break;
-        }
-      }
-
-      step++;
-      stepsWithoutWrite++;
+      // 3. Шаг
+      ctx.step++;
+      ctx.stepsWithoutWrite++;
       startProgressTimer(
-        (autoApprove ? "⚡ " : "") + `Агент: шаг ${step}/${HARD_LIMIT}`,
+        (ctx.autoApprove ? "⚡ " : "") +
+          `Агент: шаг ${ctx.step}/${ctx.HARD_LIMIT}`,
       );
+      updateAgentLog(`Шаг ${ctx.step}/${ctx.HARD_LIMIT}: Запрос к модели...`);
 
-      updateAgentLog(`Шаг ${step}/${HARD_LIMIT}: Запрос к модели...`);
-
-      const trimmedHistory = trimHistoryForModel(history);
-
-      const stepThinking = step <= RECON_STEPS ? false : getThinking();
+      const trimmedHistory = Utils.trimHistory(ctx.history);
+      const stepThinking = ctx.step <= ctx.RECON_STEPS ? false : getThinking();
 
       const res = await window.ipcCall("agent-step", {
         root: currentRoot,
@@ -415,13 +314,12 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         preferredProvider,
         thinking: stepThinking,
         task,
-        // taskKind: "modify" | "question". От него зависит текст напоминания
-        // в agent.js (для вопросов — «НЕ читай файлы, сразу done»).
         taskKind,
-        disabledProviders,
-        freeLlmApi,
+        disabledProviders: ctx.disabledProviders,
+        freeLlmApi: ctx.freeLlmApi,
       });
 
+      // 4. Обработка ошибки agent-step
       if (!res.ok || !res.data || !res.data.action) {
         stopProgressTimer();
         const errMsg = String(
@@ -439,204 +337,170 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
         if (isCancelled) {
           updateAgentLog("❌ Остановлено пользователем.");
-          finished = true;
           break;
         }
 
-        if (isDuplicateRead && nudgeCount < effectiveMaxNudges) {
-          nudgeCount++;
+        if (isDuplicateRead && ctx.nudgeCount < ctx.effectiveMaxNudges) {
+          ctx.nudgeCount++;
           updateAgentLog(
-            `⚠️ Повторное чтение заблокировано. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
+            `⚠️ Повторное чтение заблокировано. Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
           );
-          history.push({
+          ctx.history.push({
             role: "user",
             content: `🚨 Ты пытаешься прочитать фрагмент, который УЖЕ у тебя в контексте. НЕ ПЕРЕЧИТЫВАЙ через read_file — используй recall_file. Сейчас же продолжай задачу: "${task}"`,
           });
-          if (step > 0) step--;
+          if (ctx.step > 0) ctx.step--;
           continue;
         }
 
-        if (isInvalidJson && nudgeCount < effectiveMaxNudges) {
-          nudgeCount++;
+        if (isInvalidJson && ctx.nudgeCount < ctx.effectiveMaxNudges) {
+          ctx.nudgeCount++;
           updateAgentLog(
-            `⚠️ Модель ответила текстом. Требую JSON. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
+            `⚠️ Модель ответила текстом. Требую JSON. Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
           );
           if (isQuestionTask) {
-            history.push({
+            ctx.history.push({
               role: "user",
               content: `🚨 Ты ответил обычным текстом. Верни JSON-объект: {"action":"done","message":"<твой ответ на вопрос>"}`,
             });
           } else {
-            history.push({
+            ctx.history.push({
               role: "user",
               content: `🚨 Ты ответил обычным текстом. Ты ОБЯЗАН вернуть JSON-объект. Начни с вызова: {"action":"list_dir","path":"."}. Твоя задача: "${task}"`,
             });
           }
-          if (step > 0) step--;
+          if (ctx.step > 0) ctx.step--;
           continue;
         }
 
-        if (isProvidersDown && stepRetries < MAX_STEP_RETRIES) {
-          stepRetries++;
+        if (isProvidersDown && ctx.stepRetries < ctx.MAX_STEP_RETRIES) {
+          ctx.stepRetries++;
           const wait =
-            stepRetries === 1 ? 6000 : stepRetries === 2 ? 12000 : 20000;
+            ctx.stepRetries === 1
+              ? 6000
+              : ctx.stepRetries === 2
+                ? 12000
+                : 20000;
           updateAgentLog(`⚠️ Провайдеры заняты. Жду ${wait / 1000}с...`);
           await new Promise((r) => setTimeout(r, wait));
-          if (step > 0) step--;
+          if (ctx.step > 0) ctx.step--;
           continue;
         }
 
-        if (writesPerformed > 0) {
+        if (ctx.writesPerformed > 0) {
           updateAgentLog(
-            `✅ Изменения сохранены (${writesPerformed} опер.). Финальный ответ не получен — напишите «продолжи» для завершения.`,
+            `✅ Изменения сохранены (${ctx.writesPerformed} опер.). Финальный ответ не получен — напишите «продолжи» для завершения.`,
           );
-          finished = true;
           break;
         }
 
         updateAgentLog("Ошибка агента: " + errMsg);
-        finished = true;
         break;
       }
 
       stopProgressTimer();
-      stepRetries = 0;
+      ctx.stepRetries = 0;
 
-      lastProvider = res.data.provider || "";
-      lastProviderName = res.data.providerName || "";
-      lastModel = res.data.model || "";
+      ctx.lastProvider = res.data.provider || "";
+      ctx.lastProviderName = res.data.providerName || "";
+      ctx.lastModel = res.data.model || "";
 
       const toolAction = res.data.action;
       const agentReasoning = res.data.reasoning || "";
-      lastToolAction = toolAction;
+      ctx.lastToolAction = toolAction;
 
+      // 5. Обработка `done`
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
-        const lowerMsg = String(toolAction.message || "").toLowerCase();
+        const isRefusal = isRefusalMessage(toolAction.message);
 
-        const isRefusal =
-          lowerMsg.includes("не могу") ||
-          lowerMsg.includes("пришлите") ||
-          lowerMsg.includes("нет доступа") ||
-          lowerMsg.includes("разрешите") ||
-          lowerMsg.includes("can't") ||
-          lowerMsg.includes("cannot") ||
-          lowerMsg.includes("не указана задача") ||
-          lowerMsg.includes("нет описания") ||
-          lowerMsg.includes("уточните") ||
-          lowerMsg.includes("не описана") ||
-          lowerMsg.includes("не знаю") ||
-          lowerMsg.includes("задачи нет") ||
-          lowerMsg.includes("предоставьте") ||
-          lowerMsg.includes("необходимо уточнить") ||
-          lowerMsg.includes("требуется больше") ||
-          lowerMsg.includes("не хватает данных") ||
-          lowerMsg.includes("я не вижу") ||
-          lowerMsg.includes("файлы не прикреплены") ||
-          lowerMsg.includes("нет файлов") ||
-          lowerMsg.includes("нужен доступ") ||
-          lowerMsg.includes("нужно больше информации") ||
-          lowerMsg.includes("дополнительную информацию") ||
-          lowerMsg.includes("недостаточно данных") ||
-          lowerMsg.includes("не имею возможности") ||
-          lowerMsg.includes("без доступа");
-
-        // ⚠️ Для question-задач "не могу получить погоду — я AI без
-        //     интернета" — это ВАЛИДНЫЙ ответ, а не отказ. Не пинаем.
-        if (isRefusal && !isQuestionTask && nudgeCount < effectiveMaxNudges) {
-          nudgeCount++;
+        if (
+          isRefusal &&
+          !isQuestionTask &&
+          ctx.nudgeCount < ctx.effectiveMaxNudges
+        ) {
+          ctx.nudgeCount++;
           updateAgentLog(
-            `⚠️ Модель отказалась. Пинок ${nudgeCount}/${effectiveMaxNudges}.`,
+            `⚠️ Модель отказалась. Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
           );
-          history.push({
+          ctx.history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
           });
-          history.push({
+          ctx.history.push({
             role: "user",
             content: `🚨 У тебя ЕСТЬ доступ к файлам и ЕСТЬ задача: "${task}". НЕ ГОВОРИ 'я не могу' / 'задачи нет' / 'уточните' / 'предоставьте'. ВЫЗОВИ ИНСТРУМЕНТ: {"action":"list_dir","path":"."}`,
           });
           continue;
         }
 
-        if (emptyMessage && emptyDoneNudgeCount < MAX_EMPTY_DONE_NUDGES) {
-          emptyDoneNudgeCount++;
+        if (
+          emptyMessage &&
+          ctx.emptyDoneNudgeCount < ctx.MAX_EMPTY_DONE_NUDGES
+        ) {
+          ctx.emptyDoneNudgeCount++;
           updateAgentLog(
-            `⚠️ Пустой done. Пинок ${emptyDoneNudgeCount}/${MAX_EMPTY_DONE_NUDGES}.`,
+            `⚠️ Пустой done. Пинок ${ctx.emptyDoneNudgeCount}/${ctx.MAX_EMPTY_DONE_NUDGES}.`,
           );
-          history.push({
+          ctx.history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
           });
           if (isQuestionTask) {
-            history.push({
+            ctx.history.push({
               role: "user",
               content: `🚨 Ты вернул done с пустым message. Дай РАЗВЁРНУТЫЙ ответ на вопрос пользователя: "${task}"`,
             });
           } else {
-            history.push({
+            ctx.history.push({
               role: "user",
-              content: `🚨 Ты вернул done с пустым message (попытка ${emptyDoneNudgeCount}). Опиши КОНКРЕТНО: какие файлы изменены, какие проверки выполнены, что осталось. Без этого задача не считается выполненной.`,
+              content: `🚨 Ты вернул done с пустым message (попытка ${ctx.emptyDoneNudgeCount}). Опиши КОНКРЕТНО: какие файлы изменены, какие проверки выполнены, что осталось. Без этого задача не считается выполненной.`,
             });
           }
           continue;
         }
 
         if (emptyMessage) {
-          stopReason =
+          ctx.stopReason =
             "Агент вернул пустой done после нескольких пинков — задача не подтверждена.";
           break;
         }
 
-        // ✅ FIX: если пользователь отправил дополнительные сообщения
-        //    ПОКА агент работал (они в очереди) — НЕ завершаемся.
-        //    Показываем done-ответ в чат, добавляем его в history (чтобы
-        //    модель видела свой предыдущий ответ), сбрасываем счётчики и
-        //    уходим на следующую итерацию — в её начале очередь выльется
-        //    в history как user-сообщения, и модель их обработает.
-        //
-        //    Сценарий: задача «пересылай мне сообщения обратно», агент
-        //    ответил «Понял, жду первое», а пользователь уже прислал
-        //    «1», «2», ..., «лох» во время ответа. Без этого фикса они
-        //    терялись (finally чистил очередь).
-        if (
-          Array.isArray(window.agentMessageQueue) &&
-          window.agentMessageQueue.length > 0
-        ) {
+        // Очередь не пуста → показать ответ, но не завершаться.
+        if (hasPendingQueuedMessages()) {
           addMessage("assistant", toolAction.message || "Готово.", {
-            provider: lastProvider,
-            providerName: lastProviderName,
-            model: lastModel,
+            provider: ctx.lastProvider,
+            providerName: ctx.lastProviderName,
+            model: ctx.lastModel,
           });
-          history.push({
+          ctx.history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
           });
           updateAgentLog(
-            `✓ Шаг ${step}: Ответ дан. В очереди ${window.agentMessageQueue.length} новых сообщений — продолжаю.`,
+            `✓ Шаг ${ctx.step}: Ответ дан. В очереди ${window.agentMessageQueue.length} новых сообщений — продолжаю.`,
           );
-          // Сброс счётчиков — новая порция информации = свежий старт.
-          idleStreak = 0;
-          stepsWithoutWrite = 0;
-          totalReads = 0;
-          nudgeCount = 0;
-          emptyDoneNudgeCount = 0;
-          recentKeys.length = 0;
+          ctx.idleStreak = 0;
+          ctx.stepsWithoutWrite = 0;
+          ctx.totalReads = 0;
+          ctx.nudgeCount = 0;
+          ctx.emptyDoneNudgeCount = 0;
+          ctx.recentKeys.length = 0;
           continue;
         }
 
-        updateAgentLog(`✓ Шаг ${step}: Готово.`);
+        updateAgentLog(`✓ Шаг ${ctx.step}: Готово.`);
         addMessage("assistant", toolAction.message || "Готово.", {
-          provider: lastProvider,
-          providerName: lastProviderName,
-          model: lastModel,
+          provider: ctx.lastProvider,
+          providerName: ctx.lastProviderName,
+          model: ctx.lastModel,
         });
-        finished = true;
         break;
       }
 
+      // 6. Не-done: логируем + пушим в историю
       updateAgentLog(
-        `Шаг ${step}: ${toolAction.action} ${
+        `Шаг ${ctx.step}: ${toolAction.action} ${
           toolAction.command
             ? String(toolAction.command).slice(0, 60)
             : toolAction.action === "selftest"
@@ -646,8 +510,12 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               : toolAction.path || ""
         }`,
       );
-      history.push({ role: "assistant", content: JSON.stringify(toolAction) });
+      ctx.history.push({
+        role: "assistant",
+        content: JSON.stringify(toolAction),
+      });
 
+      // 7. Режим «Только чтение» — запрос разрешения на мутирующее действие
       let readOnlyApproved = false;
       if (isAgentReadOnly() && isMutatingAction(toolAction)) {
         const what =
@@ -665,7 +533,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         );
         if (!ok) {
           updateAgentLog("⛔ Пользователь отклонил операцию");
-          history.push({
+          ctx.history.push({
             role: "user",
             content:
               `Пользователь отклонил действие «${toolAction.action}» ` +
@@ -679,12 +547,13 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         updateAgentLog("✅ Разрешено пользователем разово");
       }
 
+      // 8. Несохранённые изменения в открытом файле при write-action
       if (
         isWriteAction(toolAction) &&
         toolAction.path === getActiveFile() &&
         isDirty()
       ) {
-        const needSave = !autoApprove;
+        const needSave = !ctx.autoApprove;
         let proceed = true;
         if (needSave) {
           proceed = await showConfirm(
@@ -692,7 +561,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           );
         }
         if (!proceed) {
-          history.push({
+          ctx.history.push({
             role: "user",
             content: "Пользователь отклонил действие.",
           });
@@ -700,7 +569,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
         await saveCurrentFile();
         if (isDirty()) {
-          history.push({
+          ctx.history.push({
             role: "user",
             content: "Не удалось сохранить. Отменено.",
           });
@@ -708,6 +577,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
+      // 9. Критичный файл AICH — всегда спрашивать
       if (isCriticalSelfEdit(toolAction)) {
         const canProceed = await showConfirm(
           `⚠️ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
@@ -716,7 +586,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           { type: "error", title: "Изменение критичного файла" },
         );
         if (!canProceed) {
-          history.push({
+          ctx.history.push({
             role: "user",
             content: "Пользователь отклонил изменение критичного файла.",
           });
@@ -724,6 +594,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
+      // 10. Карточка действия (auto / ask)
       let allowed;
       if (readOnlyApproved) {
         allowed = showActionCardAuto(
@@ -731,32 +602,34 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           agentReasoning,
           "✅ Разрешено разово",
         );
-      } else if (autoApprove) {
+      } else if (ctx.autoApprove) {
         allowed = showActionCardAuto(toolAction, agentReasoning);
       } else {
         allowed = await showActionCard(toolAction, agentReasoning);
       }
       if (!allowed) {
-        history.push({
+        ctx.history.push({
           role: "user",
           content: "Пользователь отклонил действие.",
         });
         continue;
       }
 
+      // 11. Выполнение действия
       startProgressTimer("Выполняю");
       const execRes = await window.ipcCall("agent-execute", {
         root: currentRoot,
         toolAction,
-        history: history.map((m) => ({
+        history: ctx.history.map((m) => ({
           role: m.role,
           content:
             typeof m.content === "string" ? m.content.slice(0, 5000) : "",
         })),
-        readFragments: Array.from(readFragments),
+        readFragments: Array.from(ctx.readFragments),
       });
       stopProgressTimer();
 
+      // 12. Результат выполнения
       if (execRes.ok) {
         const execData = execRes.data || {};
         const execText = String(execData.text || "");
@@ -764,8 +637,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         const resultText =
           "РЕЗУЛЬТАТ " + toolAction.action + ":\n" + execText.slice(0, 20000);
 
-        duplicateReadStreak = 0;
+        ctx.duplicateReadStreak = 0;
 
+        // Защита от «перезаписал тем же контентом»
         if (
           toolAction.action === "write_file" &&
           execMeta.oldLength != null &&
@@ -779,52 +653,52 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               " симв.)",
             false,
           );
-          history.push({ role: "user", content: resultText });
-          if (!sameContentNudgeUsed) {
-            sameContentNudgeUsed = true;
-            nudgeCount++;
+          ctx.history.push({ role: "user", content: resultText });
+          if (!ctx.sameContentNudgeUsed) {
+            ctx.sameContentNudgeUsed = true;
+            ctx.nudgeCount++;
             updateAgentLog("⚠️ Файл перезаписан теми же данными.");
-            history.push({
+            ctx.history.push({
               role: "user",
               content: `🚨 Ты перезаписал файл ТЕМИ ЖЕ ДАННЫМИ (длина не изменилась: ${execMeta.newLength} симв.). Это НЕ считается обновлением. Перепиши файл с РЕАЛЬНЫМИ изменениями.`,
             });
             continue;
           } else {
-            stopReason =
+            ctx.stopReason =
               "Агент дважды перезаписал файл без реальных изменений.";
             break;
           }
         }
 
         updateCardStatus(toolAction, "done", execText.slice(0, 300), true);
-        updateAgentLog(`✓ Шаг ${step}: Выполнено (${toolAction.action}).`);
+        updateAgentLog(`✓ Шаг ${ctx.step}: Выполнено (${toolAction.action}).`);
 
         if (toolAction.action === "read_file" && toolAction.path) {
           const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
-          fileReadCount[fragKey] = (fileReadCount[fragKey] || 0) + 1;
-          totalReads++;
-          readFragments.add(fragKey);
+          ctx.fileReadCount[fragKey] = (ctx.fileReadCount[fragKey] || 0) + 1;
+          ctx.totalReads++;
+          ctx.readFragments.add(fragKey);
         }
 
         if (toolAction.action === "grep") {
-          totalReads++;
-          stepsWithoutWrite++;
+          ctx.totalReads++;
+          ctx.stepsWithoutWrite++;
         }
 
         if (isWriteAction(toolAction)) {
-          writesPerformed++;
-          totalReads = 0;
-          stepsWithoutWrite = 0;
-          readFragments.clear();
-          fileReadCount = {};
-          if (toolAction.path) changedFiles.add(toolAction.path);
+          ctx.writesPerformed++;
+          ctx.totalReads = 0;
+          ctx.stepsWithoutWrite = 0;
+          ctx.readFragments.clear();
+          ctx.fileReadCount = {};
+          if (toolAction.path) ctx.changedFiles.add(toolAction.path);
         } else if (
           toolAction.action === "run_shell" ||
           toolAction.action === "verify_syntax" ||
           toolAction.action === "selftest"
         ) {
-          totalReads = 0;
-          stepsWithoutWrite = 0;
+          ctx.totalReads = 0;
+          ctx.stepsWithoutWrite = 0;
         } else if (toolAction.action === "recall_file") {
           // neutral
         }
@@ -833,20 +707,21 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           projectProgressEl.textContent =
             "⚠️ Изменён " + toolAction.path + " — требуется перезапуск (🔄)";
         }
-        history.push({ role: "user", content: resultText });
-        consecutiveErrors = 0;
+        ctx.history.push({ role: "user", content: resultText });
+        ctx.consecutiveErrors = 0;
         const retryKey = `${toolAction.action}:${toolAction.path || ""}`;
-        retryByKey[retryKey] = 0;
+        ctx.retryByKey[retryKey] = 0;
       } else {
         const errText = String(execRes.data);
         const retryKey = `${toolAction.action}:${toolAction.path || ""}`;
-        retryByKey[retryKey] = (retryByKey[retryKey] || 0) + 1;
-        consecutiveErrors++;
+        ctx.retryByKey[retryKey] = (ctx.retryByKey[retryKey] || 0) + 1;
+        ctx.consecutiveErrors++;
 
+        // Повторное чтение заблокированного файла → спросить разрешения
         const isDuplicateReadExec = /уже прочитан в этом сеансе/i.test(errText);
         if (isDuplicateReadExec) {
-          duplicateReadStreak++;
-          if (duplicateReadStreak >= DUPLICATE_READ_PROMPT_AT) {
+          ctx.duplicateReadStreak++;
+          if (ctx.duplicateReadStreak >= ctx.DUPLICATE_READ_PROMPT_AT) {
             const targetPath = toolAction.path || "?";
             updateCardStatus(
               toolAction,
@@ -855,10 +730,10 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               false,
             );
             updateAgentLog(
-              `🔒 Агент ${duplicateReadStreak} раз(а) хочет перечитать «${targetPath}». Спрашиваю разрешение…`,
+              `🔒 Агент ${ctx.duplicateReadStreak} раз(а) хочет перечитать «${targetPath}». Спрашиваю разрешение…`,
             );
             const ok = await showConfirm(
-              `Агент уже ${duplicateReadStreak} раз(а) подряд пытается прочитать файл «${targetPath}», ` +
+              `Агент уже ${ctx.duplicateReadStreak} раз(а) подряд пытается прочитать файл «${targetPath}», ` +
                 `который ранее был прочитан в этой сессии.\n\n` +
                 `По умолчанию повторное чтение заблокировано, чтобы не тратить лимиты. ` +
                 `Но, вероятно, файл изменился, и модели нужно свежее содержимое.\n\n` +
@@ -867,28 +742,28 @@ async function runAgent(task, preferredProvider, resumeState = null) {
             );
             if (ok) {
               const prefix = targetPath + ":";
-              for (const k of [...readFragments]) {
-                if (k.startsWith(prefix)) readFragments.delete(k);
+              for (const k of [...ctx.readFragments]) {
+                if (k.startsWith(prefix)) ctx.readFragments.delete(k);
               }
-              for (const k of Object.keys(fileReadCount)) {
-                if (k.startsWith(prefix)) delete fileReadCount[k];
+              for (const k of Object.keys(ctx.fileReadCount)) {
+                if (k.startsWith(prefix)) delete ctx.fileReadCount[k];
               }
-              duplicateReadStreak = 0;
-              consecutiveErrors = Math.max(0, consecutiveErrors - 1);
-              retryByKey[retryKey] = Math.max(
+              ctx.duplicateReadStreak = 0;
+              ctx.consecutiveErrors = Math.max(0, ctx.consecutiveErrors - 1);
+              ctx.retryByKey[retryKey] = Math.max(
                 0,
-                (retryByKey[retryKey] || 1) - 1,
+                (ctx.retryByKey[retryKey] || 1) - 1,
               );
-              history.push({
+              ctx.history.push({
                 role: "user",
                 content: `✅ Пользователь разрешил перечитать «${targetPath}». Блокировка снята, выполняй read_file снова.`,
               });
               updateAgentLog(`✅ Пользователь разрешил перечитать.`);
-              if (step > 0) step--;
+              if (ctx.step > 0) ctx.step--;
               continue;
             } else {
-              stopReason = `Пользователь отклонил перечитывание «${targetPath}».`;
-              history.push({
+              ctx.stopReason = `Пользователь отклонил перечитывание «${targetPath}».`;
+              ctx.history.push({
                 role: "user",
                 content: `ОШИБКА: пользователь отклонил перечитывание «${targetPath}». Прекращаю попытки.`,
               });
@@ -897,6 +772,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           }
         }
 
+        // apply_patch провалился → снимаем блокировку чтения
         if (
           toolAction.action === "apply_patch" &&
           toolAction.path &&
@@ -905,12 +781,12 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           )
         ) {
           const prefix = toolAction.path + ":";
-          for (const key of [...readFragments]) {
-            if (key.startsWith(prefix)) readFragments.delete(key);
+          for (const key of [...ctx.readFragments]) {
+            if (key.startsWith(prefix)) ctx.readFragments.delete(key);
           }
-          for (const key of Object.keys(fileReadCount)) {
+          for (const key of Object.keys(ctx.fileReadCount)) {
             if (key.startsWith(prefix)) {
-              delete fileReadCount[key];
+              delete ctx.fileReadCount[key];
             }
           }
         }
@@ -922,19 +798,19 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           false,
         );
 
-        if (retryByKey[retryKey] >= MAX_RETRY_PER_ACTION) {
-          stopReason = `Не удалось выполнить "${toolAction.action}" для "${toolAction.path || "?"}" за ${retryByKey[retryKey]} попытки.`;
-          history.push({
+        if (ctx.retryByKey[retryKey] >= ctx.MAX_RETRY_PER_ACTION) {
+          ctx.stopReason = `Не удалось выполнить "${toolAction.action}" для "${toolAction.path || "?"}" за ${ctx.retryByKey[retryKey]} попытки.`;
+          ctx.history.push({
             role: "user",
             content: "ОШИБКА (лимит попыток): " + errText,
           });
           break;
         }
 
-        const attempt = retryByKey[retryKey];
+        const attempt = ctx.retryByKey[retryKey];
         let strategyHint = "";
         if (attempt === 1) {
-          strategyHint = `\n\n⚠️ ПОПЫТКА ${attempt}/${MAX_RETRY_PER_ACTION}. Проанализируй ошибку и попробуй СНОВА.`;
+          strategyHint = `\n\n⚠️ ПОПЫТКА ${attempt}/${ctx.MAX_RETRY_PER_ACTION}. Проанализируй ошибку и попробуй СНОВА.`;
         } else if (attempt === 2) {
           let alternative = "";
           if (toolAction.action === "apply_patch") {
@@ -944,27 +820,27 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           } else if (toolAction.action === "read_file") {
             alternative = `\n\n🔄 СМЕНИ СТРАТЕГИЮ: read_file не работает. Используй recall_file, list_dir или grep.`;
           }
-          strategyHint = `\n\n⚠️ ПОПЫТКА ${attempt}/${MAX_RETRY_PER_ACTION}.${alternative}`;
+          strategyHint = `\n\n⚠️ ПОПЫТКА ${attempt}/${ctx.MAX_RETRY_PER_ACTION}.${alternative}`;
         } else {
-          strategyHint = `\n\n🚨 ПОСЛЕДНЯЯ ПОПЫТКА (${attempt}/${MAX_RETRY_PER_ACTION}). Используй совершенно другой подход.`;
+          strategyHint = `\n\n🚨 ПОСЛЕДНЯЯ ПОПЫТКА (${attempt}/${ctx.MAX_RETRY_PER_ACTION}). Используй совершенно другой подход.`;
         }
 
         updateAgentLog(
           `⚠️ Ошибка "${toolAction.action}" (попытка ${attempt}).`,
         );
-        history.push({
+        ctx.history.push({
           role: "user",
           content: `ОШИБКА ${toolAction.action}: ${errText}${strategyHint}`,
         });
 
         if (toolAction.action === "apply_patch") {
-          recentKeys.length = 0;
+          ctx.recentKeys.length = 0;
           if (
             /фрагмент не найден|search слишком короткий|встречается \d+ раз/i.test(
               errText,
             )
           ) {
-            history.push({
+            ctx.history.push({
               role: "user",
               content:
                 `🔓 Блокировка чтения для «${toolAction.path}» снята. ` +
@@ -977,6 +853,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         continue;
       }
 
+      // 13. Синхронизация вкладок редактора (write_file)
       if (isWriteAction(toolAction) && toolAction.path) {
         const tabIdx = openTabs.findIndex((t) => t.path === toolAction.path);
         if (tabIdx >= 0) {
@@ -1016,6 +893,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         }
       }
 
+      // 14. Ключ для loop detection
       let key = toolAction.action;
       if (
         toolAction.action === "read_file" ||
@@ -1025,9 +903,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       } else if (toolAction.action === "grep") {
         key += `:${toolAction.pattern || ""}:${toolAction.path || ""}:${toolAction.context ?? 1}`;
       } else if (toolAction.action === "apply_patch") {
-        key += `:${toolAction.path || ""}:${_hashPatches(toolAction.patches)}`;
+        key += `:${toolAction.path || ""}:${Utils.hashPatches(toolAction.patches)}`;
       } else if (toolAction.action === "write_file") {
-        key += `:${toolAction.path || ""}:${_shortHash(toolAction.content)}`;
+        key += `:${toolAction.path || ""}:${Utils.shortHash(toolAction.content)}`;
       } else if (toolAction.action === "list_dir") {
         key += `:${toolAction.path || ""}`;
       } else if (toolAction.action === "verify_syntax") {
@@ -1039,51 +917,51 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       } else {
         key += `:${toolAction.path || ""}`;
       }
+      ctx.recentKeys.push(key);
+      if (ctx.recentKeys.length > 10) ctx.recentKeys.shift();
 
-      recentKeys.push(key);
-      if (recentKeys.length > 10) recentKeys.shift();
-
+      // 15. idleStreak
       if (isWriteAction(toolAction) && execRes.ok) {
-        idleStreak = 0;
+        ctx.idleStreak = 0;
       } else if (toolAction.action === "run_shell") {
-        idleStreak = 0;
+        ctx.idleStreak = 0;
       } else if (
         toolAction.action === "verify_syntax" ||
-        toolAction.action === "selftest"
+        toolAction.action === "selftest" ||
+        toolAction.action === "recall_file"
       ) {
-        // neutral
-      } else if (toolAction.action === "recall_file") {
         // neutral
       } else if (
         toolAction.action === "read_file" ||
         toolAction.action === "list_dir" ||
         toolAction.action === "grep"
       ) {
-        idleStreak++;
+        ctx.idleStreak++;
       } else {
-        idleStreak++;
+        ctx.idleStreak++;
       }
     }
 
-    if (stopReason) {
-      updateAgentLog("⏹ " + stopReason);
-      const failMsg = addMessage("assistant", "⏹ " + stopReason, {
+    // ─── Обработка stopReason (после while) ───
+    if (ctx.stopReason) {
+      updateAgentLog("⏹ " + ctx.stopReason);
+      const failMsg = addMessage("assistant", "⏹ " + ctx.stopReason, {
         isError: true,
       });
       failMsg.agentRunState = {
         task,
-        history: trimHistoryForModel(history),
-        step,
-        writesPerformed,
-        changedFiles: [...changedFiles],
-        readFragments: [...readFragments],
-        fileReadCount: { ...fileReadCount },
-        lastAction: lastToolAction,
+        history: Utils.trimHistory(ctx.history),
+        step: ctx.step,
+        writesPerformed: ctx.writesPerformed,
+        changedFiles: [...ctx.changedFiles],
+        readFragments: [...ctx.readFragments],
+        fileReadCount: { ...ctx.fileReadCount },
+        lastAction: ctx.lastToolAction,
         status: "in_progress",
         stoppedAt: Date.now(),
-        stopReason,
+        stopReason: ctx.stopReason,
       };
-      console.warn("[agent-run] Остановлен:", stopReason);
+      console.warn("[agent-run] Остановлен:", ctx.stopReason);
     }
   } catch (e) {
     updateAgentLog("Критическая ошибка: " + (e.message || e));
@@ -1094,30 +972,20 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     );
     crashMsg.agentRunState = {
       task,
-      history: trimHistoryForModel(history),
-      step,
-      writesPerformed,
-      changedFiles: [...changedFiles],
-      readFragments: [...readFragments],
-      fileReadCount: { ...fileReadCount },
-      lastAction: lastToolAction,
+      history: Utils.trimHistory(ctx.history),
+      step: ctx.step,
+      writesPerformed: ctx.writesPerformed,
+      changedFiles: [...ctx.changedFiles],
+      readFragments: [...ctx.readFragments],
+      fileReadCount: { ...ctx.fileReadCount },
+      lastAction: ctx.lastToolAction,
       status: "in_progress",
       stoppedAt: Date.now(),
       stopReason: "crash: " + (e.message || e),
     };
     console.error("runAgent crashed:", e);
   } finally {
-    // Снимаем пометку "в очереди" со всех оставшихся сообщений (агент
-    // завершился или упал — они уже не будут обработаны в этом запуске).
-    if (
-      Array.isArray(window.agentMessageQueue) &&
-      window.agentMessageQueue.length
-    ) {
-      for (const q of window.agentMessageQueue) {
-        if (q.msgRef) q.msgRef.isQueued = false;
-      }
-      window.agentMessageQueue.length = 0;
-    }
+    clearAgentMessageQueue();
 
     stopProgressTimer();
     agentRunning = false;
@@ -1128,8 +996,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     try {
       window._agentSessionMemory = {
         sessionId: currentSessionId,
-        readFragments: [...readFragments],
-        fileReadCount: { ...fileReadCount },
+        readFragments: [...ctx.readFragments],
+        fileReadCount: { ...ctx.fileReadCount },
         savedAt: Date.now(),
       };
     } catch {}
@@ -1143,8 +1011,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     saveState();
     playNotificationSound();
 
-    // Показываем бейдж на рельсе ИИ, если пользователь сейчас не на секции
-    // "agent". Индикатор снимается при переходе в секцию (switchSection).
     if (
       typeof currentSection !== "undefined" &&
       currentSection !== "agent" &&

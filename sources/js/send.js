@@ -1,23 +1,11 @@
 // sources/js/send.js
 // Единая точка отправки запроса в AI + обёртки.
 
-// Явные команды на сканирование всего проекта. Только при таком намерении
-//   запускается analyze-project; обычный вопрос файлов НЕ сканирует.
-// ВАЖНО: \w в JS не матчит кириллицу — везде используется [\wа-яё] (флаг i
-// покрывает и заглавные буквы).
 const PROJECT_SCAN_RE =
   /(?:проанализируй|просканируй|разбери|аудит|сделай|проведи|проверь|изучи)\s+(?:быстрый|полный|краткий|глубокий|общий)?\s*(?:весь|всю|целиком)?\s*(?:проект|исходник|код[\wа-яё]*\s+баз|репозитор)[\wа-яё]*|(?:анализ|аудит|обзор|скан|ревью)[\wа-яё]*(?:\s+[\wа-яё]+)?\s+(?:проект|исходник|код[\wа-яё]*\s+баз|репозитор)[\wа-яё]*|вс[её]му\s+проекту|по\s+всему\s+проекту/i;
 
-// Ключевые слова «продолжить прерванный запуск агента».
-//   Срабатывает только в агентном режиме и только если есть
-//   agentRunState со status="in_progress" (см. agent-run.js).
 const CONTINUE_RE =
   /^\s*(продолжи|продолжай|продолжить|continue|дальше|поехали|погнали)\b/i;
-
-function _disabledProvidersArray() {
-  const arr = window.ideSettings?.disabledProviders;
-  return Array.isArray(arr) ? arr.slice() : [];
-}
 
 async function runChatRequest(opts) {
   const {
@@ -84,7 +72,7 @@ async function runChatRequest(opts) {
     };
   }
 
-  const disabledProviders = _disabledProvidersArray();
+  const disabledProviders = Utils.getDisabledProvidersArray();
   const freeLlmApi = getFreeLlmApiConfig();
 
   try {
@@ -185,12 +173,6 @@ async function sendMessage() {
   const text = chatInputEl.value.trim();
   if (!text) return;
 
-  // ─── Очередь доп. сообщений во время работы агента ───
-  // Если агент сейчас работает, новое сообщение попадает в очередь:
-  //   • отображается в чате с пометкой «⏳ в очереди»
-  //   • при завершении текущего шага агента инжектируется в его history
-  //     (см. runAgent → блок «Вытягиваем из очереди доп. сообщения»)
-  //   • агент получает и учитывает новую информацию в дальнейших планах
   if (busy) {
     if (agentRunning) {
       const msg = addMessage("user", text, { isQueued: true });
@@ -215,14 +197,10 @@ async function sendMessage() {
       return;
     }
 
-    // user-сообщение добавляем ЗДЕСЬ (раньше это делал runAgent).
-    //   Это позволяет корректно обработать «Продолжи» — пользователь видит
-    //   свой текст в чате, а runAgent получает уже резолвленную задачу.
     chatInputEl.value = "";
     resizeChatInput();
     addMessage("user", text);
 
-    // Если это «Продолжи» и есть незавершённый запуск — восстанавливаем.
     if (CONTINUE_RE.test(text)) {
       const resume =
         typeof findResumableAgentState === "function"
@@ -232,8 +210,6 @@ async function sendMessage() {
         await runAgent(resume.task, preferredProvider, resume);
         return;
       }
-      // Нет сохранённого состояния — идём обычным путём,
-      // runAgent получит «Продолжи» как новую задачу.
     }
 
     await runAgent(text, preferredProvider);
@@ -243,12 +219,6 @@ async function sendMessage() {
   chatInputEl.value = "";
   resizeChatInput();
 
-  // Маршрутизация по намерению:
-  // 1. Явная команда «проанализируй проект» → analyze-project (скан файлов).
-  // 2. Иначе → ask: при открытом файле прикладывается ТОЛЬКО его код,
-  //    проект не сканируется и никаких действий не выполняется.
-  // ФИКС: для вкладки-картинки код и filePath НЕ передаём — иначе
-  //   getEditorValue() вернёт мусор (содержимое старого textarea).
   const isImage = typeof isActiveTabImage === "function" && isActiveTabImage();
   let mode,
     code = "",

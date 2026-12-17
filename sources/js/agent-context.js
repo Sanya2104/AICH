@@ -1,65 +1,7 @@
 // sources/js/agent-context.js
-// Контекст и история агента: обрезка history, prior-context, хелперы.
+// Контекст и история агента: prior-context, describeLastAction.
+// trimHistory, shortHash, hashPatches перенесены в Utils (utils.js).
 // Основной цикл runAgent — в agent-run.js.
-
-// Локальный лимит контекста для отправки в модель.
-const EFFECTIVE_CONTEXT_LIMIT = 60_000;
-
-// Сколько символов сохранять от read_file / recall_file при сжатии истории.
-const TRIM_READ_FILE_HEAD = 2500;
-const TRIM_RECALL_FILE_HEAD = 2500;
-
-function trimHistoryForModel(history, maxChars = EFFECTIVE_CONTEXT_LIMIT) {
-  let total = 0;
-  for (const m of history) total += (m.content || "").length;
-  if (total <= maxChars) return history;
-
-  const result = [];
-  const KEEP_END = 10;
-
-  for (let i = 0; i < history.length; i++) {
-    const m = history[i];
-    if (i === 0 || i >= history.length - KEEP_END) {
-      result.push(m);
-      continue;
-    }
-    if (m.role === "user" && typeof m.content === "string") {
-      if (m.content.startsWith("РЕЗУЛЬТАТ read_file:")) {
-        const head = m.content.slice(0, TRIM_READ_FILE_HEAD);
-        result.push({
-          ...m,
-          content:
-            head +
-            `\n... [read_file сжато: было ${m.content.length} симв., показано ${TRIM_READ_FILE_HEAD}. Полный текст — через recall_file]`,
-        });
-      } else if (m.content.startsWith("РЕЗУЛЬТАТ recall_file:")) {
-        const head = m.content.slice(0, TRIM_RECALL_FILE_HEAD);
-        result.push({
-          ...m,
-          content:
-            head +
-            `\n... [recall_file сжато: было ${m.content.length} симв., показано ${TRIM_RECALL_FILE_HEAD}]`,
-        });
-      } else if (m.content.startsWith("РЕЗУЛЬТАТ ")) {
-        const kind = m.content.split(":")[0];
-        result.push({
-          ...m,
-          content: `[${kind} — ${m.content.length} симв. (сжато)]`,
-        });
-      } else if (m.content.startsWith("ОШИБКА ")) {
-        result.push({
-          ...m,
-          content: m.content.slice(0, 400) + "\n... [ошибка сжата]",
-        });
-      } else {
-        result.push(m);
-      }
-    } else {
-      result.push(m);
-    }
-  }
-  return result;
-}
 
 // Собирает блок памяти для первого сообщения: имена + фрагменты содержимого.
 function buildPriorAgentContext() {
@@ -159,23 +101,4 @@ function describeLastAction(a) {
   if (act === "verify_syntax") return `verify_syntax ${a.path || "?"}`;
   if (act === "selftest") return `selftest ${a.only || "все"}`;
   return `${act} ${a.path || ""}`.trim();
-}
-
-// Короткий хеш строки (base36). Нужен для ключей зацикливания —
-// чтобы разные патчи/контент не схлопывались в один ключ.
-function _shortHash(s) {
-  const str = String(s || "");
-  let h = 0;
-  for (let i = 0; i < str.length; i++) {
-    h = ((h << 5) - h + str.charCodeAt(i)) | 0;
-  }
-  return (h >>> 0).toString(36);
-}
-
-function _hashPatches(patches) {
-  if (!Array.isArray(patches)) return "0";
-  const str = patches
-    .map((p) => String(p?.search || "") + "|" + String(p?.replace || ""))
-    .join("\n");
-  return _shortHash(str);
 }

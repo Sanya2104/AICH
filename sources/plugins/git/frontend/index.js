@@ -2,6 +2,7 @@
 // Плагин Git — UI-часть. Перенос sources/js/git.js.
 // Регистрирует AICH.plugins "git" с paletteCommands и хуками
 // onProjectLoaded / onFilesSaved / onFilesChanged / onProjectClosed.
+// Утилита Utils.escapeHtml — из utils.js (не из chat.js).
 
 let gitStatusCache = null;
 let gitSelectedPath = null;
@@ -9,8 +10,6 @@ let gitLoading = false;
 let gitHistoryOpen = true;
 let gitSelectedFiles = new Set();
 let gitLastHead = "";
-
-// ═══ syncedHead в localStorage (per-project) ═══
 
 function _gitSyncedKey() {
   return "aich.gitSyncedHead.v1::" + String(currentRoot || "");
@@ -32,8 +31,6 @@ function _clearSyncedHead() {
     localStorage.removeItem(_gitSyncedKey());
   } catch {}
 }
-
-// ═══ Размеры панелей (в плагине — свой ключ) ═══
 
 const GIT_SIZES_KEY = "aich.git.sizes.v1";
 
@@ -95,8 +92,6 @@ function clearGitView() {
   renderGitCommitSection();
   updateGitBadge();
 }
-
-// ═══ Форма коммита + кнопка синхронизации ═══
 
 function renderGitCommitSection() {
   const section = document.getElementById("gitCommitSection");
@@ -314,7 +309,7 @@ async function refreshGit() {
     if (currentRoot !== requestedRoot) return;
 
     if (!res.ok) {
-      filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(res.data))}</div>`;
+      filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${Utils.escapeHtml(String(res.data))}</div>`;
       if (historyListEl) historyListEl.innerHTML = "";
       gitStatusCache = null;
       gitSelectedPath = null;
@@ -379,7 +374,7 @@ async function refreshGit() {
     }
   } catch (e) {
     if (currentRoot === requestedRoot) {
-      filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
+      filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${Utils.escapeHtml(String(e.message || e))}</div>`;
       gitStatusCache = null;
       gitSelectedPath = null;
       gitSelectedFiles = new Set();
@@ -400,7 +395,7 @@ async function loadGitHistory(root) {
     const res = await window.ipcCall("git-log", { root });
     if (currentRoot !== root) return;
     if (!res.ok) {
-      historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка загрузки истории: ${escapeHtml(String(res.data))}</div>`;
+      historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка загрузки истории: ${Utils.escapeHtml(String(res.data))}</div>`;
       return;
     }
     const commits = res.data;
@@ -415,7 +410,7 @@ async function loadGitHistory(root) {
     renderGitCommitSection();
   } catch (e) {
     if (currentRoot === root) {
-      historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(e.message || e)}</div>`;
+      historyListEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${Utils.escapeHtml(e.message || e)}</div>`;
     }
   }
 }
@@ -574,7 +569,7 @@ async function selectGitFile(path) {
       return;
     if (!res.ok) {
       if (diffContentEl) {
-        diffContentEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(res.data))}</div>`;
+        diffContentEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${Utils.escapeHtml(String(res.data))}</div>`;
       }
       return;
     }
@@ -582,7 +577,7 @@ async function selectGitFile(path) {
   } catch (e) {
     if (currentRoot === requestedRoot && gitSelectedPath === requestedPath) {
       if (diffContentEl) {
-        diffContentEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${escapeHtml(String(e.message || e))}</div>`;
+        diffContentEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${Utils.escapeHtml(String(e.message || e))}</div>`;
       }
     }
   }
@@ -678,8 +673,6 @@ function renderGitDiff(container, diffText) {
   container.appendChild(frag);
 }
 
-// ═══ Привязки ═══
-
 (function bindGitUI() {
   const btn = document.getElementById("gitRefreshBtn");
   if (btn) btn.addEventListener("click", () => refreshGit());
@@ -705,8 +698,6 @@ function renderGitDiff(container, diffText) {
   if (selectAllBtn)
     selectAllBtn.addEventListener("click", toggleSelectAllGitFiles);
 })();
-
-// ═══ Ресайзеры (перенесены из ядра в плагин) ═══
 
 function _setupGitSidebarResizer() {
   const resizer = document.getElementById("gitResizer");
@@ -745,8 +736,6 @@ function _setupGitHistoryResizer() {
   }
 }
 
-// ═══ Бейдж на рельсе (создаётся динамически) ═══
-
 function _attachRailBadge() {
   const railBtn = document.querySelector('.rail-btn[data-section="git"]');
   if (!railBtn) return;
@@ -759,8 +748,6 @@ function _attachRailBadge() {
   railBtn.appendChild(badge);
 }
 
-// ═══ Экспорты в window (для совместимости со старым кодом ядра) ═══
-
 window.refreshGit = refreshGit;
 window.refreshGitBadgeOnly = refreshGitBadgeOnly;
 window.clearGitView = clearGitView;
@@ -768,8 +755,6 @@ window.updateGitBadge = updateGitBadge;
 window.toggleGitHistory = toggleGitHistory;
 window.doGitCommit = doGitCommit;
 window.doGitSync = doGitSync;
-
-// ═══ Инициализация + регистрация плагина ═══
 
 try {
   _attachRailBadge();
@@ -781,7 +766,6 @@ try {
 
 if (window.AICH && window.AICH.plugins) {
   window.AICH.plugins.register("git", {
-    // ── Хуки от ядра (через AICH.plugins.dispatch) ──
     onProjectLoaded() {
       refreshGit().catch(() => {});
     },
@@ -795,14 +779,12 @@ if (window.AICH && window.AICH.plugins) {
       refreshGitBadgeOnly().catch(() => {});
     },
 
-    // ── Хуки от plugin-registry ──
     async onActivate() {
       try {
         await refreshGit();
       } catch {}
     },
 
-    // ── Команды палитры ──
     paletteCommands: [
       {
         label: "🌿 Git — изменения",

@@ -1,35 +1,14 @@
-// sources/js/ide-settings.js
-// Раздел «Настройки IDE»: меню слева, контент справа.
-// Знает о плагинных секциях через window.AICH.plugins.getSettingsSections().
+// sources/js/ide-settings-ui.js
+// UI настроек IDE: меню слева, формы, карточки тем, плагинные секции.
+// Core (load/save/apply) — в ide-settings-core.js.
 
-const IDE_SETTINGS_KEY = "aich.ideSettings.v1";
-
-const DEFAULT_IDE_SETTINGS = {
-  // Основное
-  theme: "dark",
-  soundEnabled: true,
-  soundVolume: 0.08,
-  autosaveOnBlur: false,
-  confirmOnClose: true,
-  // Редактор
-  editorFontSize: 13,
-  editorTabSize: 2,
-  editorWordWrap: false,
-  editorLineNumbers: true,
-  // ИИ
-  agentMaxSteps: 40,
-  showReasoning: true,
-  disabledProviders: [],
-  freeLlmApiEnabled: false,
-  freeLlmApiBaseUrl: "",
-  freeLlmApiKey: "",
-  // Плагины
-  disabledPlugins: [],
-  // Android
-  adbPath: "",
-};
-
-window.ideSettings = { ...DEFAULT_IDE_SETTINGS };
+const IDE_SETTINGS_SECTIONS = [
+  { id: "main", icon: "⚙️", label: "Основное" },
+  { id: "editor", icon: "📝", label: "Редактор" },
+  { id: "ai", icon: "🤖", label: "ИИ" },
+  { id: "proxy", icon: "🌐", label: "Прокси" },
+  { id: "plugins", icon: "🧩", label: "Плагины" },
+];
 
 const IDE_MODEL_LIST = [
   { id: "kilo-auto", name: "Kilo Auto" },
@@ -47,123 +26,26 @@ const IDE_MODEL_LIST = [
   { id: "ch-at", name: "ch.at" },
 ];
 
+const THEME_CARD_ICONS = {
+  light:
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<circle cx="12" cy="12" r="4"/>' +
+    '<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>' +
+    "</svg>",
+  dark:
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>' +
+    "</svg>",
+  system:
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+    '<rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>' +
+    '<line x1="8" y1="21" x2="16" y2="21"/>' +
+    '<line x1="12" y1="17" x2="12" y2="21"/>' +
+    "</svg>",
+};
+
 let _ideSettingsRendered = false;
 let _ideSettingsActiveSection = "main";
-
-function loadIdeSettings() {
-  try {
-    const raw = localStorage.getItem(IDE_SETTINGS_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object") {
-      window.ideSettings = { ...DEFAULT_IDE_SETTINGS, ...parsed };
-    }
-  } catch (e) {
-    console.warn("loadIdeSettings:", e);
-  }
-  if (!Array.isArray(window.ideSettings.disabledProviders)) {
-    window.ideSettings.disabledProviders = [];
-  }
-  if (!Array.isArray(window.ideSettings.disabledPlugins)) {
-    window.ideSettings.disabledPlugins = [];
-  }
-  window.ideSettings.showReasoning = true;
-  const validThemes = ["dark", "light", "system"];
-  if (!validThemes.includes(window.ideSettings.theme)) {
-    window.ideSettings.theme = "dark";
-  }
-  if (typeof window.ideSettings.adbPath !== "string") {
-    window.ideSettings.adbPath = "";
-  }
-  const el = document.getElementById("agentMaxSteps");
-  if (el && window.ideSettings.agentMaxSteps) {
-    el.value = String(window.ideSettings.agentMaxSteps);
-  }
-  if (typeof applyTheme === "function") applyTheme();
-}
-
-function saveIdeSettings() {
-  try {
-    localStorage.setItem(IDE_SETTINGS_KEY, JSON.stringify(window.ideSettings));
-  } catch (e) {
-    console.warn("saveIdeSettings:", e);
-  }
-}
-
-function getDisabledProviders() {
-  const arr = window.ideSettings?.disabledProviders;
-  return new Set(Array.isArray(arr) ? arr : []);
-}
-
-function getDisabledProvidersArray() {
-  const arr = window.ideSettings?.disabledProviders;
-  return Array.isArray(arr) ? arr.slice() : [];
-}
-
-function applyProviderVisibility() {
-  const ms = getModelSelect();
-  if (!ms) return;
-  const disabled = getDisabledProviders();
-  const freeCfg =
-    typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
-  for (const item of ms.querySelectorAll(".dd-item")) {
-    const v = item.dataset.value;
-    if (v === "auto") continue;
-    if (v === "freellmapi") {
-      item.style.display = freeCfg ? "" : "none";
-      continue;
-    }
-    item.style.display = disabled.has(v) ? "none" : "";
-  }
-  const cur = typeof getModel === "function" ? getModel() : "auto";
-  if (cur !== "auto" && cur !== "freellmapi" && disabled.has(cur)) {
-    setModel("auto");
-    return;
-  }
-  if (cur === "freellmapi" && !freeCfg) setModel("auto");
-  if (typeof applyModelUI === "function") applyModelUI();
-}
-
-function applyIdeSettings() {
-  if (typeof applyTheme === "function") applyTheme();
-  const stepsEl = document.getElementById("agentMaxSteps");
-  if (stepsEl && window.ideSettings.agentMaxSteps) {
-    stepsEl.value = String(window.ideSettings.agentMaxSteps);
-  }
-  applyEditorSettingsToCM();
-  applyProviderVisibility();
-}
-
-function applyEditorSettingsToCM() {
-  if (!window.cm || !window.cm.instance) return;
-  try {
-    if (typeof window.cm.instance.setFontSize === "function") {
-      window.cm.instance.setFontSize(window.ideSettings.editorFontSize);
-    }
-    if (typeof window.cm.instance.setTabSize === "function") {
-      window.cm.instance.setTabSize(window.ideSettings.editorTabSize);
-    }
-    if (typeof window.cm.instance.setWordWrap === "function") {
-      window.cm.instance.setWordWrap(window.ideSettings.editorWordWrap);
-    }
-    if (typeof window.cm.instance.setLineNumbers === "function") {
-      window.cm.instance.setLineNumbers(window.ideSettings.editorLineNumbers);
-    }
-  } catch (e) {
-    console.warn("applyEditorSettingsToCM:", e);
-  }
-}
-window.applyEditorSettingsToCM = applyEditorSettingsToCM;
-
-// ─── UI ───
-
-const IDE_SETTINGS_SECTIONS = [
-  { id: "main", icon: "⚙️", label: "Основное" },
-  { id: "editor", icon: "📝", label: "Редактор" },
-  { id: "ai", icon: "🤖", label: "ИИ" },
-  { id: "proxy", icon: "🌐", label: "Прокси" },
-  { id: "plugins", icon: "🧩", label: "Плагины" },
-];
 
 function _allSettingsSections() {
   const pluginSections = window.AICH?.plugins?.getSettingsSections?.() || [];
@@ -190,7 +72,7 @@ function renderIdeSettingsMenu() {
       "ide-settings-menu-item" +
       (sec.id === _ideSettingsActiveSection ? " active" : "");
     btn.dataset.sectionId = sec.id;
-    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon || "⚙️"}</span><span class="ide-settings-menu-label">${_escapeText(sec.label || sec.id)}</span>`;
+    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon || "⚙️"}</span><span class="ide-settings-menu-label">${Utils.escapeHtmlFull(sec.label || sec.id)}</span>`;
     btn.onclick = () => switchIdeSettingsTab(sec.id);
     menuEl.appendChild(btn);
   }
@@ -227,7 +109,7 @@ function renderIdeSettingsContent(id) {
       } catch (e) {
         contentEl.innerHTML =
           '<div class="ide-settings-empty">Ошибка: ' +
-          _escapeText(e.message || e) +
+          Utils.escapeHtmlFull(e.message || e) +
           "</div>";
       }
     } else {
@@ -236,26 +118,6 @@ function renderIdeSettingsContent(id) {
     }
   }
 }
-
-// ─── Карточки выбора темы ───
-
-const THEME_CARD_ICONS = {
-  light:
-    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    '<circle cx="12" cy="12" r="4"/>' +
-    '<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>' +
-    "</svg>",
-  dark:
-    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>' +
-    "</svg>",
-  system:
-    '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-    '<rect x="2" y="3" width="20" height="14" rx="2" ry="2"/>' +
-    '<line x1="8" y1="21" x2="16" y2="21"/>' +
-    '<line x1="12" y1="17" x2="12" y2="21"/>' +
-    "</svg>",
-};
 
 function makeThemeCardsRow() {
   const row = document.createElement("div");
@@ -279,7 +141,7 @@ function makeThemeCardsRow() {
     btn.dataset.value = o.value;
     btn.innerHTML =
       THEME_CARD_ICONS[o.value] +
-      `<span class="theme-card-label">${_escapeText(o.label)}</span>`;
+      `<span class="theme-card-label">${Utils.escapeHtmlFull(o.label)}</span>`;
     if (window.ideSettings.theme === o.value) btn.classList.add("active");
 
     btn.onclick = () => {
@@ -365,15 +227,6 @@ function renderEditorSettings(root) {
   root.appendChild(wrap);
 }
 
-function _escapeText(s) {
-  return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 function renderAISettings(root) {
   const wrap = document.createElement("div");
   wrap.className = "ide-settings-form";
@@ -413,8 +266,8 @@ function renderAISettings(root) {
     const left = document.createElement("div");
     left.className = "ide-settings-row-label";
     left.innerHTML =
-      `<span class="ide-settings-row-title">${_escapeText(m.name)}</span>` +
-      `<span class="ide-settings-row-hint">${_escapeText(m.id)}</span>`;
+      `<span class="ide-settings-row-title">${Utils.escapeHtmlFull(m.name)}</span>` +
+      `<span class="ide-settings-row-hint">${Utils.escapeHtmlFull(m.id)}</span>`;
 
     const right = document.createElement("div");
     right.className = "ide-settings-row-control";
@@ -556,8 +409,6 @@ function renderProxySettings(root) {
   wrap.appendChild(freeGroup);
   root.appendChild(wrap);
 }
-
-// ─── Плагины ───
 
 function renderPluginsSettings(root) {
   const wrap = document.createElement("div");
@@ -821,11 +672,5 @@ function makeSelectRow(key, label, hint, options) {
   };
 })();
 
-window.loadIdeSettings = loadIdeSettings;
-window.saveIdeSettings = saveIdeSettings;
-window.applyIdeSettings = applyIdeSettings;
 window.ensureIdeSettingsRendered = ensureIdeSettingsRendered;
 window.switchIdeSettingsTab = switchIdeSettingsTab;
-window.getDisabledProviders = getDisabledProviders;
-window.getDisabledProvidersArray = getDisabledProvidersArray;
-window.applyProviderVisibility = applyProviderVisibility;
