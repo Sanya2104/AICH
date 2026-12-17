@@ -1,7 +1,5 @@
 // sources/server/selftest.js
 // Встроенная самопроверка AICH. Работает БЕЗ окна (headless).
-// Группы: syntax, assets, dom-contract, css, config, fs, search,
-// npm, git, agent, plugins, boot.
 
 import fs from "node:fs";
 import fsp from "node:fs/promises";
@@ -24,13 +22,10 @@ import {
   fsCreateFileInRoot,
   fsDeleteInRoot,
 } from "./fs.js";
-import { listNpmScripts } from "./npm.js";
 import { extractAction } from "./agent.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, "..", "..");
-
-// ─── Каркас ────────────────────────────────────────────────────────────────
 
 class Report {
   constructor() {
@@ -83,8 +78,6 @@ class Report {
     };
   }
 }
-
-// ─── Утилиты ───────────────────────────────────────────────────────────────
 
 function nodeCheck(file) {
   return new Promise((resolve) => {
@@ -141,8 +134,6 @@ async function removeSandbox(dir) {
     await fsp.rm(dir, { recursive: true, force: true });
   } catch {}
 }
-
-// ─── Проверки ──────────────────────────────────────────────────────────────
 
 async function checkSyntax(r) {
   const g = r.group("syntax");
@@ -495,17 +486,35 @@ async function checkSearch(r) {
 
 async function checkNpm(r) {
   const g = r.group("npm");
-  const info = await listNpmScripts(APP_ROOT);
-  g.check("package.json читается", info.found, info.error || "");
-  if (!info.found) return;
+  const pkgPath = path.join(APP_ROOT, "package.json");
+  let raw;
+  try {
+    raw = await fsp.readFile(pkgPath, "utf-8");
+  } catch (e) {
+    g.check("package.json читается", false, e.message);
+    return;
+  }
+  g.check("package.json читается", true);
+
+  let pkg;
+  try {
+    pkg = JSON.parse(raw);
+  } catch (e) {
+    g.check("package.json — валидный JSON", false, e.message);
+    return;
+  }
+  g.check("package.json — валидный JSON", true);
+
+  const scripts =
+    pkg && pkg.scripts && typeof pkg.scripts === "object" ? pkg.scripts : {};
   g.check(
     "есть скрипт start",
-    info.scripts.some((s) => s.name === "start"),
-    info.scripts.map((s) => s.name).join(", "),
+    !!scripts.start,
+    Object.keys(scripts).join(", "),
   );
   g.check(
     "есть скрипт test (самопроверка)",
-    info.scripts.some((s) => s.name === "test"),
+    !!scripts.test,
     'добавьте "test" в package.json',
   );
 }
@@ -596,8 +605,6 @@ async function checkPlugins(r) {
     if (!m.id) bad.push("manifest без id");
     else {
       if (!m.name) bad.push(`${m.id}: нет name`);
-      // section опционален: плагин может не создавать секцию на рельсе
-      // (например, preview-панели редактора).
     }
   }
   g.check("манифесты валидны", bad.length === 0, bad.slice(0, 5).join("; "));
@@ -649,9 +656,6 @@ async function checkPlugins(r) {
     "cancel-analysis",
     "agent-step",
     "agent-execute",
-    "npm-scripts-list",
-    "npm-run-script",
-    "npm-stop-script",
     "selftest",
     "providers-status",
     "providers-ping",
@@ -679,7 +683,6 @@ async function checkBoot(r) {
     "./config.js",
     "./ai.js",
     "./fs.js",
-    "./npm.js",
     "./agent.js",
     "./analysis.js",
     "./watcher.js",
@@ -703,8 +706,6 @@ async function checkBoot(r) {
     fs.existsSync(path.join(APP_ROOT, "sources", "js", "ide-settings.js")),
   );
 }
-
-// ─── Публичный API ─────────────────────────────────────────────────────────
 
 export async function runSelftest(options = {}) {
   const r = new Report();
@@ -734,8 +735,6 @@ export async function runSelftest(options = {}) {
   }
   return r.summarize();
 }
-
-// ─── Читаемый вывод ────────────────────────────────────────────────────────
 
 export function formatSelftest(report) {
   const lines = [];

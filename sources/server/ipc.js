@@ -1,6 +1,6 @@
 // sources/server/ipc.js
-// IPC-роутер. Плагинные действия (git-*, terminal-*, logcat-*, search-*)
-// обрабатываются через plugin-registry (tryPluginAction) до основного switch.
+// IPC-роутер. Плагинные действия (git-*, terminal-*, logcat-*, search-*,
+// npm-*) обрабатываются через plugin-registry (tryPluginAction) до switch.
 
 import path from "path";
 import { platform } from "node:os";
@@ -35,7 +35,6 @@ import {
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
 import { agentStep, agentExecute } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
-import { listNpmScripts, runNpmScript } from "./npm.js";
 import {
   ensurePluginsLoaded,
   listPluginManifests,
@@ -269,7 +268,6 @@ async function processIpcMessage(req, webview, appRoot) {
   };
 
   try {
-    // ─── Плагинные действия (git-*, terminal-*, logcat-*, search-*, …) ───
     if (hasPluginAction(action)) {
       const ctx = makePluginCtx(id, progress, appRoot);
       const pres = await tryPluginAction(action, payload || {}, ctx);
@@ -548,30 +546,6 @@ async function processIpcMessage(req, webview, appRoot) {
         } finally {
           activeJobs.delete(id);
         }
-        break;
-      }
-      case "npm-scripts-list": {
-        const root = await validateRoot(payload.root);
-        result = await listNpmScripts(root);
-        break;
-      }
-      case "npm-run-script": {
-        const root = await validateRoot(payload.root);
-        const job = {
-          controller: new AbortController(),
-          proc: null,
-          kind: "npm",
-        };
-        activeJobs.set(id, job);
-        try {
-          result = await runNpmScript(root, payload.name, job, progress);
-        } finally {
-          activeJobs.delete(id);
-        }
-        break;
-      }
-      case "npm-stop-script": {
-        result = { stopped: stopJobsWithProc("npm") };
         break;
       }
       case "selftest": {

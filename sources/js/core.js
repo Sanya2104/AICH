@@ -64,7 +64,6 @@ hljs.registerLanguage("smali", function () {
 });
 
 // ============ DOM ============
-// Чат
 const chatMessagesEl = document.getElementById("chatMessages");
 const chatInputEl = document.getElementById("chatInput");
 const sendBtn = document.getElementById("sendBtn");
@@ -83,15 +82,12 @@ const sessionsListEl = document.getElementById("sessionsList");
 const newChatBtn = document.getElementById("newChatBtn");
 const agentSessionsEl = document.getElementById("agentSessions");
 
-// Статус ИИ
 const agentStatusSection = document.getElementById("agentStatusSection");
 const agentStatusList = document.getElementById("agentStatusList");
 
-// Раскладка / каркас
 const railEl = document.getElementById("rail");
 const layoutSwitcherEl = document.getElementById("layoutSwitcher");
 
-// Проект / проводник
 const projectSidebarEl = document.getElementById("projectSidebar");
 const projectResizerEl = document.getElementById("projectResizer");
 const fileListEl = document.getElementById("fileList");
@@ -99,7 +95,6 @@ const filterInput = document.getElementById("filterInput");
 const rootPathEl = document.getElementById("rootPath");
 const fileCountEl = document.getElementById("fileCount");
 
-// Редактор
 const editorTitle = document.getElementById("editorTitle");
 const codeInput = document.getElementById("codeInput");
 const codeMirrorHost = document.getElementById("codeMirrorHost");
@@ -107,12 +102,10 @@ const editorTabBar = document.getElementById("editorTabBar");
 const saveBtn = document.getElementById("saveBtn");
 const selectionAnalyzeBtn = document.getElementById("selectionAnalyzeBtn");
 
-// Просмотрщик изображений
 const imageViewerEl = document.getElementById("imageViewer");
 const imageViewerImgEl = document.getElementById("imageViewerImg");
 const imageViewerInfoEl = document.getElementById("imageViewerInfo");
 
-// Палитра команд
 const commandPalette = document.getElementById("commandPalette");
 const cpInput = document.getElementById("cpInput");
 const cpList = document.getElementById("cpList");
@@ -132,7 +125,6 @@ let selfEdit = false;
 let currentSessionId = "";
 let savedSidebarWidth = null;
 let savedAgentSessionsWidth = null;
-let savedNpmScriptsHeight = null;
 let savedAgentStatusHeight = null;
 let savedAgentLogsHeight = null;
 
@@ -412,15 +404,7 @@ window.onIpcResponse = (id, ok, data) => {
 };
 
 window.onIpcProgress = (id, phase, msg) => {
-  if (phase === "npm-output") {
-    if (typeof window._onNpmOutput === "function") {
-      try {
-        window._onNpmOutput(id, msg);
-      } catch {}
-    }
-    return;
-  }
-
+  // Плагины (terminal-output, logcat-output, npm-output, …)
   if (
     window.AICH &&
     window.AICH.plugins &&
@@ -533,7 +517,6 @@ function saveState() {
       currentSessionId,
       sidebarWidth: savedSidebarWidth,
       agentSessionsWidth: savedAgentSessionsWidth,
-      npmScriptsHeight: savedNpmScriptsHeight,
       agentStatusHeight: savedAgentStatusHeight,
       agentLogsHeight: savedAgentLogsHeight,
     };
@@ -630,9 +613,6 @@ async function restoreSession() {
     savedAgentSessionsWidth = w;
     const el = document.getElementById("agentSessions");
     if (el) el.style.width = w + "px";
-  }
-  if (Number.isFinite(saved.npmScriptsHeight) && saved.npmScriptsHeight > 0) {
-    savedNpmScriptsHeight = saved.npmScriptsHeight;
   }
   if (Number.isFinite(saved.agentStatusHeight) && saved.agentStatusHeight > 0) {
     savedAgentStatusHeight = saved.agentStatusHeight;

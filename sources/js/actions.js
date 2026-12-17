@@ -119,7 +119,6 @@ async function loadRoot(root, opts = {}) {
   fileListEl.innerHTML = "";
   renderTabBar();
   if (typeof hideImageViewer === "function") hideImageViewer();
-  if (typeof clearNpmScripts === "function") clearNpmScripts();
   clearContextUI();
   fileCountEl.textContent = "Загрузка...";
 
@@ -162,10 +161,6 @@ async function loadRoot(root, opts = {}) {
   try {
     window.AICH?.plugins?.dispatch?.("onProjectLoaded", root);
   } catch {}
-
-  if (typeof loadNpmScripts === "function") {
-    loadNpmScripts().catch(() => {});
-  }
 }
 
 async function saveAllOpenFiles() {
@@ -259,8 +254,6 @@ async function closeProject() {
     if (!ok) return;
   }
 
-  if (typeof stopAllNpmRuns === "function") stopAllNpmRuns();
-
   try {
     await window.ipcCall("unwatch-project");
   } catch {}
@@ -277,7 +270,6 @@ async function closeProject() {
   fileCountEl.textContent = "";
 
   if (typeof hideImageViewer === "function") hideImageViewer();
-  if (typeof clearNpmScripts === "function") clearNpmScripts();
   setEditorValue("", "");
 
   renderTabBar();
@@ -319,7 +311,6 @@ function showAbout() {
   );
 }
 
-// Автосохранение при потере фокуса (если включено в настройках)
 window.addEventListener("blur", () => {
   if (!window.ideSettings?.autosaveOnBlur) return;
   if (!currentRoot) return;

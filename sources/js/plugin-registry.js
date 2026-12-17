@@ -16,6 +16,7 @@ window.AICH.plugins = {
   _loaded: false,
   _panelControllers: new Map(),
   _toolbarControllers: new Map(),
+  _sidebarControllers: new Map(),
   _hotkeys: [],
   _hotkeysBound: false,
 
@@ -313,6 +314,13 @@ window.AICH.plugins = {
         }
       }
     }
+
+    for (const [sid, ctrl] of this._sidebarControllers.entries()) {
+      if (ctrl._plugin === m.id) {
+        if (ctrl.panel) ctrl.panel.style.display = enabled ? "" : "none";
+        if (ctrl.resizer) ctrl.resizer.style.display = enabled ? "" : "none";
+      }
+    }
   },
 
   setPluginEnabled(id, enabled) {
@@ -364,6 +372,15 @@ window.AICH.plugins = {
           ctrl.btn && ctrl.btn.remove();
         } catch {}
         this._panelControllers.delete(pid);
+      }
+    }
+    for (const [sid, ctrl] of [...this._sidebarControllers.entries()]) {
+      if (ctrl._plugin === id) {
+        try {
+          ctrl.panel && ctrl.panel.remove();
+          ctrl.resizer && ctrl.resizer.remove();
+        } catch {}
+        this._sidebarControllers.delete(sid);
       }
     }
     this._hotkeys = this._hotkeys.filter((h) => h._plugin !== id);
@@ -466,7 +483,19 @@ window.AICH.plugins = {
       }
     }
 
-    return { panel, header, body };
+    const refs = { panel, header, body };
+
+    this._sidebarControllers.set(id, {
+      panel,
+      header,
+      body,
+      _plugin: _plugin || "",
+      get resizer() {
+        return document.getElementById("plugin-" + id + "-resizer");
+      },
+    });
+
+    return refs;
   },
 
   addEditorToolbarButton({

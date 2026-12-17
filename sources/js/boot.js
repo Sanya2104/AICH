@@ -12,7 +12,6 @@ if (typeof selftestBtn !== "undefined" && selftestBtn) {
 }
 
 (async () => {
-  // 1. Плагины — до initLayout, чтобы он увидел их секции и кнопки
   try {
     if (window.AICH && window.AICH.plugins && window.AICH.plugins.loadAll) {
       await window.AICH.plugins.loadAll();
@@ -21,10 +20,8 @@ if (typeof selftestBtn !== "undefined" && selftestBtn) {
     console.warn("[boot] Plugins load failed:", e);
   }
 
-  // 2. Каркас
   initLayout();
 
-  // 3. Первичный рендер
   renderChat();
   updateContextUI();
   setupSidebarResizer();
@@ -38,14 +35,10 @@ if (typeof selftestBtn !== "undefined" && selftestBtn) {
     ensureIdeSettingsRendered();
   }
 
-  // 4. Восстановление сессии
   try {
     await restoreSession();
     switchSection(currentSection, true);
     renderSessionsList();
-    if (typeof loadNpmScripts === "function") {
-      loadNpmScripts().catch(() => {});
-    }
     if (typeof applyIdeSettings === "function") {
       applyIdeSettings();
     }

@@ -447,11 +447,6 @@ window.onFileChanged = function (paths) {
   try {
     window.AICH?.plugins?.dispatch?.("onFilesChanged");
   } catch {}
-  if (paths && paths.some((p) => p === "package.json")) {
-    if (typeof loadNpmScripts === "function") {
-      loadNpmScripts().catch(() => {});
-    }
-  }
   if (_fileChangeDebounce) clearTimeout(_fileChangeDebounce);
   _fileChangeDebounce = setTimeout(() => {
     _fileChangeDebounce = null;
@@ -557,21 +552,6 @@ function observePanelCollapse(panelEl, resizerEl, getHeight) {
 }
 
 function setupPanelResizers() {
-  const npmSec = document.getElementById("npmScriptsSection");
-  const npmRes = document.getElementById("npmScriptsResizer");
-  if (npmSec && npmRes) {
-    setupVerticalResizer(npmRes, npmSec, {
-      minHeight: 40,
-      onResizeEnd: function (h) {
-        savedNpmScriptsHeight = h;
-        saveState();
-      },
-    });
-    observePanelCollapse(npmSec, npmRes, function () {
-      return savedNpmScriptsHeight;
-    });
-  }
-
   const stSec = document.getElementById("agentStatusSection");
   const stRes = document.getElementById("agentStatusResizer");
   if (stSec && stRes) {
@@ -607,3 +587,5 @@ window.setupSidebarResizer = setupSidebarResizer;
 window.setupAgentResizer = setupAgentResizer;
 window.setupIdeSettingsResizer = setupIdeSettingsResizer;
 window.setupPanelResizers = setupPanelResizers;
+window.setupVerticalResizer = setupVerticalResizer;
+window.observePanelCollapse = observePanelCollapse;

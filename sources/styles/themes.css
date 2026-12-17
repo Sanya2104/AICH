@@ -255,47 +255,23 @@ html[data-theme="light"] .dirty-marker {
   color: #b8860b;
 }
 
-html[data-theme="light"] .npm-scripts-section {
+/* Plugin sidebar panel (light) */
+html[data-theme="light"] .plugin-sidebar-panel {
   background: #f3f3f3;
   border-top-color: #d0d0d0;
 }
-html[data-theme="light"] .npm-scripts-header {
+html[data-theme="light"] .plugin-sidebar-panel-header {
   background: #ffffff;
   color: #333;
 }
-html[data-theme="light"] .npm-scripts-header:hover {
+html[data-theme="light"] .plugin-sidebar-panel-header:hover {
   background: #e8e8e8;
 }
-html[data-theme="light"] .npm-scripts-count {
-  background: #f3f3f3;
-  color: #555;
-  border-color: #d0d0d0;
+html[data-theme="light"] .plugin-sidebar-panel-arrow {
+  color: #888;
 }
-html[data-theme="light"] .npm-script-item {
-  color: #1f2328;
-  border-bottom-color: #e5e5e5;
-}
-html[data-theme="light"] .npm-script-item:hover {
-  background: #e5f1fb;
-}
-html[data-theme="light"] .npm-script-name {
-  color: #9a6700;
-}
-html[data-theme="light"] .npm-script-cmd {
-  color: #666;
-}
-html[data-theme="light"] .npm-script-run-btn {
-  background: #1a7f37;
-  color: #fff;
-  border-color: #1a7f37;
-}
-html[data-theme="light"] .npm-script-run-btn:hover {
-  background: #156f2f;
-  border-color: #156f2f;
-  color: #fff;
-}
-html[data-theme="light"] .npm-scripts-empty {
-  color: #777;
+html[data-theme="light"] .plugin-panel-error {
+  color: #b31d28;
 }
 
 /* ============ Редактор ============ */
@@ -1237,21 +1213,6 @@ html[data-theme="light"] .modal-header .close-btn:hover {
 }
 html[data-theme="light"] .modal-body {
   color: #1f2328;
-}
-html[data-theme="light"] .npm-run-body {
-  background: #fafafa;
-}
-html[data-theme="light"] .npm-run-body pre {
-  color: #1f2328;
-}
-html[data-theme="light"] .npm-header-btn {
-  background: #cf222e !important;
-  color: #fff !important;
-  border-color: #cf222e !important;
-}
-html[data-theme="light"] .npm-header-btn:hover:not(:disabled) {
-  background: #b31d28 !important;
-  border-color: #b31d28 !important;
 }
 
 html[data-theme="light"] .palette-content {

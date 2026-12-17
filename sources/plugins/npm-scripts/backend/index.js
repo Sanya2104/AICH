@@ -1,5 +1,6 @@
-// sources/server/npm.js
-// Чтение package.json и запуск npm-скриптов через spawn.
+// sources/plugins/npm-scripts/backend/index.js
+// Backend плагина NPM Scripts — перенос sources/server/npm.js.
+// Регистрирует IPC: npm-scripts-list, npm-run-script, npm-stop-script.
 
 import path from "node:path";
 import { readFile, stat } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { spawn } from "node:child_process";
 
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
-export async function listNpmScripts(root) {
+async function listNpmScripts(root) {
   const pkgPath = path.join(root, "package.json");
   let raw;
   try {
@@ -58,12 +59,9 @@ export async function listNpmScripts(root) {
   return { found: true, scripts, packageManager };
 }
 
-// Имя скрипта подставляется в shell-команду (на Windows npm.cmd требует shell:true),
-// поэтому строгая валидация обязательна: иначе ключ вида "x & calc &" из package.json
-// даст инъекцию команды. Разрешаем только безопасный набор символов.
 const SCRIPT_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9:_.-]*$/;
 
-export async function runNpmScript(root, name, job, progress) {
+async function runNpmScript(root, name, job, progress) {
   if (typeof name !== "string" || !SCRIPT_NAME_RE.test(name)) {
     throw new Error(`Недопустимое имя скрипта: ${JSON.stringify(name)}`);
   }
@@ -88,9 +86,6 @@ export async function runNpmScript(root, name, job, progress) {
       proc = spawn(command, ["run", name], {
         cwd: root,
         windowsHide: true,
-        // shell нужен только на Windows (иначе .cmd не запускается).
-        // На остальных платформах без shell аргументы не интерпретируются
-        // командной строкой — инъекция через имя скрипта невозможна.
         shell: isWin,
         env: { ...process.env, FORCE_COLOR: "0", CI: "1" },
       });
@@ -106,7 +101,6 @@ export async function runNpmScript(root, name, job, progress) {
       aborted = true;
       try {
         if (isWin) {
-          // На Windows убиваем всё дерево процессов (cmd.exe + node)
           spawn("taskkill", ["/pid", proc.pid, "/T", "/F"], {
             windowsHide: true,
           });
@@ -160,3 +154,26 @@ export async function runNpmScript(root, name, job, progress) {
     });
   });
 }
+
+export default {
+  id: "npm-scripts",
+  handlers: {
+    "npm-scripts-list": async (payload) => await listNpmScripts(payload.root),
+    "npm-run-script": async (payload, ctx) => {
+      const job = ctx.createJob({ kind: "npm" });
+      try {
+        return await runNpmScript(
+          payload.root,
+          payload.name,
+          job,
+          ctx.progress,
+        );
+      } finally {
+        ctx.releaseJob();
+      }
+    },
+    "npm-stop-script": async (_payload, ctx) => ({
+      stopped: ctx.stopJobsWithProc("npm"),
+    }),
+  },
+};

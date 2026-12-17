@@ -1,0 +1,12 @@
+{
+  "id": "npm-scripts",
+  "name": "NPM Scripts",
+  "label": "NPM Scripts",
+  "icon": "📦",
+  "order": 45,
+  "description": "Команды из package.json — запуск в один клик",
+  "styles": ["frontend/npm-scripts.css"],
+  "entry": ["frontend/index.js"],
+  "backend": "backend/index.js",
+  "ipcActions": ["npm-scripts-list", "npm-run-script", "npm-stop-script"]
+}
