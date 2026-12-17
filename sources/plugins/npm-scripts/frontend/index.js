@@ -9,12 +9,31 @@
   const NPM_SIZES_KEY = "aich.npm.sizes.v1";
 
   let state = { scripts: [], packageManager: null, found: false };
+  let hasLoaded = false; // был ли уже первый ответ IPC (чтобы не показывать
+  // «package.json не найден» на мгновение до первого ответа)
   let currentRun = null;
   let panelRef = null;
   let panelHeaderRef = null;
   let panelBodyRef = null;
   let countEl = null;
   let resizerEl = null;
+
+  // ─── Сравнение состояний (чтобы не перерисовывать DOM без изменений) ───
+
+  function stateEquals(a, b) {
+    if (!a || !b) return false;
+    if (!!a.found !== !!b.found) return false;
+    if ((a.packageManager || "") !== (b.packageManager || "")) return false;
+    if ((a.error || "") !== (b.error || "")) return false;
+    const sa = Array.isArray(a.scripts) ? a.scripts : [];
+    const sb = Array.isArray(b.scripts) ? b.scripts : [];
+    if (sa.length !== sb.length) return false;
+    for (let i = 0; i < sa.length; i++) {
+      if ((sa[i]?.name || "") !== (sb[i]?.name || "")) return false;
+      if ((sa[i]?.command || "") !== (sb[i]?.command || "")) return false;
+    }
+    return true;
+  }
 
   // ─── Размеры панели ───
 
@@ -39,6 +58,12 @@
 
   function renderList() {
     if (!panelBodyRef) return;
+
+    if (!hasLoaded) {
+      panelBodyRef.innerHTML = '<div class="npm-scripts-empty">Загрузка…</div>';
+      return;
+    }
+
     panelBodyRef.innerHTML = "";
 
     const { scripts, found, packageManager, error } = state;
@@ -108,33 +133,53 @@
     panelBodyRef.appendChild(ul);
   }
 
-  async function loadScripts() {
+  // opts.silent (по умолчанию true):
+  //   • не показывать «Загрузка…» перед запросом;
+  //   • при успешном ответе, если state не изменился — не перерисовывать DOM;
+  //   • при ошибке IPC/сети, если уже есть загруженный список — не трогать панель.
+  // opts.silent = false — «ручной» режим: показать «Загрузка…», при ошибке показать её.
+  async function loadScripts(opts = {}) {
+    const silent = opts.silent !== false;
     if (!panelBodyRef) return;
     if (!currentRoot) {
+      const first = !hasLoaded;
       state = { scripts: [], packageManager: null, found: false };
-      renderList();
+      hasLoaded = true;
+      if (first || !silent) renderList();
       return;
     }
 
-    panelBodyRef.innerHTML = '<div class="npm-scripts-empty">Загрузка…</div>';
+    if (!silent) {
+      panelBodyRef.innerHTML = '<div class="npm-scripts-empty">Загрузка…</div>';
+    }
+
     try {
       const res = await window.ipcCall("npm-scripts-list", {
         root: currentRoot,
       });
       if (!res.ok) {
+        if (silent && hasLoaded) return; // тихо пропустить — оставить текущий вид
         panelBodyRef.innerHTML =
           '<div class="npm-scripts-empty npm-scripts-error">Ошибка: ' +
           Utils.escapeHtml(String(res.data)) +
           "</div>";
+        hasLoaded = true;
         return;
       }
-      state = res.data || { scripts: [], found: false };
+      const newState = res.data || { scripts: [], found: false };
+      const firstLoad = !hasLoaded;
+      const changed = !stateEquals(state, newState);
+      state = newState;
+      hasLoaded = true;
+      if (!changed && !firstLoad) return; // ничего не поменялось — DOM не трогаем
       renderList();
     } catch (e) {
+      if (silent && hasLoaded) return;
       panelBodyRef.innerHTML =
         '<div class="npm-scripts-empty npm-scripts-error">Ошибка: ' +
         Utils.escapeHtml(String(e.message || e)) +
         "</div>";
+      hasLoaded = true;
     }
   }
 
@@ -388,17 +433,18 @@
   }
 
   function onProjectLoaded() {
-    loadScripts();
+    loadScripts({ silent: true });
   }
 
   function onProjectClosed() {
     stopAll();
     state = { scripts: [], packageManager: null, found: false };
+    hasLoaded = true; // показываем «package.json не найден» (проект закрыт)
     renderList();
   }
 
   function onFilesChanged() {
-    if (currentRoot) loadScripts();
+    if (currentRoot) loadScripts({ silent: true });
   }
 
   // ─── Экспорт в window ───
@@ -406,6 +452,7 @@
   window.loadNpmScripts = loadScripts;
   window.clearNpmScripts = () => {
     state = { scripts: [], packageManager: null, found: false };
+    hasLoaded = true;
     renderList();
   };
   window.stopAllNpmRuns = stopAll;
@@ -441,7 +488,7 @@
             if (panelRef.classList.contains("collapsed")) {
               panelRef.classList.remove("collapsed");
             }
-            if (currentRoot) loadScripts();
+            if (currentRoot) loadScripts({ silent: true });
           },
         },
       ],
