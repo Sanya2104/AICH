@@ -97,7 +97,10 @@ export async function analyzeProject(
         buildPlanPrompt([1, 0.6, 0.3][i]),
         signal,
         preferredProvider,
-        { disabledProviders: options.disabledProviders },
+        {
+          disabledProviders: options.disabledProviders,
+          operation: "analyze-project",
+        },
       );
       pickedPaths = parseFilePaths(
         r.content,
@@ -158,7 +161,6 @@ export async function analyzeProject(
   let answer = null;
   let reasoning = "";
   let usedFiles = [];
-  // Кто реально ответил — нужно для подписи модели в чате
   let provider = "";
   let providerName = "";
   let model = "";
@@ -171,7 +173,11 @@ export async function analyzeProject(
         buildFinalPrompt(context),
         signal,
         preferredProvider,
-        { thinking, disabledProviders: options.disabledProviders },
+        {
+          thinking,
+          disabledProviders: options.disabledProviders,
+          operation: "analyze-project",
+        },
       );
       answer = r.content;
       reasoning = r.reasoning;
@@ -245,6 +251,7 @@ async function mapBatch(
   try {
     const r = await callAI(SYSTEM_PROMPT, prompt, signal, preferredProvider, {
       disabledProviders: options.disabledProviders,
+      operation: "analyze-project-full",
     });
     const trimmed = (r.content || "").trim();
     if (/^NOTHING$/i.test(trimmed)) return { findings: "", filesRead };
@@ -394,13 +401,11 @@ export async function analyzeProjectFull(
 
   let answer = null;
   let reasoning = "";
-  // Кто реально ответил — нужно для подписи модели в чате
   let provider = "";
   let providerName = "";
   let model = "";
 
   try {
-    // УМЕНЬШИЛИ max_tokens до 4096 (для скорости)
     const r = await callAI(
       SYSTEM_PROMPT,
       finalPrompt,
@@ -410,6 +415,7 @@ export async function analyzeProjectFull(
         thinking,
         max_tokens: 4096,
         disabledProviders: options.disabledProviders,
+        operation: "analyze-project-full",
       },
     );
     answer = r.content;

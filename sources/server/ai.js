@@ -37,6 +37,20 @@ import {
 // Реэкспорт для IPC-роутера.
 export { getProviderStatusList, pingAllProviders, getAILogs, clearAILogs };
 
+// ═══════════════════════════════════════════════════════════════════
+// Операции с детерминированным ответом: temperature=0 + не дописывать
+// хвост при finish_reason=length (битый JSON + русский текст — хуже,
+// чем просто битый JSON: extractAction может вытащить «кусок» из
+// обрезанного, а может и нет).
+// ═══════════════════════════════════════════════════════════════════
+const ZERO_TEMP_OPERATIONS = new Set([
+  "agent-step",
+  "ask",
+  "analyze-project",
+  "analyze-project-full",
+  "summarize",
+]);
+
 function applyThinkingPrompt(messages) {
   if (messages.length && messages[0].role === "system") {
     return [
@@ -152,6 +166,17 @@ export async function callAIWithFallback(
   const startTime = Date.now();
   const GLOBAL_FALLBACK_TIMEOUT = 120_000;
 
+  // Температура по operation: 0 для структурных операций (agent-step,
+  // ask, analyze, summarize) — слабые модели перестают «творить» и
+  // выдают предсказуемый формат. 0.2 для обычного чата.
+  const defaultTemperature = ZERO_TEMP_OPERATIONS.has(operation) ? 0 : 0.2;
+  const temperature = options.temperature ?? defaultTemperature;
+
+  // Для структурных операций не дописываем хвост «⚠️ ответ обрезан»
+  // при finish_reason=length — иначе битый JSON + русский текст,
+  // что хуже для extractAction/validateActionShape.
+  const isStructuredOperation = ZERO_TEMP_OPERATIONS.has(operation);
+
   for (const provider of ordered) {
     if (Date.now() - startTime > GLOBAL_FALLBACK_TIMEOUT) {
       errors.push("Превышен общий таймаут fallback-цепочки (2 минуты)");
@@ -189,11 +214,11 @@ export async function callAIWithFallback(
       const body = JSON.stringify({
         model: provider.model,
         messages: finalMessages,
-        temperature: options.temperature ?? 0.2,
+        temperature,
         max_tokens: options.max_tokens ?? 8192,
       });
 
-      console.log(`[AI] → ${provider.name}`);
+      console.log(`[AI] → ${provider.name} (temp=${temperature})`);
       const reqStart = Date.now();
       let response = await requestUrl(
         provider.endpoint,
@@ -227,7 +252,7 @@ export async function callAIWithFallback(
         const retryBody = JSON.stringify({
           model: provider.model,
           messages: finalMessages,
-          temperature: options.temperature ?? 0.2,
+          temperature,
           max_tokens: options.max_tokens ?? 4096,
         });
 
@@ -411,13 +436,20 @@ export async function callAIWithFallback(
         console.warn(
           `[AI] ${provider.name}: ответ обрезан по max_tokens (finish_reason=length)`,
         );
-        content =
-          content +
-          "\n\n---\n⚠️ **[ответ обрезан по лимиту токенов]** " +
-          "Модель не успела закончить. Попробуйте:\n" +
-          "• Разбить задачу на части\n" +
-          "• Уменьшить размер контекста\n" +
-          "• Переключить провайдера в настройках";
+        if (!isStructuredOperation) {
+          // Для обычного чата — дописываем подсказку пользователю.
+          content =
+            content +
+            "\n\n---\n⚠️ **[ответ обрезан по лимиту токенов]** " +
+            "Модель не успела закончить. Попробуйте:\n" +
+            "• Разбить задачу на части\n" +
+            "• Уменьшить размер контекста\n" +
+            "• Переключить провайдера в настройках";
+        }
+        // Для структурных операций (agent-step, ask, analyze, summarize):
+        // НЕ трогаем content — иначе битый JSON + русский текст.
+        // Пусть agent-run.js / send.js сами ловят «invalid JSON» /
+        // «неполный ответ» и делают nudge / retry.
       }
 
       providerCooldowns.delete(provider.id);

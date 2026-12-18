@@ -1,7 +1,6 @@
 // sources/js/chat-render.js
 // Рендер чата: добавление сообщений, инкрементальные обновления,
 // отрисовка user/assistant/agent-turn.
-// editingMessageIdx объявлена в chat.js (оркестратор).
 
 function addMessage(role, content, opts = {}) {
   const msg = { role, content, timestamp: Date.now(), ...opts };
@@ -191,6 +190,15 @@ function replaceMessage(msg) {
   replaceMessageAt(idx, msg);
 }
 
+// Лейблы режима для бейджа на user-сообщении.
+// Дублируется из agent-run.js — чтобы chat-render.js не зависел от него.
+const _USER_MODE_LABELS = {
+  chat: "💬 Чат",
+  ask: "❓ Вопрос",
+  plan: "📋 План",
+  agent: "🤖 Агент",
+};
+
 function renderMessage(msg, idx) {
   const el = document.createElement("div");
   el.className = "chat-message " + (msg.isError ? "error" : msg.role);
@@ -283,6 +291,13 @@ function renderMessage(msg, idx) {
   } else {
     const parts = [msg.role === "user" ? "Вы" : "AI"];
     if (msg.isQueued) parts.push("⏳ в очереди");
+    // Бейдж режима: «Вы · 💬 Чат · 19:15» или «Вы · 🤖 Агент · 19:15».
+    // Показываем только для user-сообщений — это они классифицируются
+    // в agent-run.js (_classifyTaskKind → msg.taskKind).
+    if (msg.role === "user" && msg.taskKind) {
+      const lbl = _USER_MODE_LABELS[msg.taskKind];
+      if (lbl) parts.push(lbl);
+    }
     if (timeStr) parts.push(timeStr);
     meta.textContent = parts.join(" · ");
     meta.classList.add("meta-bottom");

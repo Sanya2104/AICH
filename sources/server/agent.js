@@ -2,7 +2,11 @@
 // Агент: парсинг JSON-ответа модели, валидация формы, один шаг.
 // Выполнение tool-действий — в agent-tools.js (реэкспортируется ниже).
 
-import { AGENT_HISTORY_KEEP, AGENT_SYSTEM_PROMPT } from "./config.js";
+import {
+  AGENT_HISTORY_KEEP,
+  AGENT_SYSTEM_PROMPT,
+  AGENT_CHAT_SYSTEM_PROMPT,
+} from "./config.js";
 import { callAIChat } from "./ai.js";
 
 // Реэкспорт для IPC-роутера (ipc.js импортирует agentExecute из agent.js).
@@ -189,6 +193,16 @@ export function validateActionShape(action) {
   return action;
 }
 
+// Нормализация taskKind: 4 режима + backward-compat для старого API
+// ("question" → "ask", "modify" → "agent").
+function _normalizeTaskKind(raw) {
+  const k = String(raw || "").trim();
+  if (k === "question") return "ask";
+  if (k === "modify") return "agent";
+  if (k === "chat" || k === "ask" || k === "plan" || k === "agent") return k;
+  return "agent";
+}
+
 export async function agentStep(
   root,
   history,
@@ -197,9 +211,8 @@ export async function agentStep(
   options = {},
 ) {
   const task = options.task || "";
-  // Тип задачи от фронта: "modify" (правка кода) или "question"
-  // (вопрос/болтовня/объяснение). От него зависит напоминание модели.
-  const taskKind = options.taskKind || "modify";
+  const taskKind = _normalizeTaskKind(options.taskKind);
+  const isChatMode = taskKind === "chat";
 
   let trimmed;
   if (history.length <= AGENT_HISTORY_KEEP) {
@@ -208,37 +221,54 @@ export async function agentStep(
     trimmed = [history[0], ...history.slice(-(AGENT_HISTORY_KEEP - 1))];
   }
 
-  const messages = [
-    { role: "system", content: AGENT_SYSTEM_PROMPT },
-    ...trimmed,
-  ];
+  // В CHAT-режиме — короткий system prompt (~800 симв.),
+  // в остальных — полный AGENT_SYSTEM_PROMPT (~4.5 КБ).
+  const systemPrompt = isChatMode
+    ? AGENT_CHAT_SYSTEM_PROMPT
+    : AGENT_SYSTEM_PROMPT;
 
+  const messages = [{ role: "system", content: systemPrompt }, ...trimmed];
+
+  // Подсказка-задача для модели (зависит от режима).
+  // Для chat — не добавляем (короткий system prompt уже содержит всё).
   if (task) {
-    if (taskKind === "question") {
+    if (taskKind === "ask") {
       messages.push({
         role: "user",
         content:
-          `Твоя задача — это ВОПРОС / ОБЩЕНИЕ / ОБЪЯСНЕНИЕ, а НЕ задача на изменение кода: "${task}"\n\n` +
-          `ПРАВИЛА:\n` +
-          `• Если это болтовня или общий вопрос (привет, какая погода, кто ты, что такое X) — НЕ ЧИТАЙ файлы проекта, НЕ делай grep/list_dir. СРАЗУ верни {"action":"done","message":"<готовый ответ>"}.\n` +
-          `• Если вопрос про внешние данные (погода, новости, курс валют, время) — честно скажи что ты AI без доступа к интернету. НЕ ищи это в файлах проекта.\n` +
-          `• Если вопрос о самом проекте (архитектура, как работает функция X, найди баг) — читай ровно столько файлов, сколько нужно для ответа (обычно 1-3), затем done с ответом.\n` +
-          `• НЕ используй apply_patch / write_file — тебя не просили менять код.\n` +
-          `• Если файл уже упомянут в блоке "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" — используй recall_file (не read_file).`,
+          `Вопрос о проекте/коде: "${task}"\n\n` +
+          `• Читай нужные файлы (read_file / grep / list_dir), но НЕ используй apply_patch / write_file.\n` +
+          `• Если файл уже в "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" — recall_file вместо read_file.\n` +
+          `• Заверши через done с готовым ответом.`,
       });
-    } else {
+    } else if (taskKind === "plan") {
       messages.push({
         role: "user",
         content:
-          `Твоя задача — ИЗМЕНЕНИЕ КОДА: "${task}"\n\n` +
+          `Задача: спланируй решение для "${task}".\n\n` +
+          `• Изучи код (read_file / grep / list_dir), НЕ меняй файлы.\n` +
+          `• Верни план: что менять, в каких файлах, почему.\n` +
+          `• Заверши через done.`,
+      });
+    } else if (taskKind === "agent") {
+      messages.push({
+        role: "user",
+        content:
+          `Задача — ИЗМЕНЕНИЕ КОДА: "${task}"\n\n` +
           `• Используй apply_patch / write_file для правок.\n` +
-          `• Смотри в блок "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" в самом первом сообщении. Если файл там есть — НЕ ПЕРЕЧИТЫВАЙ его через read_file, используй recall_file.\n` +
-          `• Если ты понял, что задача на самом деле — просто вопрос без изменения кода, верни done с ответом.`,
+          `• Если файл уже в "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" — recall_file вместо read_file.\n` +
+          `• Если ты понял, что задача на самом деле — просто вопрос, верни done с ответом.`,
       });
     }
+    // chat: система уже содержит все инструкции.
   }
 
-  const r = await callAIChat(messages, signal, preferredProvider, options);
+  // operation: "agent-step" → temperature 0 и отключение «хвоста»
+  // при finish_reason=length (см. ai.js → ZERO_TEMP_OPERATIONS).
+  const r = await callAIChat(messages, signal, preferredProvider, {
+    ...options,
+    operation: "agent-step",
+  });
 
   if (!r || !r.content || !r.content.trim()) {
     throw new Error("Модель вернула пустой ответ.");

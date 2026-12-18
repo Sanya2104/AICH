@@ -2,13 +2,16 @@
 // Оркестратор цикла агента: retry, самокоррекция, обрезка контекста,
 // выполнение действий (apply_patch / write_file / run_shell / …).
 //
+// Режимы (taskKind):
+//   • chat  — болтовня, внешние данные, уточнения. Без контекста проекта.
+//   • ask   — вопрос о проекте/коде. Чтение разрешено, запись — нет.
+//   • plan  — спланируй, не меняй. Чтение разрешено, запись — нет.
+//   • agent — задача на изменение кода (modify). Полный контекст.
+//
 // Вынесено в отдельные файлы:
 //   • agent-run-queue.js  — очередь доп. сообщений пользователя
 //   • agent-run-guards.js — лимиты, пинки, loop detection, isRefusalMessage
 //   • agent-context.js    — buildPriorAgentContext, describeLastAction
-//
-// Общее состояние цикла (шаги, счётчики, история, флаги) живёт в объекте
-// `ctx`, чтобы guards/queue могли его мутировать.
 
 function findResumableAgentState() {
   for (let i = chatHistory.length - 1; i >= 0; i--) {
@@ -28,18 +31,63 @@ function markAllResumableStatesAs(status) {
   }
 }
 
-const _TASK_QUESTION_START_RE =
-  /^(как|что|зачем|почему|где|когда|кто|какой|какая|какое|какие|сколько|можно\s+ли|стоит\s+ли|помоги\s+понять|объясни|расскажи|help|how|what|why|where|when|who|which|can\s+you|could\s+you|please\s+explain)/i;
+// ═══════════════════════════════════════════════════════════════════
+// Классификатор 4 режимов (Chat / Ask / Plan / Agent).
+// ═══════════════════════════════════════════════════════════════════
 
-const _TASK_MODIFY_RE =
+// CHAT-паттерны: приветствия, внешние вопросы, уточнения (meta-разговор).
+// Уточнения («ты предлагаешь…», «а я думал…», «я имел в виду…») —
+// это продолжение предыдущего сообщения, файлы читать не нужно.
+const _CHAT_PATTERNS =
+  /^(привет|здравствуй(те)?|хай|hello|hi\b|как\s+дела|как\s+настроение|как\s+жизнь|кто\s+ты|что\s+ты(\s+такое)?|как\s+тебя\s+зовут|спасибо|пока|до\s+свидания|доброе\s+утро|добрый\s+(день|вечер)|спокойной\s+ночи|погода|weather|сколько\s+времени|который\s+час|анекдот|расскажи\s+(шутку|анекдот)|how\s+are\s+you|who\s+are\s+you|thanks|thank\s+you|bye|goodbye|ты\s+предлагаешь|а\s+я\s+думал|я\s+имел\s+в\s+виду|я\s+хотел\s+сказать|то\s+есть\s+ты|ты\s+хочешь\s+сказать)\b/i;
+
+const _PROJECT_KEYWORDS =
+  /(проект|файл|код|функци|класс|модул|архитектур|aich|sendmessage|chat\.js|agent\.js|index\.html|package\.json|npm|git|api|сервер|клиент|backend|frontend|метод|переменн|констант|баг|ошибк|стек|логи|запрос|ответ|посмотри|покажи|найди|объясни|что\s+делает|как\s+работает)/i;
+
+const _MODIFY_RE =
   /(добавь|добавить|измени|изменить|исправь|исправить|удали|удалить|перепиши|переписать|создай|создать|замени|заменить|обнови|обновить|внедри|внедрить|реализуй|реализовать|поправь|почини|рефакторинг|рефакторь|\bfix\b|\badd\b|\bcreate\b|\bmodify\b|\bupdate\b|\bchange\b|\bdelete\b|\bremove\b|\bwrite\b|\bpatch\b|\brefactor\b)/i;
+
+const _PLAN_RE =
+  /(предложи|предложить|спланируй|спланировать|как\s+лучше|варианты|спроектируй|прикинь|посоветуй|какой\s+вариант|что\s+лучше|план\s+решения|подход)/i;
+
+// Названия для UI-бейджа на сообщении и для прогресс-бара.
+const _TASK_KIND_LABELS = {
+  chat: "💬 Чат",
+  ask: "❓ Вопрос",
+  plan: "📋 План",
+  agent: "🤖 Агент",
+};
 
 function _classifyTaskKind(task) {
   const t = String(task || "").trim();
-  if (!t) return "modify";
-  if (_TASK_QUESTION_START_RE.test(t)) return "question";
-  if (_TASK_MODIFY_RE.test(t)) return "modify";
-  return "question";
+  if (!t) return "agent";
+
+  if (_MODIFY_RE.test(t)) return "agent";
+  if (_PLAN_RE.test(t)) return "plan";
+  if (_CHAT_PATTERNS.test(t) && !_PROJECT_KEYWORDS.test(t)) return "chat";
+  if (_PROJECT_KEYWORDS.test(t)) return "ask";
+  if (t.length <= 40) return "chat";
+  return "ask";
+}
+
+// Проставляет msg.taskKind на последнее user-сообщение.
+// Идём с конца — первое непрочитанное/непомеченное получает режим.
+// replaceMessageAt перерисовывает узел, чтобы бейдж появился сразу.
+function _markUserMessageTaskKind(taskKind) {
+  for (let i = chatHistory.length - 1; i >= 0; i--) {
+    const m = chatHistory[i];
+    if (m.role === "user" && !m.isPending && !m.taskKind) {
+      m.taskKind = taskKind;
+      try {
+        if (typeof replaceMessageAt === "function") {
+          replaceMessageAt(i, m);
+        }
+      } catch (e) {
+        console.warn("[agent-run] replaceMessageAt failed:", e);
+      }
+      return;
+    }
+  }
 }
 
 async function runAgent(task, preferredProvider, resumeState = null) {
@@ -50,7 +98,14 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     resumeState.history.length > 0;
 
   const taskKind = _classifyTaskKind(task);
-  const isQuestionTask = taskKind === "question";
+  const isChatTask = taskKind === "chat";
+  const isPlanTask = taskKind === "plan";
+  const isAskTask = taskKind === "ask";
+  const isModifyTask = taskKind === "agent";
+  const isQuestionTask = !isModifyTask;
+
+  // Бейдж на user-сообщении: «Вы · 💬 Чат · 19:15»
+  _markUserMessageTaskKind(taskKind);
 
   if (resume) {
     markAllResumableStatesAs("resumed");
@@ -97,62 +152,94 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   const DUPLICATE_READ_PROMPT_AT = 2;
   const MAX_STEPS_WITHOUT_WRITE = 10;
 
-  const effectiveMaxNudges = isQuestionTask ? 3 : MAX_NUDGES;
-  const effectiveIdleLimit = isQuestionTask ? 6 : IDLE_LIMIT;
-  const effectiveMaxStepsWithoutWrite = isQuestionTask
+  const effectiveMaxNudges = isChatTask ? 1 : isQuestionTask ? 3 : MAX_NUDGES;
+  const effectiveIdleLimit = isChatTask ? 1 : isQuestionTask ? 6 : IDLE_LIMIT;
+  const effectiveMaxStepsWithoutWrite = isChatTask
     ? 1000
-    : MAX_STEPS_WITHOUT_WRITE;
-  const effectiveMaxTotalReads = isQuestionTask ? 1000 : MAX_TOTAL_READS;
+    : isQuestionTask
+      ? 1000
+      : MAX_STEPS_WITHOUT_WRITE;
+  // Жёсткие лимиты на чтение для ask / plan:
+  //   ask  = 8   (прочитать 1–3 файла + grep → хватит для ответа)
+  //   plan = 15  (плану нужно чуть больше контекста)
+  //   agent = 20 (modify — как раньше)
+  //   chat = 1000 (не читает вообще, safeguard)
+  const effectiveMaxTotalReads = isChatTask
+    ? 1000
+    : isPlanTask
+      ? 15
+      : isAskTask
+        ? 8
+        : MAX_TOTAL_READS;
 
   const startedAt = Date.now();
-  const fileMap = currentFiles
-    .slice(0, 60)
-    .map((f) => f.path)
-    .join("\n");
-  const fileMapBlock = currentFiles.length
-    ? `\n\nФайлы проекта (${currentFiles.length}${currentFiles.length > 60 ? ", первые 60" : ""}):\n${fileMap}`
-    : '\n\n(Проект пуст — начни с list_dir("."))';
 
-  const priorContext = buildPriorAgentContext();
+  // ─── Контекст по режиму ───
+  let fullFileMapBlock = "";
+  let smallFileMapBlock = "";
+  if (isModifyTask) {
+    const fileMap = currentFiles
+      .slice(0, 60)
+      .map((f) => f.path)
+      .join("\n");
+    fullFileMapBlock = currentFiles.length
+      ? `\n\nФайлы проекта (${currentFiles.length}${currentFiles.length > 60 ? ", первые 60" : ""}):\n${fileMap}`
+      : '\n\n(Проект пуст — начни с list_dir("."))';
+  } else if (isAskTask || isPlanTask) {
+    const fileMap = currentFiles
+      .slice(0, 10)
+      .map((f) => f.path)
+      .join("\n");
+    smallFileMapBlock = currentFiles.length
+      ? `\n\nФайлы проекта (${currentFiles.length}${currentFiles.length > 10 ? ", первые 10" : ""}):\n${fileMap}`
+      : "";
+  }
+
+  const priorContext = isModifyTask ? buildPriorAgentContext() : "";
 
   let projectMetaBlock = "";
-  try {
-    const npmRes = await window.ipcCall("npm-scripts-list", {
-      root: currentRoot,
-    });
-    if (npmRes.ok && npmRes.data) {
-      const d = npmRes.data;
-      const lines = [];
-      if (d.packageManager)
-        lines.push(`Пакетный менеджер: ${d.packageManager}`);
-      const scripts = Array.isArray(d.scripts) ? d.scripts : [];
-      if (scripts.length) {
-        const pm = d.packageManager || "npm";
-        lines.push(
-          `npm-скрипты (запускай через run_shell: "${pm} run <name>"):`,
-        );
-        for (const s of scripts.slice(0, 20)) {
-          lines.push(`  • ${s.name} → ${s.command}`);
+  if (isModifyTask) {
+    try {
+      const npmRes = await window.ipcCall("npm-scripts-list", {
+        root: currentRoot,
+      });
+      if (npmRes.ok && npmRes.data) {
+        const d = npmRes.data;
+        const lines = [];
+        if (d.packageManager)
+          lines.push(`Пакетный менеджер: ${d.packageManager}`);
+        const scripts = Array.isArray(d.scripts) ? d.scripts : [];
+        if (scripts.length) {
+          const pm = d.packageManager || "npm";
+          lines.push(
+            `npm-скрипты (запускай через run_shell: "${pm} run <name>"):`,
+          );
+          for (const s of scripts.slice(0, 20)) {
+            lines.push(`  • ${s.name} → ${s.command}`);
+          }
+          if (scripts.length > 20) {
+            lines.push(`  … и ещё ${scripts.length - 20}`);
+          }
+        } else if (d.found) {
+          lines.push("В package.json нет npm-скриптов.");
         }
-        if (scripts.length > 20) {
-          lines.push(`  … и ещё ${scripts.length - 20}`);
+        if (lines.length) {
+          projectMetaBlock =
+            "\n\n📦 СВЕДЕНИЯ О ПРОЕКТЕ (используй для проверки/сборки):\n" +
+            lines.join("\n");
         }
-      } else if (d.found) {
-        lines.push("В package.json нет npm-скриптов.");
       }
-      if (lines.length) {
-        projectMetaBlock =
-          "\n\n📦 СВЕДЕНИЯ О ПРОЕКТЕ (используй для проверки/сборки):\n" +
-          lines.join("\n");
-      }
-    }
-  } catch {}
+    } catch {}
+  }
 
-  // ─── ctx: общее мутабельное состояние ───
   const ctx = {
     task,
     taskKind,
     isQuestionTask,
+    isChatTask,
+    isPlanTask,
+    isAskTask,
+    isModifyTask,
     history: [],
     step: 0,
     writesPerformed: 0,
@@ -200,7 +287,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   };
 
   try {
-    // ─── Resume vs fresh: заполняем ctx.history ───
     if (resume) {
       ctx.history = resumeState.history.slice();
       ctx.writesPerformed = Number(resumeState.writesPerformed) || 0;
@@ -249,21 +335,27 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         ctx.fileReadCount = { ...(mem.fileReadCount || {}) };
       }
 
-      ctx.history = [
-        {
-          role: "user",
-          content:
-            priorContext +
-            "Задача: " +
-            task +
-            fileMapBlock +
-            projectMetaBlock +
-            (getActiveFile() ? `\n\nОткрытый файл: ${getActiveFile()}` : ""),
-        },
-      ];
+      let initialContent;
+      if (isChatTask) {
+        initialContent = task;
+      } else if (isAskTask || isPlanTask) {
+        initialContent =
+          "Задача: " +
+          task +
+          smallFileMapBlock +
+          (getActiveFile() ? `\n\nОткрытый файл: ${getActiveFile()}` : "");
+      } else {
+        initialContent =
+          priorContext +
+          "Задача: " +
+          task +
+          fullFileMapBlock +
+          projectMetaBlock +
+          (getActiveFile() ? `\n\nОткрытый файл: ${getActiveFile()}` : "");
+      }
+      ctx.history = [{ role: "user", content: initialContent }];
     }
 
-    // ─── Основной цикл ───
     while (true) {
       drainAgentMessageQueue(ctx);
 
@@ -291,14 +383,19 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
       ctx.step++;
       ctx.stepsWithoutWrite++;
-      startProgressTimer(
-        (ctx.autoApprove ? "⚡ " : "") +
-          `Агент: шаг ${ctx.step}/${ctx.HARD_LIMIT}`,
-      );
+
+      // Индикатор режима в прогресс-баре:
+      //   «💬 Чат: шаг 1/40 3с» / «🤖 Агент: шаг 3/200 12с»
+      const _modeLabel = _TASK_KIND_LABELS[taskKind] || "Агент";
+      startProgressTimer(`${_modeLabel}: шаг ${ctx.step}/${ctx.HARD_LIMIT}`);
       updateAgentLog(`Шаг ${ctx.step}/${ctx.HARD_LIMIT}: Запрос к модели...`);
 
       const trimmedHistory = Utils.trimHistory(ctx.history);
-      const stepThinking = ctx.step <= ctx.RECON_STEPS ? false : getThinking();
+      const stepThinking = isChatTask
+        ? false
+        : ctx.step <= ctx.RECON_STEPS
+          ? false
+          : getThinking();
 
       const res = await window.ipcCall("agent-step", {
         root: currentRoot,
@@ -349,15 +446,35 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           updateAgentLog(
             `⚠️ Модель ответила текстом. Требую JSON. Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
           );
+
+          const quotedMatch = errMsg.match(
+            /Ответ модели:\s*([\s\S]*?)(?:\n\n|$)/,
+          );
+          const quoted = quotedMatch ? quotedMatch[1].trim().slice(0, 300) : "";
+          const quotedBlock = quoted
+            ? `\n\nТы написал (первые 300 символов):\n«${quoted}»\n`
+            : "";
+
           if (isQuestionTask) {
             ctx.history.push({
               role: "user",
-              content: `🚨 Ты ответил обычным текстом. Верни JSON-объект: {"action":"done","message":"<твой ответ на вопрос>"}`,
+              content:
+                `🚨 ТЫ ОТВЕТИЛ ТЕКСТОМ, А НЕ JSON.${quotedBlock}\n` +
+                `Верни РОВНО один валидный JSON-объект: ` +
+                `{"action":"done","message":"<твой ответ на вопрос>"}\n` +
+                `Начиная с «{» и заканчивая «}». Без \`\`\`json, без пояснений. ` +
+                `Вопрос пользователя: "${task}"`,
             });
           } else {
             ctx.history.push({
               role: "user",
-              content: `🚨 Ты ответил обычным текстом. Ты ОБЯЗАН вернуть JSON-объект. Начни с вызова: {"action":"list_dir","path":"."}. Твоя задача: "${task}"`,
+              content:
+                `🚨 ТЫ ОТВЕТИЛ ТЕКСТОМ, А НЕ JSON.${quotedBlock}\n` +
+                `Верни РОВНО один валидный JSON-объект, начиная с «{» и заканчивая «}». ` +
+                `Без \`\`\`json, без пояснений, без текста до/после. ` +
+                `Например: {"action":"list_dir","path":"."} или ` +
+                `{"action":"apply_patch","path":"...","patches":[{"search":"...","replace":"..."}]}. ` +
+                `Твоя задача: "${task}"`,
             });
           }
           if (ctx.step > 0) ctx.step--;
@@ -404,23 +521,36 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         const emptyMessage = !String(toolAction.message || "").trim();
         const isRefusal = isRefusalMessage(toolAction.message);
 
+        // Отказ модели — только для не-CHAT задач.
+        // CHAT: «уточните» / «не могу» на «как дела» — норма, не отписка.
+        // ASK/PLAN: «уточните» / «не могу» — реальная отписка без ответа → пинок.
         if (
           isRefusal &&
-          !isQuestionTask &&
+          !isChatTask &&
           ctx.nudgeCount < ctx.effectiveMaxNudges
         ) {
           ctx.nudgeCount++;
+          const refusalKind = isModifyTask
+            ? "отказалась выполнять"
+            : "отписалась без ответа";
           updateAgentLog(
-            `⚠️ Модель отказалась. Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
+            `⚠️ Модель ${refusalKind}. Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
           );
           ctx.history.push({
             role: "assistant",
             content: JSON.stringify(toolAction),
           });
-          ctx.history.push({
-            role: "user",
-            content: `🚨 У тебя ЕСТЬ доступ к файлам и ЕСТЬ задача: "${task}". НЕ ГОВОРИ 'я не могу' / 'задачи нет' / 'уточните' / 'предоставьте'. ВЫЗОВИ ИНСТРУМЕНТ: {"action":"list_dir","path":"."}`,
-          });
+          if (isModifyTask) {
+            ctx.history.push({
+              role: "user",
+              content: `🚨 У тебя ЕСТЬ доступ к файлам и ЕСТЬ задача: "${task}". НЕ ГОВОРИ 'я не могу' / 'задачи нет' / 'уточните' / 'предоставьте'. ВЫЗОВИ ИНСТРУМЕНТ: {"action":"list_dir","path":"."}`,
+            });
+          } else {
+            ctx.history.push({
+              role: "user",
+              content: `🚨 Ты получил вопрос, но НЕ ОТВЕТИЛ по существу. НЕ ГОВОРИ 'уточните' / 'не могу' / 'могу предложить'. ХВАТИТ ЧИТАТЬ ФАЙЛЫ. СЕЙЧАС ЖЕ верни done с готовым ответом на вопрос: "${task}"`,
+            });
+          }
           continue;
         }
 
