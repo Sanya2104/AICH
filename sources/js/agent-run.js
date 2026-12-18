@@ -129,8 +129,13 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     assistantMsg.progressLog.push({ text });
     if (assistantMsg.progressLog.length > 50) assistantMsg.progressLog.shift();
 
-    const idx = chatHistory.indexOf(assistantMsg);
-    if (idx >= 0) replaceMessageAt(idx, assistantMsg);
+    // без пересоздания всего тёрна (убирает моргание при логах).
+    if (typeof updatePendingLog === "function") {
+      updatePendingLog(assistantMsg);
+    } else {
+      const idx = chatHistory.indexOf(assistantMsg);
+      if (idx >= 0) replaceMessageAt(idx, assistantMsg);
+    }
   };
 
   // ─── Setup limits & context ───
@@ -159,11 +164,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     : isQuestionTask
       ? 1000
       : MAX_STEPS_WITHOUT_WRITE;
-  // Жёсткие лимиты на чтение для ask / plan:
-  //   ask  = 8   (прочитать 1–3 файла + grep → хватит для ответа)
-  //   plan = 15  (плану нужно чуть больше контекста)
-  //   agent = 20 (modify — как раньше)
-  //   chat = 1000 (не читает вообще, safeguard)
   const effectiveMaxTotalReads = isChatTask
     ? 1000
     : isPlanTask
@@ -385,7 +385,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       ctx.stepsWithoutWrite++;
 
       // Индикатор режима в прогресс-баре:
-      //   «💬 Чат: шаг 1/40 3с» / «🤖 Агент: шаг 3/200 12с»
       const _modeLabel = _TASK_KIND_LABELS[taskKind] || "Агент";
       startProgressTimer(`${_modeLabel}: шаг ${ctx.step}/${ctx.HARD_LIMIT}`);
       updateAgentLog(`Шаг ${ctx.step}/${ctx.HARD_LIMIT}: Запрос к модели...`);
@@ -521,9 +520,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         const emptyMessage = !String(toolAction.message || "").trim();
         const isRefusal = isRefusalMessage(toolAction.message);
 
-        // Отказ модели — только для не-CHAT задач.
-        // CHAT: «уточните» / «не могу» на «как дела» — норма, не отписка.
-        // ASK/PLAN: «уточните» / «не могу» — реальная отписка без ответа → пинок.
         if (
           isRefusal &&
           !isChatTask &&

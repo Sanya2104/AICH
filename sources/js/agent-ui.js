@@ -336,6 +336,9 @@ function renderReasoningItem(msg) {
 function renderActionItem(msg, index) {
   const wrap = document.createElement("div");
   wrap.className = "action-item";
+  if (msg.toolAction && msg.toolAction._cardId) {
+    wrap.dataset.actionId = msg.toolAction._cardId;
+  }
   if (msg._lineExpanded || msg.status === "pending")
     wrap.classList.add("expanded");
 
@@ -618,57 +621,9 @@ function renderAgentTurn(items) {
     if (m.role === "assistant") {
       flushGroup();
       if (m.isPending) {
-        const pendingDiv = document.createElement("div");
-        pendingDiv.className = "turn-pending";
-        if (m.progressLog && m.progressLog.length) {
-          const det = document.createElement("details");
-          det.className = "progress-log-details";
-          const sum = document.createElement("summary");
-          sum.className = "progress-log-summary";
-          sum.textContent = `🛠 Выполняется… (${m.progressLog.length} шагов)`;
-          det.appendChild(sum);
-
-          const list = document.createElement("div");
-          list.className = "progress-log";
-
-          const displayLogs = m.progressLog.slice(-5);
-          if (m.progressLog.length > 5) {
-            const hiddenInfo = document.createElement("div");
-            hiddenInfo.className = "progress-item hidden-info";
-            hiddenInfo.innerHTML = `<span>… скрыто ${m.progressLog.length - 5} предыдущих шагов</span>`;
-            list.appendChild(hiddenInfo);
-          }
-          displayLogs.forEach((step, i) => {
-            const isLast = i === displayLogs.length - 1;
-            const isActive = m.isPending && isLast;
-            const itemEl = document.createElement("div");
-            itemEl.className =
-              "progress-item " + (isActive ? "active" : "done");
-            if (isActive) {
-              const spinner = document.createElement("div");
-              spinner.className = "spinner";
-              itemEl.appendChild(spinner);
-            } else {
-              const check = document.createElement("span");
-              check.className = "check";
-              check.textContent = "✓";
-              itemEl.appendChild(check);
-            }
-            const textEl = document.createElement("span");
-            textEl.textContent = step.text;
-            itemEl.appendChild(textEl);
-            list.appendChild(itemEl);
-          });
-
-          det.appendChild(list);
-          pendingDiv.appendChild(det);
-        } else {
-          const line = document.createElement("div");
-          line.className = "turn-pending-line";
-          line.innerHTML = '<span class="spinner"></span> Думает…';
-          pendingDiv.appendChild(line);
-        }
-        stepsEl.appendChild(pendingDiv);
+        // Единый рендер pending-блока (тот же, что в updatePendingLog) —
+        // см. _renderPendingBlock в chat-render.js.
+        stepsEl.appendChild(_renderPendingBlock(m));
       } else {
         const textDiv = document.createElement("div");
         textDiv.className = "content turn-text";
@@ -779,6 +734,18 @@ function isCriticalSelfEdit(toolAction) {
   );
 }
 
+// Вместо renderChat() (сброс всего чата) — заменяем только тёрн,
+// содержащий msg. Если msg не найден — fallback на renderChat().
+
+function _refreshAgentTurn(msg) {
+  const idx = chatHistory.indexOf(msg);
+  if (idx >= 0) {
+    replaceMessageAt(idx, msg);
+  } else {
+    renderChat();
+  }
+}
+
 // ─── Создание карточек (API для agent-run.js) ───
 
 function showActionCard(toolAction, reasoning) {
@@ -797,7 +764,7 @@ function showActionCard(toolAction, reasoning) {
       timestamp: Date.now(),
     };
     chatHistory.push(msg);
-    renderChat();
+    _refreshAgentTurn(msg);
   });
 }
 
@@ -817,7 +784,7 @@ function showActionCardAuto(toolAction, reasoning, headerLabel) {
     };
     if (headerLabel) msg.headerLabel = headerLabel;
     chatHistory.push(msg);
-    renderChat();
+    _refreshAgentTurn(msg);
     resolve(true);
   });
 }
@@ -830,6 +797,7 @@ function updateCardStatus(
   meta = null,
   fullText = null,
 ) {
+  let updated = null;
   for (const m of chatHistory) {
     if (
       m.kind === "agent-action" &&
@@ -846,9 +814,14 @@ function updateCardStatus(
       if (fullText) m.fullText = fullText;
       if (wasPending) m._lineExpanded = true;
       if (m.startedAt) m.elapsedMs = Date.now() - m.startedAt;
+      updated = m;
       break;
     }
   }
-  renderChat();
+  if (updated) {
+    _refreshAgentTurn(updated);
+  } else {
+    renderChat();
+  }
   saveState();
 }

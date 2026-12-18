@@ -8,7 +8,9 @@ function addMessage(role, content, opts = {}) {
   if (role === "assistant") {
     const prev = chatHistory[chatHistory.length - 2];
     if (prev && prev.kind === "agent-action") {
-      renderChat();
+      // Тёрн уже существует — пересоздаём только его, не весь чат.
+      const idx = chatHistory.indexOf(msg);
+      replaceMessageAt(idx, msg);
     } else {
       appendMessage(msg);
     }
@@ -41,14 +43,106 @@ function _findTurnBounds(idx) {
   }
 
   let hasAction = false;
+  let hasPendingAssistant = false;
   for (let k = start; k <= end; k++) {
-    if (chatHistory[k].kind === "agent-action") {
-      hasAction = true;
-      break;
-    }
+    if (chatHistory[k].kind === "agent-action") hasAction = true;
+    if (chatHistory[k].role === "assistant" && chatHistory[k].isPending)
+      hasPendingAssistant = true;
   }
-  if (!hasAction) return null;
+  if (!hasAction && !hasPendingAssistant) return null;
   return { start, end };
+}
+
+// Плавный автоскролл: только если пользователь внизу.
+function _maybeScrollToBottom() {
+  const el = chatMessagesEl;
+  if (!el) return;
+  const isNearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+  if (isNearBottom) el.scrollTop = el.scrollHeight;
+}
+
+// Рендер pending-блока (лог шагов или «Думает…»).
+// Используется и в renderAgentTurn (agent-ui.js), и в updatePendingLog.
+function _renderPendingBlock(m) {
+  const pendingDiv = document.createElement("div");
+  pendingDiv.className = "turn-pending";
+  if (m.progressLog && m.progressLog.length) {
+    const det = document.createElement("details");
+    det.className = "progress-log-details";
+    // Сохраняем «открыт/закрыт» через msg._progressLogOpen —
+    // переживает и updatePendingLog, и полный ререндер тёрна.
+    if (m._progressLogOpen) det.open = true;
+    det.addEventListener("toggle", () => {
+      m._progressLogOpen = det.open;
+    });
+    const sum = document.createElement("summary");
+    sum.className = "progress-log-summary";
+    sum.textContent = `🛠 Выполняется… (${m.progressLog.length} шагов)`;
+    det.appendChild(sum);
+
+    const list = document.createElement("div");
+    list.className = "progress-log";
+
+    const displayLogs = m.progressLog.slice(-5);
+    if (m.progressLog.length > 5) {
+      const hiddenInfo = document.createElement("div");
+      hiddenInfo.className = "progress-item hidden-info";
+      hiddenInfo.innerHTML = `<span>… скрыто ${m.progressLog.length - 5} предыдущих шагов</span>`;
+      list.appendChild(hiddenInfo);
+    }
+    displayLogs.forEach((step, i) => {
+      const isLast = i === displayLogs.length - 1;
+      const isActive = m.isPending && isLast;
+      const itemEl = document.createElement("div");
+      itemEl.className = "progress-item " + (isActive ? "active" : "done");
+      if (isActive) {
+        const spinner = document.createElement("div");
+        spinner.className = "spinner";
+        itemEl.appendChild(spinner);
+      } else {
+        const check = document.createElement("span");
+        check.className = "check";
+        check.textContent = "✓";
+        itemEl.appendChild(check);
+      }
+      const textEl = document.createElement("span");
+      textEl.textContent = step.text;
+      itemEl.appendChild(textEl);
+      list.appendChild(itemEl);
+    });
+
+    det.appendChild(list);
+    pendingDiv.appendChild(det);
+  } else {
+    const line = document.createElement("div");
+    line.className = "turn-pending-line";
+    line.innerHTML = '<span class="spinner"></span> Думает…';
+    pendingDiv.appendChild(line);
+  }
+  return pendingDiv;
+}
+
+// Точечное обновление pending-лога: заменяем только .turn-pending
+// внутри существующего тёрна, без пересоздания всего тёрна.
+// Если тёрна или pending-блока нет — fallback на replaceMessageAt.
+function updatePendingLog(pendingMsg) {
+  const turnEl = chatMessagesEl.querySelector(
+    ".chat-message.agent-turn.pending-turn",
+  );
+  if (!turnEl) {
+    const idx = chatHistory.indexOf(pendingMsg);
+    if (idx >= 0) replaceMessageAt(idx, pendingMsg);
+    return;
+  }
+  const pendingDiv = turnEl.querySelector(".turn-pending");
+  if (!pendingDiv) {
+    const idx = chatHistory.indexOf(pendingMsg);
+    if (idx >= 0) replaceMessageAt(idx, pendingMsg);
+    return;
+  }
+  const newPending = _renderPendingBlock(pendingMsg);
+  pendingDiv.replaceWith(newPending);
+  _maybeScrollToBottom();
 }
 
 function renderChat() {
@@ -91,7 +185,10 @@ function renderChat() {
         } else break;
       }
       const hasAction = items.some((it) => it.msg.kind === "agent-action");
-      if (hasAction) {
+      const hasPendingAssistant = items.some(
+        (it) => it.msg.role === "assistant" && it.msg.isPending,
+      );
+      if (hasAction || hasPendingAssistant) {
         const node = renderAgentTurn(items);
         node.dataset.index = String(i);
         chatMessagesEl.appendChild(node);
@@ -133,9 +230,14 @@ function appendMessage(msg) {
 
   const idx = chatHistory.indexOf(msg);
   let node;
-  if (msg.kind === "agent-action")
+  const isPendingAssistant = msg.role === "assistant" && msg.isPending;
+  if (msg.kind === "agent-action" || isPendingAssistant) {
+    // Pending-ассистента рендерим сразу как тёрн, чтобы updatePendingLog
+    // мог делать точечные обновления с первого же шага.
     node = renderAgentTurn([{ msg, index: idx }]);
-  else node = renderMessage(msg, idx);
+  } else {
+    node = renderMessage(msg, idx);
+  }
   node.dataset.index = String(idx);
   chatMessagesEl.appendChild(node);
 
@@ -150,6 +252,21 @@ function replaceMessageAt(idx, msg) {
     return;
   }
 
+  const prevScrollTop = chatMessagesEl.scrollTop;
+  const wasNearBottom =
+    chatMessagesEl.scrollHeight -
+      chatMessagesEl.scrollTop -
+      chatMessagesEl.clientHeight <
+    100;
+
+  const restoreScroll = () => {
+    if (wasNearBottom) {
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    } else {
+      chatMessagesEl.scrollTop = prevScrollTop;
+    }
+  };
+
   const bounds = _findTurnBounds(idx);
   if (bounds) {
     const oldTurn = chatMessagesEl.querySelector(
@@ -163,6 +280,7 @@ function replaceMessageAt(idx, msg) {
       const newTurn = renderAgentTurn(items);
       newTurn.dataset.index = String(bounds.start);
       oldTurn.replaceWith(newTurn);
+      restoreScroll();
       return;
     }
     renderChat();
@@ -179,6 +297,7 @@ function replaceMessageAt(idx, msg) {
   const node = renderMessage(msg, idx);
   node.dataset.index = String(idx);
   oldNode.replaceWith(node);
+  restoreScroll();
 }
 
 function replaceMessage(msg) {
@@ -292,8 +411,6 @@ function renderMessage(msg, idx) {
     const parts = [msg.role === "user" ? "Вы" : "AI"];
     if (msg.isQueued) parts.push("⏳ в очереди");
     // Бейдж режима: «Вы · 💬 Чат · 19:15» или «Вы · 🤖 Агент · 19:15».
-    // Показываем только для user-сообщений — это они классифицируются
-    // в agent-run.js (_classifyTaskKind → msg.taskKind).
     if (msg.role === "user" && msg.taskKind) {
       const lbl = _USER_MODE_LABELS[msg.taskKind];
       if (lbl) parts.push(lbl);
@@ -310,6 +427,10 @@ function renderMessage(msg, idx) {
   if (msg.reasoning && showReasoning) {
     const details = document.createElement("details");
     details.className = "thinking-block";
+    if (msg._thinkingOpen) details.open = true;
+    details.addEventListener("toggle", () => {
+      msg._thinkingOpen = details.open;
+    });
     const summary = document.createElement("summary");
     summary.textContent = "💭 Размышления";
     details.appendChild(summary);
@@ -339,6 +460,10 @@ function renderMessage(msg, idx) {
   if (hasLogs) {
     const logWrap = document.createElement("details");
     logWrap.className = "progress-log-details";
+    if (msg._progressLogOpen) logWrap.open = true;
+    logWrap.addEventListener("toggle", () => {
+      msg._progressLogOpen = logWrap.open;
+    });
 
     const summary = document.createElement("summary");
     summary.className = "progress-log-summary";
