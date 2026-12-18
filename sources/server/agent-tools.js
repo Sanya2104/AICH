@@ -1,5 +1,6 @@
 // sources/server/agent-tools.js
-// Выполнение tool-действий агента (read/recall/list_dir/grep/patch/write/shell/selftest).
+// Выполнение tool-действий агента:
+//   read/recall/list_dir/find_files/grep/patch/edit_lines/write/revert/shell/selftest.
 // Парсинг и валидация JSON-ответа модели — в agent.js.
 
 import path from "path";
@@ -15,6 +16,7 @@ import {
 import {
   AGENT_TOOL_RESULT_MAX,
   MAX_READ_BYTES,
+  MAX_WRITE_FILE_CHARS,
   GREP_MAX_FILES,
   GREP_MAX_MATCHES,
   CODE_EXTENSIONS,
@@ -79,6 +81,29 @@ async function updateFileCache(root, relPath, content) {
   } catch {
     fileContentCache.delete(key);
   }
+}
+
+// ─── Снапшоты файлов для revert_file ───
+// Кольцевой буфер последних версий на путь. Записывается ПЕРЕД каждым
+// мутирующим вызовом (apply_patch / write_file / edit_lines). Хранит:
+//   • content: string — предыдущее содержимое файла;
+//   • content: null   — файл был создан агентом (revert его удалит);
+//   • timestamp: number.
+// Используется revert_file.
+const MAX_SNAPSHOTS_PER_FILE = 5;
+const fileSnapshots = new Map();
+
+function _recordSnapshot(root, relPath, content) {
+  const key = _cacheKey(root, relPath);
+  let arr = fileSnapshots.get(key);
+  if (!arr) {
+    arr = [];
+    fileSnapshots.set(key, arr);
+  }
+  // Не храним дубликаты подряд (агент дважды сохранил тот же контент).
+  if (arr.length && arr[arr.length - 1].content === content) return;
+  arr.push({ content, timestamp: Date.now() });
+  if (arr.length > MAX_SNAPSHOTS_PER_FILE) arr.shift();
 }
 
 // ─── Утилиты apply_patch ───
@@ -364,12 +389,85 @@ async function doListDir(root, toolAction) {
   };
 }
 
+async function doFindFiles(root, toolAction) {
+  // pattern опционален: пусто / не задан / "*" = все файлы в path (с лимитом).
+  const rawPattern = String(toolAction.pattern ?? "").trim();
+  const pattern = rawPattern || "*";
+
+  const basePath = toolAction.path
+    ? String(toolAction.path)
+        .replace(/\\/g, "/")
+        .replace(/^\.?\/+/, "")
+        .replace(/\/+$/, "")
+    : "";
+  const maxResults = Math.max(
+    1,
+    Math.min(200, parseInt(toolAction.maxResults, 10) || 50),
+  );
+
+  // Glob-матчинг (* / ?) — по basename. Иначе — подстрока (case-insensitive).
+  let matcher;
+  if (/[*?]/.test(pattern)) {
+    const escaped = pattern
+      .replace(/[.+^${}()|[\]\\]/g, "\\$&")
+      .replace(/\*/g, "[^/]*")
+      .replace(/\?/g, "[^/]");
+    let re;
+    try {
+      re = new RegExp(escaped, "i");
+    } catch (e) {
+      throw new Error(
+        `Некорректный glob "${pattern}": ${e.message}. Используй простой pattern.`,
+      );
+    }
+    matcher = (p) => re.test(p.split("/").pop());
+  } else {
+    const lower = pattern.toLowerCase();
+    matcher = (p) => p.toLowerCase().includes(lower);
+  }
+
+  const allFiles = await listFiles(root);
+  const results = [];
+  for (const f of allFiles) {
+    const p = String(f.path || "").replace(/\\/g, "/");
+    if (basePath && !(p === basePath || p.startsWith(basePath + "/"))) continue;
+    if (matcher(p)) {
+      results.push(p);
+      if (results.length >= maxResults) break;
+    }
+  }
+
+  const scopeNote = basePath ? ` в ${basePath}` : "";
+  const text = results.length
+    ? `Найдено ${results.length}${results.length >= maxResults ? ` (лимит ${maxResults})` : ""} по pattern "${pattern}"${scopeNote}:\n${results.join("\n")}` +
+      (results.length >= maxResults
+        ? `\n\n⚠️ Показаны первые ${maxResults}. Уточни pattern или path.`
+        : "")
+    : `По pattern "${pattern}"${scopeNote} ничего не найдено.\n` +
+      `💡 Попробуй:\n` +
+      `  • изменить pattern ("*test*" вместо "test");\n` +
+      `  • расширить path ("." вместо подпапки);\n` +
+      `  • list_dir(".") чтобы увидеть структуру;\n` +
+      `  • grep по содержимому, если ищешь текст внутри файла.`;
+
+  return {
+    text,
+    meta: {
+      action: "find_files",
+      pattern,
+      path: basePath || ".",
+      count: results.length,
+    },
+  };
+}
+
 async function doGrep(root, toolAction) {
   const pattern = toolAction.pattern;
   if (!pattern) throw new Error("Не указан pattern для grep");
+  const flags = toolAction.caseSensitive === true ? "" : "i";
   let re;
   try {
-    re = new RegExp(pattern, "i");
+    re = new RegExp(pattern, flags);
   } catch (e) {
     throw new Error(
       "Некорректная регулярка: " +
@@ -462,14 +560,16 @@ async function doGrep(root, toolAction) {
     }
   }
 
+  const caseNote = toolAction.caseSensitive === true ? " (case-sensitive)" : "";
   const text = !matches.length
-    ? `По паттерну /${pattern}/ ничего не найдено (проверено ${scanned} файлов).\n` +
+    ? `По паттерну /${pattern}/${caseNote} ничего не найдено (проверено ${scanned} файлов).\n` +
       `💡 Попробуй:\n` +
       `  1. Упростить pattern: убери "function", "const", "async" — ищи только имя (например, "sendCustomMessage" вместо "function sendCustomMessage").\n` +
       `  2. Расширить path до "." (поиск по всему проекту).\n` +
       `  3. Другую формулировку (синоним, имя переменной, фрагмент текста).\n` +
-      `  4. Если ищешь функцию — попробуй grep по имени без скобок.`
-    : `Найдено ${matches.length} совпадений (проверено ${scanned})${useContext ? " с контекстом ±1" : ""}:\n${outLines.join("\n")}`;
+      `  4. Если ищешь функцию — попробуй grep по имени без скобок.\n` +
+      `  5. Если ищешь ФАЙЛ по имени — используй find_files, а не grep.`
+    : `Найдено ${matches.length} совпадений (проверено ${scanned})${useContext ? " с контекстом ±1" : ""}${caseNote}:\n${outLines.join("\n")}`;
 
   return {
     text,
@@ -603,6 +703,7 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
       `Синтаксическая ошибка (${path.extname(relPath) || "file"}):\n${syntax.error}\n\nВсе изменения откачены.\n\n💡 Твоя правка сломала синтаксис. Проанализируй текст ошибки выше, исправь ошибку в replace и отправь apply_patch снова.`,
     );
   }
+  _recordSnapshot(root, relPath, currentContent);
   await updateFileCache(root, relPath, newContent);
 
   const delta = newContent.length - currentContent.length;
@@ -626,6 +727,117 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
   };
 }
 
+async function doEditLines(root, toolAction, appRoot, signal) {
+  const relPath = toolAction.path;
+  if (!relPath) throw new Error("Не указан путь для edit_lines");
+
+  const startLine = parseInt(toolAction.startLine, 10);
+  const endLine = parseInt(toolAction.endLine, 10);
+  const newContent = String(toolAction.newContent ?? "");
+
+  if (!Number.isFinite(startLine) || startLine < 1) {
+    throw new Error("edit_lines: startLine должно быть числом ≥ 1.");
+  }
+  if (!Number.isFinite(endLine) || endLine < startLine) {
+    throw new Error(
+      `edit_lines: endLine (${endLine}) должно быть ≥ startLine (${startLine}).`,
+    );
+  }
+
+  const fullPath = resolveInsideRoot(root, relPath);
+  let currentContent;
+  try {
+    currentContent = await readFile(fullPath, "utf-8");
+  } catch (e) {
+    if (e.code === "ENOENT") {
+      throw new Error(
+        `Файл ${relPath} не найден. Для создания нового файла — write_file.`,
+      );
+    }
+    throw new Error(`Не удалось прочитать ${relPath}: ${e.message}`);
+  }
+
+  // Нормализуем к LF для корректной построчной работы. В конце вернём
+  // исходный стиль переводов строк (CRLF, если файл был в CRLF).
+  const isCRLF = /\r\n/.test(currentContent);
+  const normalizedCurrent = isCRLF
+    ? currentContent.replace(/\r\n/g, "\n")
+    : currentContent;
+  const lines = normalizedCurrent.split("\n");
+
+  if (startLine > lines.length) {
+    throw new Error(
+      `edit_lines: startLine (${startLine}) за пределами файла (${lines.length} строк).`,
+    );
+  }
+  const actualEnd = Math.min(endLine, lines.length);
+
+  const before = lines.slice(0, startLine - 1);
+  const after = lines.slice(actualEnd);
+  // newContent модели тоже может содержать CRLF — нормализуем к LF
+  // перед разбиением, чтобы вставленные строки были консистентны.
+  const normalizedNew =
+    newContent === "" ? "" : newContent.replace(/\r\n/g, "\n");
+  const insertLines = normalizedNew === "" ? [] : normalizedNew.split("\n");
+
+  let finalContent = [...before, ...insertLines, ...after].join("\n");
+  if (isCRLF) {
+    finalContent = finalContent.replace(/\n/g, "\r\n");
+  }
+
+  if (signal?.aborted) {
+    const err = new Error("Отменено пользователем");
+    err.isCancelled = true;
+    throw err;
+  }
+
+  await writeFile(fullPath, finalContent, "utf-8");
+  const syntax = await syntaxCheck(fullPath);
+  if (!syntax.ok) {
+    await writeFile(fullPath, currentContent, "utf-8");
+    throw new Error(
+      `Синтаксическая ошибка (${path.extname(relPath) || "file"}):\n${syntax.error}\n\nИзменения откачены.\n\n💡 Проанализируй ошибку и повтори edit_lines (номера строк могли сдвинуться — перечитай файл).`,
+    );
+  }
+  _recordSnapshot(root, relPath, currentContent);
+  await updateFileCache(root, relPath, finalContent);
+
+  const delta = finalContent.length - currentContent.length;
+  const removedLines = actualEnd - startLine + 1;
+  const addedLines = insertLines.length;
+  const endNote =
+    actualEnd < endLine
+      ? ` (endLine ${endLine} обрезан до ${actualEnd} — конец файла)`
+      : "";
+
+  const isSelfEdit = path.resolve(root) === path.resolve(appRoot);
+  const isCritical =
+    isSelfEdit && SELF_CRITICAL_FILES.has(path.basename(relPath));
+  const restartNote = isCritical
+    ? " ⚠️ Требуется перезапуск AICH (кнопка 🔄)."
+    : "";
+
+  const text =
+    `Файл ${relPath}: строки ${startLine}-${actualEnd}${endNote} → ${addedLines} ${addedLines === 1 ? "строка" : "строк"}. ` +
+    `Размер: ${currentContent.length} → ${finalContent.length} (${delta >= 0 ? "+" : ""}${delta}). ` +
+    `Удалено строк: ${removedLines}.${restartNote}`;
+
+  return {
+    text,
+    meta: {
+      action: "edit_lines",
+      path: relPath,
+      startLine,
+      endLine: actualEnd,
+      removedLines,
+      addedLines,
+      oldLength: currentContent.length,
+      newLength: finalContent.length,
+      delta,
+    },
+  };
+}
+
 async function doWriteFile(root, toolAction, appRoot, signal) {
   const relPath = toolAction.path;
   if (!relPath) throw new Error("Не указан путь для write_file");
@@ -642,6 +854,13 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   } catch {}
   await mkdir(path.dirname(fullPath), { recursive: true });
   const content = String(toolAction.content ?? "");
+
+  if (content.length > MAX_WRITE_FILE_CHARS) {
+    throw new Error(
+      `write_file: content слишком большой (${content.length} симв., максимум ${MAX_WRITE_FILE_CHARS}).\n` +
+        `💡 Используй apply_patch или edit_lines для точечных правок, либо разбей файл на несколько write_file.`,
+    );
+  }
 
   if (signal?.aborted) {
     const err = new Error("Отменено пользователем");
@@ -662,6 +881,9 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
       `Синтаксическая ошибка (${ext || "file"}):\n${syntax.error}\n\nЗапись откачена.\n\n💡 Твой код невалиден. Проанализируй ошибку выше, исправь и отправь write_file снова с исправленным content.`,
     );
   }
+  // Снапшот: oldContent=null означает "файл был создан агентом" —
+  // revert_file такой снапшот трактует как "удалить файл".
+  _recordSnapshot(root, relPath, oldContent);
   await updateFileCache(root, relPath, content);
 
   const isSelfEdit = path.resolve(root) === path.resolve(appRoot);
@@ -680,6 +902,118 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
       newLength: content.length,
       delta: oldContent !== null ? content.length - oldContent.length : null,
       created: oldContent === null,
+    },
+  };
+}
+
+async function doRevertFile(root, toolAction, appRoot, signal) {
+  const relPath = toolAction.path;
+  if (!relPath) throw new Error("Не указан путь для revert_file");
+
+  const key = _cacheKey(root, relPath);
+  const arr = fileSnapshots.get(key);
+  if (!arr || !arr.length) {
+    throw new Error(
+      `revert_file: нет снапшотов для ${relPath}.\n` +
+        `💡 revert_file откатывает только то, что агент менял в этой сессии (apply_patch / write_file / edit_lines). ` +
+        `Если файл не менялся — откатывать нечего.`,
+    );
+  }
+
+  const fullPath = resolveInsideRoot(root, relPath);
+  let currentContent = null;
+  try {
+    currentContent = await readFile(fullPath, "utf-8");
+  } catch {}
+
+  const snapshot = arr[arr.length - 1];
+
+  if (signal?.aborted) {
+    const err = new Error("Отменено пользователем");
+    err.isCancelled = true;
+    throw err;
+  }
+
+  // Особый случай: файл был СОЗДАН агентом (snapshot.content === null)
+  // → revert удаляет файл, возвращая состояние "до создания".
+  if (snapshot.content === null) {
+    try {
+      await rm(fullPath, { force: true });
+    } catch (e) {
+      throw new Error(
+        `revert_file: не удалось удалить созданный файл ${relPath}: ${e.message}`,
+      );
+    }
+    arr.pop();
+    if (!arr.length) fileSnapshots.delete(key);
+    await updateFileCache(root, relPath, "");
+
+    const isSelfEdit = path.resolve(root) === path.resolve(appRoot);
+    const isCritical =
+      isSelfEdit && SELF_CRITICAL_FILES.has(path.basename(relPath));
+    const restartNote = isCritical
+      ? " ⚠️ Требуется перезапуск AICH (кнопка 🔄)."
+      : "";
+
+    const text =
+      `Файл ${relPath} был создан агентом — удалён (откат к состоянию «до создания»). ` +
+      `Осталось снапшотов для этого файла: ${arr.length}.${restartNote}`;
+
+    return {
+      text,
+      meta: {
+        action: "revert_file",
+        path: relPath,
+        deleted: true,
+        oldLength: currentContent !== null ? currentContent.length : null,
+        remainingSnapshots: arr.length,
+      },
+    };
+  }
+
+  await writeFile(fullPath, snapshot.content, "utf-8");
+  const syntax = await syntaxCheck(fullPath);
+  if (!syntax.ok) {
+    if (currentContent !== null) {
+      await writeFile(fullPath, currentContent, "utf-8");
+    }
+    throw new Error(
+      `revert_file: снапшот невалиден (${syntax.error}). Откат отменён, ` +
+        `текущее состояние файла ${relPath} сохранено.`,
+    );
+  }
+
+  // Снапшот использован — удаляем. Следующий revert откатит на шаг назад.
+  arr.pop();
+  if (!arr.length) fileSnapshots.delete(key);
+  await updateFileCache(root, relPath, snapshot.content);
+
+  const delta =
+    currentContent !== null
+      ? snapshot.content.length - currentContent.length
+      : null;
+  const isSelfEdit = path.resolve(root) === path.resolve(appRoot);
+  const isCritical =
+    isSelfEdit && SELF_CRITICAL_FILES.has(path.basename(relPath));
+  const restartNote = isCritical
+    ? " ⚠️ Требуется перезапуск AICH (кнопка 🔄)."
+    : "";
+
+  const text =
+    `Файл ${relPath} откачен к снапшоту от ${new Date(snapshot.timestamp).toLocaleTimeString("ru-RU")}. ` +
+    `Размер: ${currentContent !== null ? currentContent.length : "?"} → ${snapshot.content.length}` +
+    `${delta !== null ? ` (${delta >= 0 ? "+" : ""}${delta})` : ""}. ` +
+    `Осталось снапшотов для этого файла: ${arr.length}.${restartNote}`;
+
+  return {
+    text,
+    meta: {
+      action: "revert_file",
+      path: relPath,
+      oldLength: currentContent !== null ? currentContent.length : null,
+      restoredLength: snapshot.content.length,
+      delta,
+      remainingSnapshots: arr.length,
     },
   };
 }
@@ -874,23 +1208,29 @@ export async function agentExecute(
       return doRecallFile(root, toolAction);
     case "list_dir":
       return await doListDir(root, toolAction);
+    case "find_files":
+      return await doFindFiles(root, toolAction);
     case "grep":
       return await doGrep(root, toolAction);
     case "verify_syntax":
       return await doVerifySyntax(root, toolAction);
     case "apply_patch":
       return await doApplyPatch(root, toolAction, appRoot, signal);
+    case "edit_lines":
+      return await doEditLines(root, toolAction, appRoot, signal);
     case "write_file":
       return await doWriteFile(root, toolAction, appRoot, signal);
+    case "revert_file":
+      return await doRevertFile(root, toolAction, appRoot, signal);
     case "run_shell":
-      return await doRunShell(root, toolAction, signal);
+      return doRunShell(root, toolAction, signal);
     case "selftest":
       return await doSelftest(root, appRoot, toolAction);
     default:
       throw new Error(
         "Неизвестное действие: " +
           action +
-          ". Используй одну из форм: read_file, recall_file, list_dir, grep, run_shell, apply_patch, write_file, verify_syntax, selftest, done.",
+          ". Используй одну из форм: read_file, recall_file, list_dir, find_files, grep, run_shell, apply_patch, edit_lines, write_file, revert_file, verify_syntax, selftest, done.",
       );
   }
 }

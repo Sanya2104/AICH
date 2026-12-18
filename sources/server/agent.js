@@ -6,6 +6,7 @@ import {
   AGENT_HISTORY_KEEP,
   AGENT_SYSTEM_PROMPT,
   AGENT_CHAT_SYSTEM_PROMPT,
+  MAX_WRITE_FILE_CHARS,
 } from "./config.js";
 import { callAIChat } from "./ai.js";
 
@@ -127,7 +128,9 @@ export function validateActionShape(action) {
     "list_dir",
     "grep",
     "apply_patch",
+    "edit_lines",
     "write_file",
+    "revert_file",
     "verify_syntax",
   ];
   if (pathRequired.includes(action.action)) {
@@ -135,6 +138,13 @@ export function validateActionShape(action) {
       throw new Error(
         `Для действия "${action.action}" поле path обязательно и должно быть непустой строкой.`,
       );
+    }
+  }
+  // find_files: pattern опционален (дефолт "*" — все файлы в path).
+  // Если передан — должен быть строкой (пустая строка = "*").
+  if (action.action === "find_files") {
+    if (action.pattern != null && typeof action.pattern !== "string") {
+      throw new Error("find_files: поле pattern должно быть строкой.");
     }
   }
   if (action.action === "apply_patch") {
@@ -157,10 +167,32 @@ export function validateActionShape(action) {
       }
     }
   }
+  if (action.action === "edit_lines") {
+    const startLine = Number(action.startLine);
+    const endLine = Number(action.endLine);
+    if (!Number.isFinite(startLine) || startLine < 1) {
+      throw new Error("edit_lines: startLine должно быть числом ≥ 1.");
+    }
+    if (!Number.isFinite(endLine) || endLine < startLine) {
+      throw new Error("edit_lines: endLine должно быть числом ≥ startLine.");
+    }
+    if (typeof action.newContent !== "string") {
+      throw new Error(
+        'edit_lines: поле newContent обязательно и должно быть строкой (для удаления строк — "").',
+      );
+    }
+    action.startLine = startLine;
+    action.endLine = endLine;
+  }
   if (action.action === "write_file") {
     if (typeof action.content !== "string") {
       throw new Error(
         'write_file: поле content обязательно и должно быть строкой (для пустого файла — "").',
+      );
+    }
+    if (action.content.length > MAX_WRITE_FILE_CHARS) {
+      throw new Error(
+        `write_file: content слишком большой (${action.content.length} симв., максимум ${MAX_WRITE_FILE_CHARS}). Используй apply_patch или edit_lines для точечных правок.`,
       );
     }
   }
@@ -222,7 +254,7 @@ export async function agentStep(
   }
 
   // В CHAT-режиме — короткий system prompt (~800 симв.),
-  // в остальных — полный AGENT_SYSTEM_PROMPT (~4.5 КБ).
+  // в остальных — полный AGENT_SYSTEM_PROMPT (~5 КБ).
   const systemPrompt = isChatMode
     ? AGENT_CHAT_SYSTEM_PROMPT
     : AGENT_SYSTEM_PROMPT;
@@ -237,8 +269,9 @@ export async function agentStep(
         role: "user",
         content:
           `Вопрос о проекте/коде: "${task}"\n\n` +
-          `• Читай нужные файлы (read_file / grep / list_dir), но НЕ используй apply_patch / write_file.\n` +
+          `• Читай нужные файлы (read_file / grep / list_dir / find_files), но НЕ используй apply_patch / write_file / edit_lines / revert_file.\n` +
           `• Если файл уже в "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" — recall_file вместо read_file.\n` +
+          `• Ищешь ФАЙЛ по имени → find_files (а не grep).\n` +
           `• Заверши через done с готовым ответом.`,
       });
     } else if (taskKind === "plan") {
@@ -246,7 +279,7 @@ export async function agentStep(
         role: "user",
         content:
           `Задача: спланируй решение для "${task}".\n\n` +
-          `• Изучи код (read_file / grep / list_dir), НЕ меняй файлы.\n` +
+          `• Изучи код (read_file / grep / list_dir / find_files), НЕ меняй файлы.\n` +
           `• Верни план: что менять, в каких файлах, почему.\n` +
           `• Заверши через done.`,
       });
@@ -255,8 +288,9 @@ export async function agentStep(
         role: "user",
         content:
           `Задача — ИЗМЕНЕНИЕ КОДА: "${task}"\n\n` +
-          `• Используй apply_patch / write_file для правок.\n` +
+          `• Используй apply_patch / edit_lines / write_file для правок.\n` +
           `• Если файл уже в "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" — recall_file вместо read_file.\n` +
+          `• Если apply_patch не получается — edit_lines по номерам строк или write_file.\n` +
           `• Если ты понял, что задача на самом деле — просто вопрос, верни done с ответом.`,
       });
     }

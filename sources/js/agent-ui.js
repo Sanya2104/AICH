@@ -95,6 +95,18 @@ function describeActionCompact(msg) {
     verbRunning = "Изменяю";
     verbPending = "Изменить";
     target = base || path;
+  } else if (action === "edit_lines") {
+    icon = "✏️";
+    verbDone = "Изменил";
+    verbRunning = "Изменяю";
+    verbPending = "Изменить";
+    target = base || path;
+  } else if (action === "revert_file") {
+    icon = "↩️";
+    verbDone = "Откатил";
+    verbRunning = "Откатываю";
+    verbPending = "Откатить";
+    target = base || path;
   } else if (action === "write_file") {
     icon = "💾";
     const created = !!(msg.execMeta && msg.execMeta.created);
@@ -122,6 +134,13 @@ function describeActionCompact(msg) {
     verbPending = "Искать";
     const pat = String(a.pattern || "");
     target = `/${pat}/ в ${a.path || "."}`;
+  } else if (action === "find_files") {
+    icon = "🔍";
+    verbDone = "Нашёл";
+    verbRunning = "Ищу";
+    verbPending = "Искать";
+    const pat = String(a.pattern || "");
+    target = a.path ? `${pat} в ${a.path}` : pat;
   } else if (action === "list_dir") {
     icon = "📁";
     verbDone = "Просмотрел";
@@ -174,6 +193,19 @@ function _getActionLineMeta(msg) {
       );
     if (typeof m.delta === "number" && m.delta !== 0)
       parts.push((m.delta > 0 ? "+" : "") + m.delta);
+  } else if (a.action === "edit_lines") {
+    const bits = [];
+    if (m.removedLines) bits.push(`-${m.removedLines}`);
+    if (m.addedLines) bits.push(`+${m.addedLines}`);
+    if (bits.length) parts.push(bits.join(" "));
+    if (typeof m.delta === "number" && m.delta !== 0 && !bits.length)
+      parts.push((m.delta > 0 ? "+" : "") + m.delta);
+  } else if (a.action === "revert_file") {
+    parts.push("снапшот");
+    if (m.remainingSnapshots != null)
+      parts.push(`осталось ${m.remainingSnapshots}`);
+    if (typeof m.delta === "number" && m.delta !== 0)
+      parts.push((m.delta > 0 ? "+" : "") + m.delta);
   } else if (a.action === "write_file") {
     if (m.created) parts.push("создан");
     else if (typeof m.delta === "number" && m.delta !== 0)
@@ -182,6 +214,8 @@ function _getActionLineMeta(msg) {
     if (m.exitCode != null) parts.push(`exit ${m.exitCode}`);
   } else if (a.action === "grep") {
     if (m.matches != null) parts.push(`${m.matches} совп.`);
+  } else if (a.action === "find_files") {
+    if (m.count != null) parts.push(`${m.count} найдено`);
   } else if (a.action === "list_dir") {
     if (m.count != null) parts.push(`${m.count} эл.`);
   } else if (a.action === "verify_syntax") {
@@ -204,10 +238,16 @@ function _buildGroupSummaryText(msgs) {
   };
   for (const m of msgs) {
     const a = (m.toolAction && m.toolAction.action) || "";
-    if (a === "apply_patch" || a === "write_file") c.write++;
+    if (
+      a === "apply_patch" ||
+      a === "write_file" ||
+      a === "edit_lines" ||
+      a === "revert_file"
+    )
+      c.write++;
     else if (a === "read_file" || a === "recall_file") c.read++;
     else if (a === "run_shell") c.shell++;
-    else if (a === "grep" || a === "list_dir") c.search++;
+    else if (a === "grep" || a === "list_dir" || a === "find_files") c.search++;
     else if (a === "verify_syntax" || a === "selftest") c.verify++;
     else c.other++;
   }
@@ -422,6 +462,17 @@ function renderActionItem(msg, index) {
   const a = msg.toolAction || {};
   if (a.action === "apply_patch" && Array.isArray(a.patches)) {
     details.appendChild(renderPatchPreview(a.patches));
+  } else if (a.action === "edit_lines" && typeof a.newContent === "string") {
+    const pre = document.createElement("pre");
+    pre.className = "action-result-pre";
+    const c = a.newContent;
+    const head =
+      `Строки ${a.startLine}-${a.endLine} →\n` + (c === "" ? "(удаление)" : c);
+    pre.textContent =
+      head.length > 1500
+        ? head.slice(0, 1500) + `\n... (${head.length})`
+        : head;
+    details.appendChild(pre);
   } else if (a.action === "write_file" && a.content) {
     const pre = document.createElement("pre");
     pre.className = "action-result-pre";
@@ -632,6 +683,10 @@ function renderAgentTurn(items) {
         if (m.reasoning && showReasoning) {
           const det = document.createElement("details");
           det.className = "thinking-block";
+          if (m._thinkingOpen) det.open = true;
+          det.addEventListener("toggle", () => {
+            m._thinkingOpen = det.open;
+          });
           const sum = document.createElement("summary");
           sum.textContent = "💭 Размышления";
           det.appendChild(sum);
@@ -716,8 +771,12 @@ function renderAgentTurn(items) {
 // ─── Хелперы классификации действий ───
 
 function isWriteAction(toolAction) {
+  const a = toolAction.action;
   return (
-    toolAction.action === "write_file" || toolAction.action === "apply_patch"
+    a === "write_file" ||
+    a === "apply_patch" ||
+    a === "edit_lines" ||
+    a === "revert_file"
   );
 }
 
@@ -734,6 +793,7 @@ function isCriticalSelfEdit(toolAction) {
   );
 }
 
+// ─── Точечное обновление тёрна ───
 // Вместо renderChat() (сброс всего чата) — заменяем только тёрн,
 // содержащий msg. Если msg не найден — fallback на renderChat().
 
