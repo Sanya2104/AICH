@@ -1,7 +1,7 @@
 // sources/plugins/logcat/frontend/index.js
 // Плагин Logcat — UI-часть.
 // Перенесено из sources/js/logcat.js + перенесена секция «Android»
-// из ide-settings.js (рендер настроек adbPath).
+// из ide-settings.js (рендер настроек adbPath + перезапуск ADB).
 // Регистрирует плагин с settingsSections = [ { id: "android", render } ].
 
 const LOGCAT_BUFFER_MAX = 5000;
@@ -522,7 +522,8 @@ function renderLogcatSettingsSection(root) {
   group.appendChild(h);
 
   const row = document.createElement("div");
-  row.className = "ide-settings-row";
+  // Стековая раскладка: лейбл сверху, контролы снизу слева.
+  row.className = "ide-settings-row ide-settings-row-stacked";
 
   const left = document.createElement("div");
   left.className = "ide-settings-row-label";
@@ -539,7 +540,6 @@ function renderLogcatSettingsSection(root) {
   input.type = "text";
   input.className = "ide-settings-text-input";
   input.id = "ideAdbPath";
-  input.style.width = "320px";
   input.placeholder =
     "C:\\Users\\<user>\\AppData\\Local\\Android\\Sdk\\platform-tools\\adb.exe";
   input.value = window.ideSettings.adbPath || "";
@@ -611,9 +611,54 @@ function renderLogcatSettingsSection(root) {
     }
   };
 
+  const restartBtn = document.createElement("button");
+  restartBtn.type = "button";
+  restartBtn.className = "ide-settings-inline-btn";
+  restartBtn.textContent = "🔄 Перезапустить ADB";
+  restartBtn.title =
+    "Выполнить adb kill-server и adb start-server — перезапуск ADB-сервера";
+  restartBtn.onclick = async () => {
+    try {
+      window.ideSettings.adbPath = input.value.trim();
+      if (typeof saveIdeSettings === "function") saveIdeSettings();
+
+      restartBtn.disabled = true;
+      restartBtn.textContent = "⏳ Перезапуск…";
+
+      const res = await window.ipcCall("logcat-adb-restart", {
+        adbPath: window.ideSettings.adbPath,
+      });
+      if (!res.ok) {
+        showAlert(
+          "Не удалось перезапустить ADB:\n\n" + String(res.data || ""),
+          { type: "error", title: "Android adb" },
+        );
+        return;
+      }
+      const d = res.data || {};
+      let text = "ADB-сервер перезапущен (kill-server + start-server).";
+      if (d.version) text += `\n\nВерсия: ${d.version}`;
+      if (d.devicesCount != null)
+        text += `\nУстройств найдено: ${d.devicesCount}`;
+      showAlert(text, { type: "success", title: "Android adb" });
+
+      if (typeof refreshLogcatDevices === "function") {
+        try {
+          await refreshLogcatDevices();
+        } catch {}
+      }
+    } catch (e) {
+      showAlert("Ошибка: " + (e.message || e), { type: "error" });
+    } finally {
+      restartBtn.disabled = false;
+      restartBtn.textContent = "🔄 Перезапустить ADB";
+    }
+  };
+
   right.appendChild(input);
   right.appendChild(browseBtn);
   right.appendChild(checkBtn);
+  right.appendChild(restartBtn);
   row.appendChild(left);
   row.appendChild(right);
   group.appendChild(row);

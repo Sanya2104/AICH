@@ -1,6 +1,7 @@
 // sources/plugins/logcat/backend/index.js
 // Backend плагина Logcat — перенос sources/server/logcat.js.
-// Регистрирует IPC-действия: logcat-devices, logcat-run, logcat-stop.
+// Регистрирует IPC-действия: logcat-devices, logcat-run, logcat-stop,
+// logcat-adb-restart (kill-server + start-server).
 
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
@@ -291,6 +292,61 @@ async function runLogcat(opts, job, progress) {
   });
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// Перезапуск ADB-сервера: kill-server + start-server.
+// Возвращает сводку для UI (версия, число устройств, вывод команд).
+// ═══════════════════════════════════════════════════════════════════
+async function restartAdbServer(opts = {}) {
+  const adb = await resolveAdbPath(opts.adbPath);
+
+  // 1. kill-server — сервер мог не быть запущен, это не ошибка.
+  let killOut = "";
+  try {
+    const r = await execAdb(adb, ["kill-server"], 5000);
+    killOut = ((r.stdout || "") + (r.stderr || "")).trim();
+  } catch (e) {
+    killOut = (e.stderr || e.message || "" || "").trim();
+  }
+
+  // 2. start-server — вот это обязательно должно пройти.
+  let startOut = "";
+  try {
+    const r = await execAdb(adb, ["start-server"], 10000);
+    startOut = ((r.stdout || "") + (r.stderr || "")).trim();
+  } catch (e) {
+    throw new Error(
+      "adb start-server: " +
+        ((e.stderr || e.message || "").trim() || String(e)),
+    );
+  }
+
+  // 3. Best-effort: версия + количество устройств для отчёта.
+  let version = "";
+  try {
+    const v = await execAdb(adb, ["version"], 3000);
+    const lines = (v.stdout || "").split("\n").filter((l) => l.trim());
+    version = lines[0] ? lines[0].trim() : "";
+  } catch {}
+
+  let devicesCount = null;
+  try {
+    const d = await execAdb(adb, ["devices"], 5000);
+    const lines = (d.stdout || "")
+      .split("\n")
+      .slice(1)
+      .filter((l) => l.trim());
+    devicesCount = lines.length;
+  } catch {}
+
+  return {
+    adb,
+    killOutput: killOut,
+    startOutput: startOut,
+    version,
+    devicesCount,
+  };
+}
+
 export default {
   id: "logcat",
   handlers: {
@@ -317,5 +373,10 @@ export default {
     "logcat-stop": async (_payload, ctx) => ({
       stopped: ctx.stopJobsWithProc("logcat"),
     }),
+    "logcat-adb-restart": async (payload) => {
+      return await restartAdbServer({
+        adbPath: payload && payload.adbPath,
+      });
+    },
   },
 };

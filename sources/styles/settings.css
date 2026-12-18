@@ -286,6 +286,32 @@ html[data-theme="light"] .ide-settings-inline-btn:hover:not(:disabled) {
   border-color: #b0b0b0;
 }
 
+/* ============ Строка настроек в стековом варианте ============ */
+/* Лейбл сверху во всю ширину, контролы снизу слева с переносом.
+   Нужна для строк с большим набором контролов (input + 3 кнопки),
+   иначе label с flex:1/min-width:0 сжимается до нуля и текст ломается
+   по буквам. */
+.ide-settings-row.ide-settings-row-stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.ide-settings-row.ide-settings-row-stacked .ide-settings-row-label {
+  flex: none;
+  min-width: 0;
+}
+.ide-settings-row.ide-settings-row-stacked .ide-settings-row-control {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  width: 100%;
+}
+.ide-settings-row.ide-settings-row-stacked .ide-settings-text-input {
+  flex: 1 1 280px;
+  min-width: 240px;
+  max-width: 520px;
+  width: auto;
+}
+
 /* ============ Карточки выбора темы ============ */
 
 .theme-cards {

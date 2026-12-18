@@ -10,5 +10,10 @@
   "html": "frontend/section.html",
   "entry": "frontend/index.js",
   "backend": "backend/index.js",
-  "ipcActions": ["logcat-devices", "logcat-run", "logcat-stop"]
+  "ipcActions": [
+    "logcat-devices",
+    "logcat-run",
+    "logcat-stop",
+    "logcat-adb-restart"
+  ]
 }
