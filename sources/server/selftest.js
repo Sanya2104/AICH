@@ -632,6 +632,8 @@ async function checkPlugins(r) {
     "pick-folder",
     "pick-file",
     "close-app",
+    "set-window-bg",
+    "set-window-titlebar-color",
     "register-allowed-path",
     "list-files",
     "read-file",

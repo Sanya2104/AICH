@@ -18,9 +18,8 @@ const selftestArg = args.find((a) => a.startsWith("--selftest"));
 if (selftestArg) {
   const eq = selftestArg.indexOf("=");
   const only = eq >= 0 ? selftestArg.slice(eq + 1) : null;
-  const { runSelftest, formatSelftest } = await import(
-    "./sources/server/selftest.js"
-  );
+  const { runSelftest, formatSelftest } =
+    await import("./sources/server/selftest.js");
   console.log("AICH — самопроверка (headless)\n");
   try {
     const report = await runSelftest({ only });
@@ -36,6 +35,6 @@ if (selftestArg) {
 const { createApp } = await import("./sources/server/window.js");
 const { registerIpcHandlers } = await import("./sources/server/ipc.js");
 
-const { app, webview, appRoot } = createApp();
+const { app, webview, appRoot } = await createApp();
 registerIpcHandlers(webview, appRoot);
 app.run();

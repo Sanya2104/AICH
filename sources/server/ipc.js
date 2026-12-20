@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 import { MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import { AI_MODELS } from "../ai-models/index.js";
+import { setTitleBarColor } from "./window.js";
 import {
   askAI,
   summarizeChat,
@@ -269,6 +270,41 @@ registerIpc("close-app", async (_payload, ctx) => {
   return { __replied: true };
 });
 
+registerIpc("set-window-bg", async (payload, ctx) => {
+  const clamp = (v) => {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(255, n));
+  };
+  const r = clamp(payload && payload.r);
+  const g = clamp(payload && payload.g);
+  const b = clamp(payload && payload.b);
+  const a = payload && payload.a != null ? clamp(payload.a) : 255;
+  const webview = ctx && ctx.webview;
+  if (!webview || typeof webview.setBackgroundColor !== "function") {
+    throw new Error("setBackgroundColor недоступен");
+  }
+  webview.setBackgroundColor(r, g, b, a);
+  return { ok: true, color: [r, g, b, a] };
+});
+
+registerIpc("set-window-titlebar-color", async (payload) => {
+  const clamp = (v) => {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(0, Math.min(255, n));
+  };
+  const r = clamp(payload && payload.r);
+  const g = clamp(payload && payload.g);
+  const b = clamp(payload && payload.b);
+  const br = payload && payload.br != null ? clamp(payload.br) : r;
+  const bg = payload && payload.bg != null ? clamp(payload.bg) : g;
+  const bb = payload && payload.bb != null ? clamp(payload.bb) : b;
+  const dark = !!payload.dark;
+  const info = await setTitleBarColor(r, g, b, br, bg, bb, dark);
+  return { ok: true, color: [r, g, b], border: [br, bg, bb], dark, info };
+});
+
 registerIpc("register-allowed-path", async (payload) => {
   const p = String(payload.path || "").trim();
   if (!p) throw new Error("Пустой путь");
@@ -403,9 +439,6 @@ registerIpc("restart-app", async (_payload, ctx) => {
   return { __replied: true };
 });
 
-// Стриминг: payload.stream=true → onDelta шлёт дельты через
-// ctx.progress("stream", { contentDelta | reasoningDelta | reset }).
-// Дельты не пишутся в progressLog — фронт обновляет content сообщения.
 registerIpc("ask-ai", async (payload, ctx) => {
   const job = { controller: new AbortController() };
   activeJobs.set(ctx.id, job);
