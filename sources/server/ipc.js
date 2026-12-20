@@ -11,7 +11,8 @@ import { mkdir, writeFile, stat } from "node:fs/promises";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
-import { AI_PROVIDERS, MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
+import { MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
+import { AI_MODELS } from "../ai-models/index.js";
 import {
   askAI,
   summarizeChat,
@@ -364,7 +365,7 @@ registerIpc("summarize-chat", async (payload) => {
     payload.preferredProvider || null,
     {
       disabledProviders: payload.disabledProviders || [],
-      freeLlmApi: payload.freeLlmApi || null,
+      providerConfigs: payload.providerConfigs || null,
     },
   );
 });
@@ -418,7 +419,7 @@ registerIpc("ask-ai", async (payload, ctx) => {
       {
         thinking: !!payload.thinking,
         disabledProviders: payload.disabledProviders || [],
-        freeLlmApi: payload.freeLlmApi || null,
+        providerConfigs: payload.providerConfigs || null,
       },
     );
   } finally {
@@ -439,7 +440,7 @@ registerIpc("analyze-project", async (payload, ctx) => {
       {
         thinking: !!payload.thinking,
         disabledProviders: payload.disabledProviders || [],
-        freeLlmApi: payload.freeLlmApi || null,
+        providerConfigs: payload.providerConfigs || null,
       },
     );
   } finally {
@@ -460,7 +461,7 @@ registerIpc("analyze-project-full", async (payload, ctx) => {
       {
         thinking: !!payload.thinking,
         disabledProviders: payload.disabledProviders || [],
-        freeLlmApi: payload.freeLlmApi || null,
+        providerConfigs: payload.providerConfigs || null,
       },
     );
   } finally {
@@ -492,7 +493,7 @@ registerIpc("agent-step", async (payload, ctx) => {
         task: payload.task,
         taskKind: payload.taskKind || "modify",
         disabledProviders: payload.disabledProviders || [],
-        freeLlmApi: payload.freeLlmApi || null,
+        providerConfigs: payload.providerConfigs || null,
       },
     );
   } finally {
@@ -525,14 +526,31 @@ registerIpc("selftest", async (payload) => {
   return { ...report, text: formatSelftest(report) };
 });
 
+// Реестр AI-моделей для фронтенда (без health/cooldown).
+// Используется: #modelSelect (populate), IDE settings (список моделей),
+// applyProviderVisibility (проверка configurable → ready).
+registerIpc("providers-list", async () => {
+  return AI_MODELS.map((p) => ({
+    id: p.id,
+    name: p.icon ? `${p.icon} ${p.name}` : p.name,
+    description: p.description || "",
+    priority: p.priority ?? 1000,
+    configurable: p.configurable
+      ? { key: p.configurable.key, fields: p.configurable.fields || [] }
+      : null,
+  }));
+});
+
 registerIpc("providers-status", async (payload) => {
-  const customFree = payload && payload.freeLlmApi;
-  return getProviderStatusList({ freeLlmApi: customFree || null });
+  return getProviderStatusList({
+    providerConfigs: (payload && payload.providerConfigs) || null,
+  });
 });
 
 registerIpc("providers-ping", async (payload) => {
-  const customFree = payload && payload.freeLlmApi;
-  return await pingAllProviders({ freeLlmApi: customFree || null });
+  return await pingAllProviders({
+    providerConfigs: (payload && payload.providerConfigs) || null,
+  });
 });
 
 registerIpc("ai-logs-get", async (payload) => {

@@ -1,6 +1,7 @@
 // sources/server/ai.js
 // Основной fallback-цикл по провайдерам + обёртки askAI / summarizeChat.
 // Провайдеры, health/cooldowns/логи, HTTP и ping — в ai-providers.js.
+// Модели (реестр, buildRequest / parseResponse) — в sources/ai-models/.
 
 import {
   AI_TIMEOUT_MS,
@@ -208,22 +209,18 @@ export async function callAIWithFallback(
     try {
       aiState.activeProviderId = provider.id;
 
-      const headers = { "Content-Type": "application/json" };
-      if (provider.auth) headers["Authorization"] = provider.auth;
-
-      const body = JSON.stringify({
-        model: provider.model,
+      const req = provider.buildRequest({
         messages: finalMessages,
         temperature,
-        max_tokens: options.max_tokens ?? 8192,
+        maxTokens: options.max_tokens ?? 8192,
       });
 
       console.log(`[AI] → ${provider.name} (temp=${temperature})`);
       const reqStart = Date.now();
       let response = await requestUrl(
-        provider.endpoint,
-        headers,
-        body,
+        req.endpoint,
+        req.headers,
+        req.body,
         AI_TIMEOUT_MS,
         signal,
       );
@@ -249,17 +246,16 @@ export async function callAIWithFallback(
           `[AI] ${provider.name}: обрезано ${beforeTrunc} → ${afterTrunc} симв.`,
         );
 
-        const retryBody = JSON.stringify({
-          model: provider.model,
+        const retryReq = provider.buildRequest({
           messages: finalMessages,
           temperature,
-          max_tokens: options.max_tokens ?? 4096,
+          maxTokens: options.max_tokens ?? 4096,
         });
 
         response = await requestUrl(
-          provider.endpoint,
-          headers,
-          retryBody,
+          retryReq.endpoint,
+          retryReq.headers,
+          retryReq.body,
           AI_TIMEOUT_MS,
           signal,
         );
@@ -382,12 +378,21 @@ export async function callAIWithFallback(
         continue;
       }
 
-      let data;
+      // Разбор ответа — на стороне модели (parseResponse).
+      // JSON.parse живёт внутри parseResponse: SyntaxError → «некорректный JSON».
+      let parsed;
       try {
-        data = JSON.parse(response.text);
-      } catch {
-        errors.push(`${provider.name}: некорректный JSON`);
-        recordFailure(provider.id, "error", "некорректный JSON", latency);
+        parsed = provider.parseResponse({
+          status: response.status,
+          text: response.text,
+        });
+      } catch (e) {
+        const isJsonError = e instanceof SyntaxError;
+        const errMsg = isJsonError
+          ? "некорректный JSON"
+          : String(e.message || "ошибка парсинга ответа");
+        errors.push(`${provider.name}: ${errMsg}`);
+        recordFailure(provider.id, "error", errMsg, latency);
         logAI({
           provider,
           model: provider.model,
@@ -395,28 +400,22 @@ export async function callAIWithFallback(
           status: "error",
           latencyMs: latency,
           requestChars: reqChars,
-          errorMessage: "некорректный JSON",
+          errorMessage: errMsg,
         });
         continue;
       }
 
-      const choice = data?.choices?.[0];
-      const msg = choice?.message;
-      const finishReason = choice?.finish_reason || "";
-      const rawContent = msg?.content || "";
-      const nativeReasoning =
-        msg?.reasoning_content ||
-        msg?.reasoning ||
-        (Array.isArray(msg?.reasoning_details) &&
-          msg.reasoning_details[0]?.text) ||
-        "";
+      const rawContent = parsed?.content || "";
+      const nativeReasoning = parsed?.reasoning || "";
+      const finishReason = parsed?.finishReason || "";
+      const modelFromResp = parsed?.model || provider.model || "";
 
       if (!rawContent && !nativeReasoning) {
         errors.push(`${provider.name}: пустой ответ`);
         recordFailure(provider.id, "empty", "пустой ответ", latency);
         logAI({
           provider,
-          model: data?.model || provider.model,
+          model: modelFromResp,
           operation,
           status: "empty",
           latencyMs: latency,
@@ -426,10 +425,10 @@ export async function callAIWithFallback(
         continue;
       }
 
-      const parsed = extractThinking(rawContent);
-      let content = parsed.answer || rawContent;
+      const parsedThinking = extractThinking(rawContent);
+      let content = parsedThinking.answer || rawContent;
       const reasoning = thinking
-        ? nativeReasoning || parsed.reasoning || ""
+        ? nativeReasoning || parsedThinking.reasoning || ""
         : "";
 
       if (finishReason === "length") {
@@ -456,7 +455,7 @@ export async function callAIWithFallback(
       recordSuccess(provider.id, latency);
       logAI({
         provider,
-        model: data?.model || provider.model,
+        model: modelFromResp,
         operation,
         status: "ok",
         latencyMs: latency,
@@ -469,7 +468,7 @@ export async function callAIWithFallback(
         reasoning,
         provider: provider.id,
         providerName: provider.name,
-        model: data?.model || provider.model || "",
+        model: modelFromResp,
         finishReason,
       };
     } catch (e) {

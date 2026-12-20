@@ -282,7 +282,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     effectiveMaxTotalReads,
     startedAt,
     disabledProviders: Utils.getDisabledProvidersArray(),
-    freeLlmApi: getFreeLlmApiConfig(),
+    providerConfigs: getProviderConfigs(),
     updateLog: updateAgentLog,
   };
 
@@ -404,7 +404,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         task,
         taskKind,
         disabledProviders: ctx.disabledProviders,
-        freeLlmApi: ctx.freeLlmApi,
+        providerConfigs: ctx.providerConfigs,
       });
 
       if (!res.ok || !res.data || !res.data.action) {

@@ -1,5 +1,6 @@
 // sources/js/boot.js
-// Инициализация: плагины → каркас → рендер → восстановление сессии.
+// Инициализация: плагины → реестр AI-моделей → populate #modelSelect →
+// каркас → рендер → восстановление сессии.
 
 if (typeof loadIdeSettings === "function") loadIdeSettings();
 if (typeof initTheme === "function") initTheme();
@@ -18,6 +19,27 @@ if (typeof selftestBtn !== "undefined" && selftestBtn) {
     }
   } catch (e) {
     console.warn("[boot] Plugins load failed:", e);
+  }
+
+  // Реестр AI-моделей → window.AICH.aiProviders → populate #modelSelect.
+  // Должно произойти ДО restoreSession (она ищет saved.model среди .dd-item)
+  // и ДО applyIdeSettings → applyProviderVisibility (проверяет configurable).
+  try {
+    const res = await window.ipcCall("providers-list", {});
+    if (res.ok && Array.isArray(res.data)) {
+      window.AICH = window.AICH || {};
+      window.AICH.aiProviders = res.data;
+      if (typeof populateModelSelect === "function") {
+        populateModelSelect(res.data);
+      }
+      if (typeof applyProviderVisibility === "function") {
+        applyProviderVisibility();
+      }
+    } else {
+      console.warn("[boot] providers-list failed:", res);
+    }
+  } catch (e) {
+    console.warn("[boot] providers-list exception:", e);
   }
 
   initLayout();

@@ -73,7 +73,7 @@ async function runChatRequest(opts) {
   }
 
   const disabledProviders = Utils.getDisabledProvidersArray();
-  const freeLlmApi = getFreeLlmApiConfig();
+  const providerConfigs = getProviderConfigs();
 
   try {
     if (mode === "ask") {
@@ -84,7 +84,7 @@ async function runChatRequest(opts) {
         preferredProvider,
         thinking,
         disabledProviders,
-        freeLlmApi,
+        providerConfigs,
       });
     } else {
       res = await window.ipcCall(ipcAction, {
@@ -93,7 +93,7 @@ async function runChatRequest(opts) {
         preferredProvider,
         thinking,
         disabledProviders,
-        freeLlmApi,
+        providerConfigs,
       });
     }
   } catch (e) {

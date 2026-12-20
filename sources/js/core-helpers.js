@@ -104,13 +104,27 @@ function getAgentHardLimit() {
   return AGENT_HARD_LIMIT_DEFAULT;
 }
 
-function getFreeLlmApiConfig() {
+// Все конфиги настраиваемых моделей (словарь по configurable.key).
+// Пустой объект, если ничего не настроено.
+function getProviderConfigs() {
   const s = window.ideSettings || {};
-  if (!s.freeLlmApiEnabled) return null;
-  const baseUrl = String(s.freeLlmApiBaseUrl || "").trim();
-  const apiKey = String(s.freeLlmApiKey || "").trim();
-  if (!baseUrl || !apiKey) return null;
-  return { baseUrl, apiKey };
+  const cfgs = s.providerConfigs;
+  if (!cfgs || typeof cfgs !== "object") return {};
+  return cfgs;
+}
+
+// Проверка «модель готова к использованию» для configurable-модели:
+// все required-поля заполнены. Использует список providers-list,
+// загруженный при boot (window.AICH.aiProviders).
+function isConfigurableReady(cfgKey) {
+  const list = window.AICH?.aiProviders || [];
+  const entry = list.find((p) => p.configurable?.key === cfgKey);
+  if (!entry) return false;
+  const cfg = getProviderConfigs()[cfgKey] || {};
+  const fields = entry.configurable.fields || [];
+  return fields.every(
+    (f) => !f.required || String(cfg[f.name] || "").trim().length > 0,
+  );
 }
 
 // ============ Редактор / вкладки ============

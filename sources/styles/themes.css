@@ -1081,6 +1081,21 @@ html[data-theme="light"] .dd-agent[data-mode="auto"] .dd-btn {
   color: #bc4c00;
   border-color: #ffd8a8;
 }
+/* Выбранный пункт в списке режима агента — светлые тона и контрастный
+   текст (в chat.css для них цветные фоны #2f5f8c/#2c6e49/#8c5a20,
+   которые в светлой теме давали тёмный текст на тёмном фоне). */
+html[data-theme="light"] .dd-agent .dd-item[data-value="read"].selected {
+  background: #ddf4ff;
+  color: #0550ae;
+}
+html[data-theme="light"] .dd-agent .dd-item[data-value="ask"].selected {
+  background: #dafbe1;
+  color: #116329;
+}
+html[data-theme="light"] .dd-agent .dd-item[data-value="auto"].selected {
+  background: #fff4e5;
+  color: #bc4c00;
+}
 html[data-theme="light"] .dd-model .dd-btn {
   color: #0550ae;
   border-color: #80ccff;

@@ -99,6 +99,7 @@ export async function analyzeProject(
         preferredProvider,
         {
           disabledProviders: options.disabledProviders,
+          providerConfigs: options.providerConfigs,
           operation: "analyze-project",
         },
       );
@@ -176,6 +177,7 @@ export async function analyzeProject(
         {
           thinking,
           disabledProviders: options.disabledProviders,
+          providerConfigs: options.providerConfigs,
           operation: "analyze-project",
         },
       );
@@ -251,6 +253,7 @@ async function mapBatch(
   try {
     const r = await callAI(SYSTEM_PROMPT, prompt, signal, preferredProvider, {
       disabledProviders: options.disabledProviders,
+      providerConfigs: options.providerConfigs,
       operation: "analyze-project-full",
     });
     const trimmed = (r.content || "").trim();
@@ -415,6 +418,7 @@ export async function analyzeProjectFull(
         thinking,
         max_tokens: 4096,
         disabledProviders: options.disabledProviders,
+        providerConfigs: options.providerConfigs,
         operation: "analyze-project-full",
       },
     );

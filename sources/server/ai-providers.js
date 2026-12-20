@@ -1,15 +1,16 @@
 // sources/server/ai-providers.js
 // Провайдеры, health/cooldowns/логи, HTTP-запросы и ping.
+// Список моделей — в sources/ai-models/ (реестр), здесь — рантайм-логика.
 // Основной fallback-цикл — в ai.js.
 
 import https from "node:https";
 import http from "node:http";
-import { AI_PROVIDERS } from "./config.js";
+import { AI_MODELS } from "../ai-models/index.js";
 
 export const providerCooldowns = new Map();
 export const providerHealth = new Map();
 
-// Активный провайдер сейчас (для UI «В работе»). Пишет ai.js через setActiveProvider().
+// Активный провайдер сейчас (для UI «В работе»). Пишет ai.js через aiState.
 export const aiState = {
   activeProviderId: null,
 };
@@ -157,6 +158,10 @@ export function recordCooldown(id, errorMsg, latencyMs) {
   });
 }
 
+function displayName(p) {
+  return p.icon ? `${p.icon} ${p.name}` : p.name;
+}
+
 export function getProviderStatusList(options = {}) {
   const now = Date.now();
   const list = [];
@@ -169,7 +174,7 @@ export function getProviderStatusList(options = {}) {
 
     list.push({
       id: p.id,
-      name: p.id === "freellmapi" ? "FreeLLMAPI (прокси)" : p.name,
+      name: displayName(p),
       status: h.status || "unknown",
       consecutiveFailures: h.consecutiveFailures || 0,
       available: !inCooldown,
@@ -254,26 +259,26 @@ export function requestUrl(url, headers, body, timeoutMs, signal) {
   });
 }
 
-export function buildProviderList(options) {
-  const list = AI_PROVIDERS.slice();
-  const free = options.freeLlmApi;
-  if (free && free.baseUrl && free.apiKey) {
-    const base = String(free.baseUrl).replace(/\/+$/, "");
-    const endpoint = /\/v1$/i.test(base)
-      ? `${base}/chat/completions`
-      : `${base}/v1/chat/completions`;
-    for (const p of list) {
-      if (p.id === "freellmapi") {
-        p.endpoint = endpoint;
-        p.auth = `Bearer ${free.apiKey}`;
-        p.model = free.model || p.model || "openrouter/free";
-      }
-    }
+// Возвращает массив моделей (клоны) с применёнными конфигами.
+// Configurable-модели без валидного конфига отфильтровываются (endpoint пустой).
+// Клонирование — обязательно: AI_MODELS — общий модульный реестр,
+// мутировать его нельзя (иначе следующий вызов увидит чужой конфиг).
+export function buildProviderList(options = {}) {
+  const configs = options.providerConfigs || {};
+  const list = AI_MODELS.map((p) => ({ ...p }));
+
+  for (const p of list) {
+    if (!p.configurable || typeof p.applyConfig !== "function") continue;
+    const cfg = configs[p.configurable.key];
+    if (!cfg) continue;
+    const updated = p.applyConfig(cfg);
+    if (!updated) continue;
+    if (updated.endpoint) p.endpoint = updated.endpoint;
+    if (updated.auth !== undefined) p.auth = updated.auth;
+    if (updated.model) p.model = updated.model;
   }
-  return list.filter((p) => {
-    if (p.id === "freellmapi" && !p.endpoint) return false;
-    return true;
-  });
+
+  return list.filter((p) => !p.configurable || p.endpoint);
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -293,19 +298,22 @@ export async function pingAllProviders(options = {}) {
       providerCooldowns.delete(p.id);
 
       const reqStart = Date.now();
-      const pingBody = JSON.stringify({
-        model: p.model,
-        messages: [{ role: "user", content: "ping" }],
-        max_tokens: 1,
-        temperature: 0,
-      });
+      let pingReq;
       try {
-        const headers = { "Content-Type": "application/json" };
-        if (p.auth) headers["Authorization"] = p.auth;
+        pingReq = p.buildRequest({
+          messages: [{ role: "user", content: "ping" }],
+          temperature: 0,
+          maxTokens: 1,
+        });
+      } catch {
+        return;
+      }
+
+      try {
         const res = await requestUrl(
-          p.endpoint,
-          headers,
-          pingBody,
+          pingReq.endpoint,
+          pingReq.headers,
+          pingReq.body,
           15_000,
           null,
         );
@@ -318,7 +326,7 @@ export async function pingAllProviders(options = {}) {
             operation: "ping",
             status: "ok",
             latencyMs: latency,
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             responseChars: res.text.length,
           });
         } else if (res.status === 429 || res.status === 402) {
@@ -330,7 +338,7 @@ export async function pingAllProviders(options = {}) {
             operation: "ping",
             status: "error",
             latencyMs: latency,
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             errorMessage: `${res.status}: лимит`,
           });
         } else if (res.status === 400) {
@@ -341,7 +349,7 @@ export async function pingAllProviders(options = {}) {
             operation: "ping",
             status: "error",
             latencyMs: latency,
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             errorMessage: "HTTP 400",
           });
         } else if (res.status === 404) {
@@ -352,7 +360,7 @@ export async function pingAllProviders(options = {}) {
             operation: "ping",
             status: "error",
             latencyMs: latency,
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             errorMessage: "HTTP 404",
           });
         } else {
@@ -363,7 +371,7 @@ export async function pingAllProviders(options = {}) {
             operation: "ping",
             status: "error",
             latencyMs: latency,
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             errorMessage: `HTTP ${res.status}`,
           });
         }
@@ -377,7 +385,7 @@ export async function pingAllProviders(options = {}) {
             model: p.model,
             operation: "ping",
             status: "network",
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             errorMessage: `${e.code || "network"}: ${e.message}`,
           });
         } else if (e.message === "TIMEOUT") {
@@ -387,7 +395,7 @@ export async function pingAllProviders(options = {}) {
             model: p.model,
             operation: "ping",
             status: "timeout",
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             errorMessage: "таймаут ping (15с)",
           });
         } else {
@@ -397,7 +405,7 @@ export async function pingAllProviders(options = {}) {
             model: p.model,
             operation: "ping",
             status: "error",
-            requestChars: pingBody.length,
+            requestChars: pingReq.body.length,
             errorMessage: e.message,
           });
         }

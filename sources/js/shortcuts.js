@@ -15,6 +15,9 @@ chatInputEl.addEventListener("keydown", (e) => {
 });
 
 // ============ Toggles ============
+// Делегирование: обработчик на .dd-menu, а не на каждом .dd-item.
+// Это позволяет перерисовывать меню (populateModelSelect) без потери
+// обработчиков на новых пунктах.
 function initToolbarDropdown(rootId, onSelect) {
   const root = document.getElementById(rootId);
   if (!root) return;
@@ -26,13 +29,13 @@ function initToolbarDropdown(rootId, onSelect) {
     const open = menu.classList.toggle("open");
     btn.setAttribute("aria-expanded", open ? "true" : "false");
   });
-  menu.querySelectorAll(".dd-item").forEach((item) => {
-    item.addEventListener("click", (e) => {
-      e.stopPropagation();
-      onSelect(item.dataset.value);
-      menu.classList.remove("open");
-      btn.setAttribute("aria-expanded", "false");
-    });
+  menu.addEventListener("click", (e) => {
+    const item = e.target.closest(".dd-item");
+    if (!item || !menu.contains(item)) return;
+    e.stopPropagation();
+    onSelect(item.dataset.value);
+    menu.classList.remove("open");
+    btn.setAttribute("aria-expanded", "false");
   });
 }
 initToolbarDropdown("agentModeSelect", (value) => {
@@ -133,6 +136,60 @@ document.addEventListener("keydown", (e) => {
 
 window.addEventListener("beforeunload", saveState);
 
+// ============ Model select: populate из providers-list ============
+
+// Заполняет .dd-menu в #modelSelect: сохраняет auto, добавляет все
+// модели из реестра (отсортированы по priority).
+// Вызывается из boot.js после ipc-вызова providers-list.
+function populateModelSelect(providersList) {
+  const ms = getModelSelect();
+  if (!ms) return;
+  const menu = ms.querySelector(".dd-menu");
+  if (!menu) return;
+
+  // Сохраняем (или создаём) auto-пункт.
+  const autoItem =
+    [...menu.querySelectorAll(".dd-item")].find(
+      (o) => o.dataset.value === "auto",
+    ) ||
+    (() => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dd-item";
+      btn.dataset.value = "auto";
+      btn.dataset.base = "🤖 Авто (fallback)";
+      btn.setAttribute("role", "option");
+      btn.textContent = "🤖 Авто (fallback)";
+      return btn;
+    })();
+
+  menu.innerHTML = "";
+  menu.appendChild(autoItem);
+
+  // Сортируем по priority (как в fallback-цепочке).
+  const sorted = [...providersList].sort(
+    (a, b) => (a.priority ?? 1000) - (b.priority ?? 1000),
+  );
+
+  for (const p of sorted) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "dd-item";
+    item.dataset.value = p.id;
+    item.dataset.base = p.name;
+    item.textContent = p.name;
+    item.setAttribute("role", "option");
+    if (p.configurable && p.configurable.key) {
+      item.dataset.configurable = p.configurable.key;
+    }
+    menu.appendChild(item);
+  }
+
+  if (typeof applyModelUI === "function") applyModelUI();
+}
+
+window.populateModelSelect = populateModelSelect;
+
 // ============ Providers status ============
 
 // Обновляет подписи в выпадающем списке моделей (добавляет/убирает «⏸ Nс»).
@@ -143,8 +200,6 @@ function updateModelSelectProvidersStatus(providers) {
       ? window.ideSettings.disabledProviders
       : [],
   );
-  const freeLlmApi =
-    typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
   const ms = getModelSelect();
   if (!ms) return;
 
@@ -155,11 +210,7 @@ function updateModelSelectProvidersStatus(providers) {
     );
     if (!item) continue;
     const baseName = item.dataset.base || item.textContent;
-    if (disabled.has(p.id)) {
-      item.textContent = baseName;
-    } else if (p.id === "freellmapi" && !freeLlmApi) {
-      item.textContent = baseName;
-    } else if (p.available) {
+    if (disabled.has(p.id) || p.available) {
       item.textContent = baseName;
     } else {
       const cooldown =
@@ -177,9 +228,9 @@ let providersPingInProgress = false;
 async function refreshProvidersStatus() {
   if (providersPingInProgress) return;
   try {
-    const freeLlmApi =
-      typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
-    const res = await window.ipcCall("providers-status", { freeLlmApi });
+    const providerConfigs =
+      typeof getProviderConfigs === "function" ? getProviderConfigs() : {};
+    const res = await window.ipcCall("providers-status", { providerConfigs });
     if (!res.ok) return;
     if (!Array.isArray(res.data)) return;
     updateModelSelectProvidersStatus(res.data);
@@ -199,9 +250,9 @@ async function pingProvidersNow() {
   }
 
   try {
-    const freeLlmApi =
-      typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
-    const res = await window.ipcCall("providers-ping", { freeLlmApi });
+    const providerConfigs =
+      typeof getProviderConfigs === "function" ? getProviderConfigs() : {};
+    const res = await window.ipcCall("providers-ping", { providerConfigs });
     if (res.ok && Array.isArray(res.data)) {
       updateModelSelectProvidersStatus(res.data);
       renderAgentStatusList(res.data);
@@ -224,11 +275,8 @@ function renderAgentStatusList(providers) {
       ? window.ideSettings.disabledProviders
       : [],
   );
-  const freeCfg =
-    typeof getFreeLlmApiConfig === "function" ? getFreeLlmApiConfig() : null;
   const filtered = (providers || []).filter((p) => {
     if (disabled.has(p.id)) return false;
-    if (p.id === "freellmapi" && !freeCfg) return false;
     return true;
   });
   if (!filtered.length) {

@@ -6,24 +6,7 @@ const IDE_SETTINGS_SECTIONS = [
   { id: "main", icon: "⚙️", label: "Основное" },
   { id: "editor", icon: "📝", label: "Редактор" },
   { id: "ai", icon: "🤖", label: "ИИ" },
-  { id: "proxy", icon: "🌐", label: "Прокси" },
   { id: "plugins", icon: "🧩", label: "Плагины" },
-];
-
-const IDE_MODEL_LIST = [
-  { id: "kilo-auto", name: "Kilo Auto" },
-  { id: "pollinations-openai", name: "Pollinations" },
-  { id: "pollinations-mistral", name: "Pollinations Mistral" },
-  { id: "pollinations-deepseek", name: "Pollinations DeepSeek" },
-  { id: "airforce-gpt4o-mini", name: "Airforce GPT-4o-mini" },
-  { id: "ovh-gpt-oss", name: "OVHcloud gpt-oss" },
-  { id: "llm7-default", name: "LLM7 default" },
-  { id: "llm7-deepseek", name: "LLM7 DeepSeek R1" },
-  { id: "llm7-gemini", name: "LLM7 Gemini Flash" },
-  { id: "hackclub", name: "Hack Club AI" },
-  { id: "blockrun", name: "BlockRun" },
-  { id: "vireonix", name: "Vireonix" },
-  { id: "ch-at", name: "ch.at" },
 ];
 
 const THEME_CARD_ICONS = {
@@ -97,7 +80,6 @@ function renderIdeSettingsContent(id) {
   if (id === "main") renderMainSettings(contentEl);
   else if (id === "editor") renderEditorSettings(contentEl);
   else if (id === "ai") renderAISettings(contentEl);
-  else if (id === "proxy") renderProxySettings(contentEl);
   else if (id === "plugins") renderPluginsSettings(contentEl);
   else {
     const pluginSec = (
@@ -252,14 +234,25 @@ function renderAISettings(root) {
   const modelsGroup = document.createElement("div");
   modelsGroup.className = "ide-settings-group";
 
+  const providersList = window.AICH?.aiProviders || [];
   const disabled = getDisabledProviders();
-  const enabledCount = IDE_MODEL_LIST.length - disabled.size;
+  const enabledCount = providersList.filter((p) => !disabled.has(p.id)).length;
 
   const modelsH = document.createElement("h3");
-  modelsH.textContent = `Модели ИИ — включено ${enabledCount} из ${IDE_MODEL_LIST.length}`;
+  modelsH.textContent = `Модели ИИ — включено ${enabledCount} из ${providersList.length}`;
   modelsGroup.appendChild(modelsH);
 
-  for (const m of IDE_MODEL_LIST) {
+  if (!providersList.length) {
+    const empty = document.createElement("div");
+    empty.className = "ide-settings-empty";
+    empty.textContent = "Список моделей не загружен. Перезапустите приложение.";
+    modelsGroup.appendChild(empty);
+    wrap.appendChild(modelsGroup);
+    root.appendChild(wrap);
+    return;
+  }
+
+  for (const m of providersList) {
     const row = document.createElement("div");
     row.className = "ide-settings-row";
 
@@ -271,6 +264,34 @@ function renderAISettings(root) {
 
     const right = document.createElement("div");
     right.className = "ide-settings-row-control";
+
+    // Кнопка «Настроить» для configurable-модели.
+    if (m.configurable) {
+      const cfgBtn = document.createElement("button");
+      cfgBtn.type = "button";
+      cfgBtn.textContent = "⚙️";
+      cfgBtn.title = "Настроить модель";
+      cfgBtn.style.background = "transparent";
+      cfgBtn.style.border = "1px solid rgba(128,128,128,0.4)";
+      cfgBtn.style.borderRadius = "4px";
+      cfgBtn.style.padding = "4px 8px";
+      cfgBtn.style.cursor = "pointer";
+      cfgBtn.style.color = "inherit";
+      cfgBtn.style.fontSize = "14px";
+      cfgBtn.style.marginRight = "8px";
+      cfgBtn.style.lineHeight = "1";
+      cfgBtn.onclick = () => {
+        const next = row.nextElementSibling;
+        if (next && next.dataset && next.dataset.configPanelFor === m.id) {
+          next.remove();
+          return;
+        }
+        const panel = _makeModelConfigPanel(m);
+        panel.dataset.configPanelFor = m.id;
+        row.parentNode.insertBefore(panel, row.nextSibling);
+      };
+      right.appendChild(cfgBtn);
+    }
 
     const switchLabel = document.createElement("label");
     switchLabel.className = "switch";
@@ -286,8 +307,8 @@ function renderAISettings(root) {
       window.ideSettings.disabledProviders = [...cur];
       saveIdeSettings();
       applyProviderVisibility();
-      const newCount = IDE_MODEL_LIST.length - cur.size;
-      modelsH.textContent = `Модели ИИ — включено ${newCount} из ${IDE_MODEL_LIST.length}`;
+      const newCount = providersList.filter((p) => !cur.has(p.id)).length;
+      modelsH.textContent = `Модели ИИ — включено ${newCount} из ${providersList.length}`;
       if (typeof refreshProvidersStatus === "function") {
         try {
           refreshProvidersStatus();
@@ -310,104 +331,61 @@ function renderAISettings(root) {
   root.appendChild(wrap);
 }
 
-function renderProxySettings(root) {
-  const wrap = document.createElement("div");
-  wrap.className = "ide-settings-form";
+function _makeModelConfigPanel(model) {
+  const panel = document.createElement("div");
+  panel.style.margin = "0 0 8px 0";
+  panel.style.padding = "8px 12px";
+  panel.style.borderLeft = "2px solid rgba(128,128,128,0.4)";
+  panel.style.borderRadius = "4px";
+  panel.style.background = "rgba(128,128,128,0.06)";
 
-  wrap.appendChild(makeHeader("Прокси", "Настройки FreeLLMAPI"));
+  const cfgKey = model.configurable.key;
+  const fields = model.configurable.fields || [];
+  const cfgs = getProviderConfigs();
+  const current = cfgs[cfgKey] || {};
 
-  const freeGroup = document.createElement("div");
-  freeGroup.className = "ide-settings-group";
+  for (const f of fields) {
+    const fieldRow = document.createElement("div");
+    fieldRow.className = "ide-settings-row";
 
-  const refreshAfterProxyChange = () => {
-    applyProviderVisibility();
-    if (typeof refreshProvidersStatus === "function") {
-      try {
-        refreshProvidersStatus();
-      } catch {}
-    }
-  };
+    const left = document.createElement("div");
+    left.className = "ide-settings-row-label";
+    left.innerHTML =
+      `<span class="ide-settings-row-title">${Utils.escapeHtmlFull(f.label || f.name)}</span>` +
+      (f.hint
+        ? `<span class="ide-settings-row-hint">${Utils.escapeHtmlFull(f.hint)}</span>`
+        : "");
 
-  const enableRow = document.createElement("div");
-  enableRow.className = "ide-settings-row";
-  const enableLeft = document.createElement("div");
-  enableLeft.className = "ide-settings-row-label";
-  enableLeft.innerHTML =
-    `<span class="ide-settings-row-title">Использовать FreeLLMAPI</span>` +
-    `<span class="ide-settings-row-hint">Единый OpenAI-совместимый прокси (Groq, Cerebras, Mistral, OpenRouter и др.). Если выключено — используется встроенный fallback.</span>`;
-  const enableRight = document.createElement("div");
-  enableRight.className = "ide-settings-row-control";
+    const right = document.createElement("div");
+    right.className = "ide-settings-row-control";
 
-  const enableSwitch = document.createElement("label");
-  enableSwitch.className = "switch";
-  const enableCb = document.createElement("input");
-  enableCb.type = "checkbox";
-  enableCb.checked = !!window.ideSettings.freeLlmApiEnabled;
-  enableCb.onchange = () => {
-    window.ideSettings.freeLlmApiEnabled = enableCb.checked;
-    saveIdeSettings();
-    refreshAfterProxyChange();
-  };
-  const enableSlider = document.createElement("span");
-  enableSlider.className = "slider";
-  enableSwitch.appendChild(enableCb);
-  enableSwitch.appendChild(enableSlider);
+    const input = document.createElement("input");
+    input.type = f.type === "password" ? "password" : "text";
+    input.className = "ide-settings-text-input";
+    if (f.placeholder) input.placeholder = f.placeholder;
+    input.value = String(current[f.name] || "");
+    input.onchange = () => {
+      const cur = { ...(window.ideSettings.providerConfigs || {}) };
+      const curCfg = { ...(cur[cfgKey] || {}) };
+      curCfg[f.name] = input.value.trim();
+      cur[cfgKey] = curCfg;
+      window.ideSettings.providerConfigs = cur;
+      saveIdeSettings();
+      applyProviderVisibility();
+      if (typeof refreshProvidersStatus === "function") {
+        try {
+          refreshProvidersStatus();
+        } catch {}
+      }
+    };
 
-  enableRight.appendChild(enableSwitch);
-  enableRow.appendChild(enableLeft);
-  enableRow.appendChild(enableRight);
-  freeGroup.appendChild(enableRow);
+    right.appendChild(input);
+    fieldRow.appendChild(left);
+    fieldRow.appendChild(right);
+    panel.appendChild(fieldRow);
+  }
 
-  const urlRow = document.createElement("div");
-  urlRow.className = "ide-settings-row";
-  const urlLeft = document.createElement("div");
-  urlLeft.className = "ide-settings-row-label";
-  urlLeft.innerHTML =
-    `<span class="ide-settings-row-title">Base URL</span>` +
-    `<span class="ide-settings-row-hint">Например: http://localhost:3001/v1</span>`;
-  const urlRight = document.createElement("div");
-  urlRight.className = "ide-settings-row-control";
-  const urlInput = document.createElement("input");
-  urlInput.type = "text";
-  urlInput.className = "ide-settings-text-input";
-  urlInput.placeholder = "http://localhost:3001/v1";
-  urlInput.value = window.ideSettings.freeLlmApiBaseUrl || "";
-  urlInput.onchange = () => {
-    window.ideSettings.freeLlmApiBaseUrl = urlInput.value.trim();
-    saveIdeSettings();
-    refreshAfterProxyChange();
-  };
-  urlRight.appendChild(urlInput);
-  urlRow.appendChild(urlLeft);
-  urlRow.appendChild(urlRight);
-  freeGroup.appendChild(urlRow);
-
-  const keyRow = document.createElement("div");
-  keyRow.className = "ide-settings-row";
-  const keyLeft = document.createElement("div");
-  keyLeft.className = "ide-settings-row-label";
-  keyLeft.innerHTML =
-    `<span class="ide-settings-row-title">API Key</span>` +
-    `<span class="ide-settings-row-hint">Единый ключ из панели FreeLLMAPI</span>`;
-  const keyRight = document.createElement("div");
-  keyRight.className = "ide-settings-row-control";
-  const keyInput = document.createElement("input");
-  keyInput.type = "password";
-  keyInput.className = "ide-settings-text-input";
-  keyInput.placeholder = "freellmapi-...";
-  keyInput.value = window.ideSettings.freeLlmApiKey || "";
-  keyInput.onchange = () => {
-    window.ideSettings.freeLlmApiKey = keyInput.value.trim();
-    saveIdeSettings();
-    refreshAfterProxyChange();
-  };
-  keyRight.appendChild(keyInput);
-  keyRow.appendChild(keyLeft);
-  keyRow.appendChild(keyRight);
-  freeGroup.appendChild(keyRow);
-
-  wrap.appendChild(freeGroup);
-  root.appendChild(wrap);
+  return panel;
 }
 
 function renderPluginsSettings(root) {

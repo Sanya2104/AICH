@@ -111,6 +111,7 @@ async function regenerateMessage(idx) {
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
   const disabledProviders = Utils.getDisabledProvidersArray();
+  const providerConfigs = getProviderConfigs();
   try {
     let res;
     const mode = ctx.mode || "ask";
@@ -122,6 +123,7 @@ async function regenerateMessage(idx) {
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
         disabledProviders,
+        providerConfigs,
       });
     } else if (mode === "analyze-project") {
       res = await window.ipcCall("analyze-project", {
@@ -130,6 +132,7 @@ async function regenerateMessage(idx) {
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
         disabledProviders,
+        providerConfigs,
       });
     } else if (mode === "analyze-project-full") {
       res = await window.ipcCall("analyze-project-full", {
@@ -138,6 +141,7 @@ async function regenerateMessage(idx) {
         preferredProvider: ctx.preferredProvider,
         thinking: ctx.thinking,
         disabledProviders,
+        providerConfigs,
       });
     } else {
       res = { ok: false, data: "Неизвестный режим: " + mode };
@@ -222,6 +226,7 @@ async function summarizeHistory() {
       messages: toSummarize.map((m) => ({ role: m.role, content: m.content })),
       preferredProvider: getPreferredProvider(),
       disabledProviders: Utils.getDisabledProvidersArray(),
+      providerConfigs: getProviderConfigs(),
     });
     if (!res.ok) {
       showAlert("Ошибка: " + res.data);
