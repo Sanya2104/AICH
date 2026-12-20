@@ -16,26 +16,72 @@ chatInputEl.addEventListener("keydown", (e) => {
 
 // ============ Toggles ============
 // Делегирование: обработчик на .dd-menu, а не на каждом .dd-item.
-// Это позволяет перерисовывать меню (populateModelSelect) без потери
-// обработчиков на новых пунктах.
+// Клавиатурная навигация: ArrowUp/ArrowDown/Home/End/Escape.
 function initToolbarDropdown(rootId, onSelect) {
   const root = document.getElementById(rootId);
   if (!root) return;
   const btn = root.querySelector(".dd-btn");
   const menu = root.querySelector(".dd-menu");
   if (!btn || !menu) return;
+
   btn.addEventListener("click", (e) => {
     e.stopPropagation();
     const open = menu.classList.toggle("open");
     btn.setAttribute("aria-expanded", open ? "true" : "false");
   });
+
+  // Клавиатура на кнопке: ArrowDown/ArrowUp открывают меню и фокусируют
+  // первый (или последний) активный пункт.
+  btn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!menu.classList.contains("open")) {
+        menu.classList.add("open");
+        btn.setAttribute("aria-expanded", "true");
+      }
+      const items = [...menu.querySelectorAll(".dd-item:not(.disabled)")];
+      if (items.length) {
+        const target =
+          e.key === "ArrowDown" ? items[0] : items[items.length - 1];
+        target.focus();
+      }
+    }
+  });
+
   menu.addEventListener("click", (e) => {
     const item = e.target.closest(".dd-item");
     if (!item || !menu.contains(item)) return;
+    if (item.classList.contains("disabled")) return;
     e.stopPropagation();
     onSelect(item.dataset.value);
     menu.classList.remove("open");
     btn.setAttribute("aria-expanded", "false");
+  });
+
+  // Клавиатура в открытом меню.
+  menu.addEventListener("keydown", (e) => {
+    const items = [...menu.querySelectorAll(".dd-item:not(.disabled)")];
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      items[(idx + 1) % items.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      items[(idx - 1 + items.length) % items.length].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      items[items.length - 1].focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      menu.classList.remove("open");
+      btn.setAttribute("aria-expanded", "false");
+      btn.focus();
+    }
+    // Enter / Space обрабатывается браузером → click на .dd-item.
   });
 }
 initToolbarDropdown("agentModeSelect", (value) => {
@@ -147,7 +193,6 @@ function populateModelSelect(providersList) {
   const menu = ms.querySelector(".dd-menu");
   if (!menu) return;
 
-  // Сохраняем (или создаём) auto-пункт.
   const autoItem =
     [...menu.querySelectorAll(".dd-item")].find(
       (o) => o.dataset.value === "auto",
@@ -166,7 +211,6 @@ function populateModelSelect(providersList) {
   menu.innerHTML = "";
   menu.appendChild(autoItem);
 
-  // Сортируем по priority (как в fallback-цепочке).
   const sorted = [...providersList].sort(
     (a, b) => (a.priority ?? 1000) - (b.priority ?? 1000),
   );
@@ -192,8 +236,10 @@ window.populateModelSelect = populateModelSelect;
 
 // ============ Providers status ============
 
-// Обновляет подписи в выпадающем списке моделей (добавляет/убирает «⏸ Nс»).
-// Используется и в refreshProvidersStatus(), и в pingProvidersNow().
+// Обновляет подписи в выпадающем списке моделей:
+//   disabled → "Name (выкл)"
+//   в кулдауне → "Name (⏸ Nс)"
+//   доступна → "Name"
 function updateModelSelectProvidersStatus(providers) {
   const disabled = new Set(
     Array.isArray(window.ideSettings?.disabledProviders)
@@ -210,7 +256,9 @@ function updateModelSelectProvidersStatus(providers) {
     );
     if (!item) continue;
     const baseName = item.dataset.base || item.textContent;
-    if (disabled.has(p.id) || p.available) {
+    if (disabled.has(p.id)) {
+      item.textContent = `${baseName} (выкл)`;
+    } else if (p.available) {
       item.textContent = baseName;
     } else {
       const cooldown =
@@ -221,8 +269,6 @@ function updateModelSelectProvidersStatus(providers) {
   }
 }
 
-// Флаг: идёт пинг моделей (кнопка ↻ нажата) — блокируем таймерные обновления
-// статуса, чтобы не перетирать свежие результаты пинга.
 let providersPingInProgress = false;
 
 async function refreshProvidersStatus() {

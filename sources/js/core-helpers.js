@@ -127,6 +127,20 @@ function isConfigurableReady(cfgKey) {
   );
 }
 
+// Собирает общий payload для AI-вызовов (ask-ai, analyze-project,
+// analyze-project-full, agent-step, summarize-chat).
+// Возвращает 4 общих поля. Специфичные (prompt, root, messages, …)
+// передаются через extra и переопределяют базу.
+function buildAIPayload(extra = {}) {
+  return {
+    disabledProviders: Utils.getDisabledProvidersArray(),
+    providerConfigs: getProviderConfigs(),
+    preferredProvider: getPreferredProvider(),
+    thinking: getThinking(),
+    ...extra,
+  };
+}
+
 // ============ Редактор / вкладки ============
 
 function getExt(p) {

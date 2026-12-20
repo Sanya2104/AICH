@@ -1,10 +1,7 @@
 // sources/ai-models/pollinations-openai.js
-import {
-  buildOpenAIRequest,
-  parseOpenAIResponse,
-} from "../server/ai-compat.js";
+import { defineOpenAIModel } from "../server/ai-compat.js";
 
-export default {
+export default defineOpenAIModel({
   id: "pollinations-openai",
   name: "Pollinations",
   priority: 2,
@@ -12,20 +9,4 @@ export default {
   endpoint: "https://text.pollinations.ai/openai",
   auth: null,
   model: "openai",
-
-  buildRequest({ messages, temperature, maxTokens }) {
-    return buildOpenAIRequest({
-      endpoint: this.endpoint,
-      auth: this.auth,
-      model: this.model,
-      messages,
-      temperature,
-      maxTokens,
-    });
-  },
-
-  parseResponse({ status, text }) {
-    const data = JSON.parse(text);
-    return parseOpenAIResponse(data);
-  },
-};
+});

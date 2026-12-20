@@ -31,13 +31,23 @@ function markAllResumableStatesAs(status) {
   }
 }
 
+// Единый savedContext для агентских ответов.
+// Используется в 4 местах: done с очередью, обычный done, stopReason, catch.
+function _makeAgentSavedContext(task, preferredProvider, taskKind) {
+  return {
+    mode: "agent",
+    prompt: task,
+    root: currentRoot,
+    preferredProvider,
+    thinking: getThinking(),
+    taskKind,
+  };
+}
+
 // ═══════════════════════════════════════════════════════════════════
 // Классификатор 4 режимов (Chat / Ask / Plan / Agent).
 // ═══════════════════════════════════════════════════════════════════
 
-// CHAT-паттерны: приветствия, внешние вопросы, уточнения (meta-разговор).
-// Уточнения («ты предлагаешь…», «а я думал…», «я имел в виду…») —
-// это продолжение предыдущего сообщения, файлы читать не нужно.
 const _CHAT_PATTERNS =
   /^(привет|здравствуй(те)?|хай|hello|hi\b|как\s+дела|как\s+настроение|как\s+жизнь|кто\s+ты|что\s+ты(\s+такое)?|как\s+тебя\s+зовут|спасибо|пока|до\s+свидания|доброе\s+утро|добрый\s+(день|вечер)|спокойной\s+ночи|погода|weather|сколько\s+времени|который\s+час|анекдот|расскажи\s+(шутку|анекдот)|how\s+are\s+you|who\s+are\s+you|thanks|thank\s+you|bye|goodbye|ты\s+предлагаешь|а\s+я\s+думал|я\s+имел\s+в\s+виду|я\s+хотел\s+сказать|то\s+есть\s+ты|ты\s+хочешь\s+сказать)\b/i;
 
@@ -50,7 +60,6 @@ const _MODIFY_RE =
 const _PLAN_RE =
   /(предложи|предложить|спланируй|спланировать|как\s+лучше|варианты|спроектируй|прикинь|посоветуй|какой\s+вариант|что\s+лучше|план\s+решения|подход)/i;
 
-// Названия для UI-бейджа на сообщении и для прогресс-бара.
 const _TASK_KIND_LABELS = {
   chat: "💬 Чат",
   ask: "❓ Вопрос",
@@ -70,9 +79,6 @@ function _classifyTaskKind(task) {
   return "ask";
 }
 
-// Проставляет msg.taskKind на последнее user-сообщение.
-// Идём с конца — первое непрочитанное/непомеченное получает режим.
-// replaceMessageAt перерисовывает узел, чтобы бейдж появился сразу.
 function _markUserMessageTaskKind(taskKind) {
   for (let i = chatHistory.length - 1; i >= 0; i--) {
     const m = chatHistory[i];
@@ -104,7 +110,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
   const isModifyTask = taskKind === "agent";
   const isQuestionTask = !isModifyTask;
 
-  // Бейдж на user-сообщении: «Вы · 💬 Чат · 19:15»
   _markUserMessageTaskKind(taskKind);
 
   if (resume) {
@@ -129,7 +134,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     assistantMsg.progressLog.push({ text });
     if (assistantMsg.progressLog.length > 50) assistantMsg.progressLog.shift();
 
-    // без пересоздания всего тёрна (убирает моргание при логах).
     if (typeof updatePendingLog === "function") {
       updatePendingLog(assistantMsg);
     } else {
@@ -384,7 +388,6 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       ctx.step++;
       ctx.stepsWithoutWrite++;
 
-      // Индикатор режима в прогресс-баре:
       const _modeLabel = _TASK_KIND_LABELS[taskKind] || "Агент";
       startProgressTimer(`${_modeLabel}: шаг ${ctx.step}/${ctx.HARD_LIMIT}`);
       updateAgentLog(`Шаг ${ctx.step}/${ctx.HARD_LIMIT}: Запрос к модели...`);
@@ -396,16 +399,19 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           ? false
           : getThinking();
 
-      const res = await window.ipcCall("agent-step", {
-        root: currentRoot,
-        history: trimmedHistory,
-        preferredProvider,
-        thinking: stepThinking,
-        task,
-        taskKind,
-        disabledProviders: ctx.disabledProviders,
-        providerConfigs: ctx.providerConfigs,
-      });
+      const res = await window.ipcCall(
+        "agent-step",
+        buildAIPayload({
+          preferredProvider,
+          thinking: stepThinking,
+          disabledProviders: ctx.disabledProviders,
+          providerConfigs: ctx.providerConfigs,
+          root: currentRoot,
+          history: trimmedHistory,
+          task,
+          taskKind,
+        }),
+      );
 
       if (!res.ok || !res.data || !res.data.action) {
         stopProgressTimer();
@@ -587,6 +593,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
             provider: ctx.lastProvider,
             providerName: ctx.lastProviderName,
             model: ctx.lastModel,
+            savedContext: _makeAgentSavedContext(
+              task,
+              preferredProvider,
+              taskKind,
+            ),
           });
           ctx.history.push({
             role: "assistant",
@@ -609,6 +620,11 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           provider: ctx.lastProvider,
           providerName: ctx.lastProviderName,
           model: ctx.lastModel,
+          savedContext: _makeAgentSavedContext(
+            task,
+            preferredProvider,
+            taskKind,
+          ),
         });
         break;
       }
@@ -1061,6 +1077,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       updateAgentLog("⏹ " + ctx.stopReason);
       const failMsg = addMessage("assistant", "⏹ " + ctx.stopReason, {
         isError: true,
+        savedContext: _makeAgentSavedContext(task, preferredProvider, taskKind),
       });
       failMsg.agentRunState = {
         task,
@@ -1082,7 +1099,10 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     const crashMsg = addMessage(
       "assistant",
       "Критическая ошибка агента: " + (e.message || e),
-      { isError: true },
+      {
+        isError: true,
+        savedContext: _makeAgentSavedContext(task, preferredProvider, taskKind),
+      },
     );
     crashMsg.agentRunState = {
       task,

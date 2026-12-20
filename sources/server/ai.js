@@ -40,9 +40,7 @@ export { getProviderStatusList, pingAllProviders, getAILogs, clearAILogs };
 
 // ═══════════════════════════════════════════════════════════════════
 // Операции с детерминированным ответом: temperature=0 + не дописывать
-// хвост при finish_reason=length (битый JSON + русский текст — хуже,
-// чем просто битый JSON: extractAction может вытащить «кусок» из
-// обрезанного, а может и нет).
+// хвост при finish_reason=length.
 // ═══════════════════════════════════════════════════════════════════
 const ZERO_TEMP_OPERATIONS = new Set([
   "agent-step",
@@ -65,7 +63,7 @@ function applyThinkingPrompt(messages) {
   return [{ role: "system", content: THINKING_INSTRUCTION }, ...messages];
 }
 
-function extractThinking(text) {
+export function extractThinking(text) {
   if (!text) return { reasoning: "", answer: "" };
   const match = text.match(/<thinking>([\s\S]*?)<\/thinking>/i);
   if (match)
@@ -76,7 +74,7 @@ function extractThinking(text) {
   return { reasoning: "", answer: text };
 }
 
-function truncateByChars(messages, maxChars) {
+export function truncateByChars(messages, maxChars) {
   const total = messages.reduce(
     (s, m) => s + String(m.content || "").length,
     0,
@@ -107,7 +105,7 @@ function truncateByChars(messages, maxChars) {
   return systemMsg ? [systemMsg, ...truncated] : truncated;
 }
 
-function emergencyTruncate(
+export function emergencyTruncate(
   messages,
   keepMsgs = AI_EMERGENCY_KEEP_MSGS,
   maxChars = AI_EMERGENCY_MAX_CHARS,
@@ -122,6 +120,39 @@ function emergencyTruncate(
     result = systemMsg ? [systemMsg, ...tail] : tail;
   }
   return truncateByChars(result, maxChars);
+}
+
+// Централизованная обработка «провайдер ответил ошибкой»: cooldown,
+// health-запись, лог, строка в errors[].
+function reportFailure({
+  provider,
+  operation,
+  reqChars,
+  latency,
+  errors,
+  errorMessage,
+  status,
+  recordKind,
+  cooldownMs,
+  logExtra,
+}) {
+  if (cooldownMs) setCooldown(provider.id, cooldownMs);
+  errors.push(`${provider.name}: ${errorMessage}`);
+  if (recordKind === "cooldown") {
+    recordCooldown(provider.id, errorMessage, latency);
+  } else {
+    recordFailure(provider.id, recordKind, errorMessage, latency);
+  }
+  logAI({
+    provider,
+    model: provider.model,
+    operation,
+    status,
+    latencyMs: latency,
+    requestChars: reqChars,
+    errorMessage,
+    ...logExtra,
+  });
 }
 
 export async function callAIWithFallback(
@@ -167,16 +198,14 @@ export async function callAIWithFallback(
   const startTime = Date.now();
   const GLOBAL_FALLBACK_TIMEOUT = 120_000;
 
-  // Температура по operation: 0 для структурных операций (agent-step,
-  // ask, analyze, summarize) — слабые модели перестают «творить» и
-  // выдают предсказуемый формат. 0.2 для обычного чата.
-  const defaultTemperature = ZERO_TEMP_OPERATIONS.has(operation) ? 0 : 0.2;
-  const temperature = options.temperature ?? defaultTemperature;
-
-  // Для структурных операций не дописываем хвост «⚠️ ответ обрезан»
-  // при finish_reason=length — иначе битый JSON + русский текст,
-  // что хуже для extractAction/validateActionShape.
+  // Для структурных операций — детерминированный ответ: temperature=0,
+  // без «хвоста» при finish_reason=length. Для обычного чата —
+  // options.temperature ?? provider.temperature ?? 0.2.
   const isStructuredOperation = ZERO_TEMP_OPERATIONS.has(operation);
+  const tempFor = (provider) =>
+    isStructuredOperation
+      ? 0
+      : (options.temperature ?? provider.temperature ?? 0.2);
 
   for (const provider of ordered) {
     if (Date.now() - startTime > GLOBAL_FALLBACK_TIMEOUT) {
@@ -209,10 +238,11 @@ export async function callAIWithFallback(
     try {
       aiState.activeProviderId = provider.id;
 
+      const temperature = tempFor(provider);
       const req = provider.buildRequest({
         messages: finalMessages,
         temperature,
-        maxTokens: options.max_tokens ?? 8192,
+        maxTokens: options.max_tokens ?? provider.maxTokens ?? 8192,
       });
 
       console.log(`[AI] → ${provider.name} (temp=${temperature})`);
@@ -262,118 +292,95 @@ export async function callAIWithFallback(
         console.log(`[AI] ← ${provider.name} (retry): HTTP ${response.status}`);
 
         if (response.status === 413) {
-          setCooldown(provider.id, 5_000);
           badEndpoints.add(provider.endpoint);
-          errors.push(
-            `${provider.name}: 413 (контекст слишком большой даже после обрезки до ${afterTrunc} симв.)`,
-          );
-          recordFailure(
-            provider.id,
-            "error",
-            "413: контекст слишком большой",
-            latency,
-          );
-          logAI({
+          reportFailure({
             provider,
-            model: provider.model,
             operation,
-            status: "error",
-            latencyMs: latency,
-            requestChars: beforeTrunc,
-            afterTruncateChars: afterTrunc,
+            reqChars: beforeTrunc,
+            latency,
+            errors,
             errorMessage: "413: контекст слишком большой",
+            status: "error",
+            recordKind: "error",
+            cooldownMs: 5_000,
+            logExtra: { afterTruncateChars: afterTrunc },
           });
           continue;
         }
       }
 
       if (response.status === 400) {
-        setCooldown(provider.id, AI_BAD_REQUEST_COOLDOWN_MS);
         badEndpoints.add(provider.endpoint);
-        errors.push(`${provider.name}: HTTP 400 (некорректный запрос)`);
-        recordFailure(
-          provider.id,
-          "error",
-          "HTTP 400 (некорректный запрос)",
-          latency,
-        );
-        logAI({
+        reportFailure({
           provider,
-          model: provider.model,
           operation,
-          status: "error",
-          latencyMs: latency,
-          requestChars: reqChars,
+          reqChars,
+          latency,
+          errors,
           errorMessage: "HTTP 400 (некорректный запрос)",
+          status: "error",
+          recordKind: "error",
+          cooldownMs: AI_BAD_REQUEST_COOLDOWN_MS,
         });
         continue;
       }
 
       if (response.status === 404) {
-        setCooldown(provider.id, AI_NOT_FOUND_COOLDOWN_MS);
         badEndpoints.add(provider.endpoint);
-        errors.push(`${provider.name}: HTTP 404 (endpoint не найден)`);
-        recordFailure(
-          provider.id,
-          "error",
-          "HTTP 404 (endpoint не найден)",
-          latency,
-        );
-        logAI({
+        reportFailure({
           provider,
-          model: provider.model,
           operation,
-          status: "error",
-          latencyMs: latency,
-          requestChars: reqChars,
+          reqChars,
+          latency,
+          errors,
           errorMessage: "HTTP 404 (endpoint не найден)",
+          status: "error",
+          recordKind: "error",
+          cooldownMs: AI_NOT_FOUND_COOLDOWN_MS,
         });
         continue;
       }
 
       if (response.status === 429 || response.status === 402) {
-        setCooldown(provider.id, provider.cooldownMs);
-        errors.push(`${provider.name}: ${response.status} лимит`);
-        recordCooldown(provider.id, `${response.status}: лимит`, latency);
-        logAI({
+        reportFailure({
           provider,
-          model: provider.model,
           operation,
-          status: "cooldown",
-          latencyMs: latency,
-          requestChars: reqChars,
+          reqChars,
+          latency,
+          errors,
           errorMessage: `${response.status}: лимит`,
+          status: "cooldown",
+          recordKind: "cooldown",
+          cooldownMs: provider.cooldownMs,
         });
         continue;
       }
 
       if (response.status >= 500) {
-        setCooldown(provider.id, 15_000);
-        errors.push(`${provider.name}: HTTP ${response.status}`);
-        recordFailure(provider.id, "error", `HTTP ${response.status}`, latency);
-        logAI({
+        reportFailure({
           provider,
-          model: provider.model,
           operation,
-          status: "error",
-          latencyMs: latency,
-          requestChars: reqChars,
+          reqChars,
+          latency,
+          errors,
           errorMessage: `HTTP ${response.status}`,
+          status: "error",
+          recordKind: "error",
+          cooldownMs: 15_000,
         });
         continue;
       }
 
       if (response.status !== 200) {
-        errors.push(`${provider.name}: HTTP ${response.status}`);
-        recordFailure(provider.id, "error", `HTTP ${response.status}`, latency);
-        logAI({
+        reportFailure({
           provider,
-          model: provider.model,
           operation,
-          status: "error",
-          latencyMs: latency,
-          requestChars: reqChars,
+          reqChars,
+          latency,
+          errors,
           errorMessage: `HTTP ${response.status}`,
+          status: "error",
+          recordKind: "error",
         });
         continue;
       }
@@ -391,16 +398,15 @@ export async function callAIWithFallback(
         const errMsg = isJsonError
           ? "некорректный JSON"
           : String(e.message || "ошибка парсинга ответа");
-        errors.push(`${provider.name}: ${errMsg}`);
-        recordFailure(provider.id, "error", errMsg, latency);
-        logAI({
+        reportFailure({
           provider,
-          model: provider.model,
           operation,
-          status: "error",
-          latencyMs: latency,
-          requestChars: reqChars,
+          reqChars,
+          latency,
+          errors,
           errorMessage: errMsg,
+          status: "error",
+          recordKind: "error",
         });
         continue;
       }
@@ -411,16 +417,15 @@ export async function callAIWithFallback(
       const modelFromResp = parsed?.model || provider.model || "";
 
       if (!rawContent && !nativeReasoning) {
-        errors.push(`${provider.name}: пустой ответ`);
-        recordFailure(provider.id, "empty", "пустой ответ", latency);
-        logAI({
+        reportFailure({
           provider,
-          model: modelFromResp,
           operation,
-          status: "empty",
-          latencyMs: latency,
-          requestChars: reqChars,
+          reqChars,
+          latency,
+          errors,
           errorMessage: "пустой ответ",
+          status: "empty",
+          recordKind: "empty",
         });
         continue;
       }
@@ -436,7 +441,6 @@ export async function callAIWithFallback(
           `[AI] ${provider.name}: ответ обрезан по max_tokens (finish_reason=length)`,
         );
         if (!isStructuredOperation) {
-          // Для обычного чата — дописываем подсказку пользователю.
           content =
             content +
             "\n\n---\n⚠️ **[ответ обрезан по лимиту токенов]** " +
@@ -445,10 +449,6 @@ export async function callAIWithFallback(
             "• Уменьшить размер контекста\n" +
             "• Переключить провайдера в настройках";
         }
-        // Для структурных операций (agent-step, ask, analyze, summarize):
-        // НЕ трогаем content — иначе битый JSON + русский текст.
-        // Пусть agent-run.js / send.js сами ловят «invalid JSON» /
-        // «неполный ответ» и делают nudge / retry.
       }
 
       providerCooldowns.delete(provider.id);
@@ -490,10 +490,10 @@ export async function callAIWithFallback(
         const cdMs = hard
           ? AI_NETWORK_HARD_COOLDOWN_MS
           : AI_NETWORK_SOFT_COOLDOWN_MS;
-        setCooldown(provider.id, cdMs);
         errors.push(
           `${provider.name}: сеть недоступна (${e.code || e.message}) — cooldown ${Math.round(cdMs / 60000)} мин`,
         );
+        setCooldown(provider.id, cdMs);
         recordFailure(provider.id, "network", e.message);
         logAI({
           provider,

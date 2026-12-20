@@ -1,10 +1,7 @@
 // sources/ai-models/kilo-auto.js
-import {
-  buildOpenAIRequest,
-  parseOpenAIResponse,
-} from "../server/ai-compat.js";
+import { defineOpenAIModel } from "../server/ai-compat.js";
 
-export default {
+export default defineOpenAIModel({
   id: "kilo-auto",
   name: "Kilo Auto",
   priority: 100,
@@ -12,20 +9,4 @@ export default {
   endpoint: "https://api.kilo.ai/api/gateway/chat/completions",
   auth: "Bearer anonymous",
   model: "kilo-auto/free",
-
-  buildRequest({ messages, temperature, maxTokens }) {
-    return buildOpenAIRequest({
-      endpoint: this.endpoint,
-      auth: this.auth,
-      model: this.model,
-      messages,
-      temperature,
-      maxTokens,
-    });
-  },
-
-  parseResponse({ status, text }) {
-    const data = JSON.parse(text);
-    return parseOpenAIResponse(data);
-  },
-};
+});

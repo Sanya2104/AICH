@@ -953,7 +953,6 @@
 }
 
 /* ============ Progress log ============ */
-/* Фон и рамка убраны — плоская строка без «коробки» */
 .progress-log-details {
   margin-top: 10px;
   background: transparent;
@@ -1249,7 +1248,7 @@
   flex-shrink: 0;
 }
 
-/* Детали строки действия (двойной спойлер) — лёгкий оттенок фона */
+/* Детали строки действия (двойной спойлер) */
 .action-line-details {
   display: none;
   margin: 2px 0 4px 22px;
@@ -1269,7 +1268,7 @@
   margin-top: 6px;
 }
 
-/* Результат действия (содержимое файла / список / вывод / отчёт) */
+/* Результат действия */
 .action-result-pre {
   background: #23262b;
   padding: 8px 10px;
@@ -1565,6 +1564,15 @@
 .dd-item.selected {
   background: #094771;
   color: #fff;
+}
+.dd-item.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.dd-item:focus-visible {
+  outline: 2px solid #0e639c;
+  outline-offset: -2px;
 }
 
 .dd-agent[data-mode="off"] .dd-btn {

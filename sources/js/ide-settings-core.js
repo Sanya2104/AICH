@@ -6,27 +6,20 @@
 const IDE_SETTINGS_KEY = "aich.ideSettings.v1";
 
 const DEFAULT_IDE_SETTINGS = {
-  // Основное
   theme: "dark",
   soundEnabled: true,
   soundVolume: 0.08,
   autosaveOnBlur: false,
   confirmOnClose: true,
-  // Редактор
   editorFontSize: 13,
   editorTabSize: 2,
   editorWordWrap: false,
   editorLineNumbers: true,
-  // ИИ
   agentMaxSteps: 40,
   showReasoning: true,
   disabledProviders: [],
-  // Конфиги настраиваемых моделей (словарь по configurable.key).
-  // Пример: { freellmapi: { baseUrl: "...", apiKey: "...", model: "" } }
   providerConfigs: {},
-  // Плагины
   disabledPlugins: [],
-  // Android
   adbPath: "",
 };
 
@@ -38,9 +31,6 @@ function loadIdeSettings() {
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
-      // Миграция старого формата: плоские freeLlmApiEnabled/BaseUrl/Key
-      // → providerConfigs.freellmapi. Если был выключен — добавляем в
-      // disabledProviders, чтобы поведение сохранилось.
       if (
         parsed.freeLlmApiEnabled !== undefined ||
         parsed.freeLlmApiBaseUrl !== undefined ||
@@ -124,22 +114,27 @@ function applyProviderVisibility() {
   if (!ms) return;
   const disabled = getDisabledProviders();
 
-  // Сначала — видимость всех пунктов списка моделей.
   for (const item of ms.querySelectorAll(".dd-item")) {
     const v = item.dataset.value;
     if (v === "auto") continue;
     const cfgKey = item.dataset.configurable;
-    if (cfgKey) {
-      // Configurable-модель видна только когда её конфиг валиден
-      // (все required-поля заполнены).
-      item.style.display = isConfigurableReady(cfgKey) ? "" : "none";
+
+    // Configurable-модель: если не готова (required-поля пусты) — скрываем
+    // полностью: пользователь не может её выбрать, пока не настроит.
+    if (cfgKey && !isConfigurableReady(cfgKey)) {
+      item.style.display = "none";
+      item.classList.add("disabled");
       continue;
     }
-    item.style.display = disabled.has(v) ? "none" : "";
+
+    // Обычная модель (или готовая configurable): видна всегда. Если
+    // выключена в настройках — серым, некликабельна (pointer-events: none
+    // через CSS).
+    item.style.display = "";
+    item.classList.toggle("disabled", disabled.has(v));
   }
 
-  // Если текущая выбранная модель стала недоступна (disabled или
-  // невалидный конфиг) — сбрасываем на "auto".
+  // Если текущая выбранная модель стала disabled или скрыта — auto.
   const cur = typeof getModel === "function" ? getModel() : "auto";
   if (cur !== "auto") {
     if (disabled.has(cur)) {
@@ -147,7 +142,11 @@ function applyProviderVisibility() {
       return;
     }
     const curItem = ms.querySelector(`.dd-item[data-value="${cur}"]`);
-    if (!curItem || curItem.style.display === "none") {
+    if (
+      !curItem ||
+      curItem.style.display === "none" ||
+      curItem.classList.contains("disabled")
+    ) {
       setModel("auto");
       return;
     }

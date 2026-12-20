@@ -1,8 +1,8 @@
 // sources/server/ai-compat.js
-// Общий OpenAI-совместимый адаптер (Chat Completions API).
-// Используется моделями из sources/ai-models/*, если их провайдер
-// говорит на этом диалекте. Вся оркестрация HTTP-запроса (таймауты,
-// fallback, cooldown, health, 413-retry) — в ai.js / ai-providers.js.
+// Общий OpenAI-совместимый адаптер (Chat Completions API) + фабрика
+// defineOpenAIModel для типовых провайдеров.
+// Вся оркестрация HTTP-запроса (таймауты, fallback, cooldown, health,
+// 413-retry) — в ai.js / ai-providers.js.
 
 export function buildOpenAIRequest({
   endpoint,
@@ -39,4 +39,37 @@ export function parseOpenAIResponse(data) {
     finishReason,
     model: data?.model || "",
   };
+}
+
+// Фабрика OpenAI-совместимых моделей.
+// spec: { id, name, icon?, description?, priority, cooldownMs, endpoint,
+//         auth, model, maxTokens?, temperature?, configurable?, applyConfig? }
+// Возвращает объект с buildRequest / parseResponse. Их можно
+// переопределить через spec (для не-OpenAI диалектов).
+export function defineOpenAIModel(spec) {
+  const base = {
+    priority: 1000,
+    cooldownMs: 30_000,
+    auth: null,
+    ...spec,
+  };
+  if (!base.buildRequest) {
+    base.buildRequest = function ({ messages, temperature, maxTokens }) {
+      return buildOpenAIRequest({
+        endpoint: this.endpoint,
+        auth: this.auth,
+        model: this.model,
+        messages,
+        temperature,
+        maxTokens: maxTokens ?? this.maxTokens ?? 8192,
+      });
+    };
+  }
+  if (!base.parseResponse) {
+    base.parseResponse = function ({ status, text }) {
+      const data = JSON.parse(text);
+      return parseOpenAIResponse(data);
+    };
+  }
+  return base;
 }

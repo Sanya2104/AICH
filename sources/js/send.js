@@ -72,28 +72,20 @@ async function runChatRequest(opts) {
     };
   }
 
-  const disabledProviders = Utils.getDisabledProvidersArray();
-  const providerConfigs = getProviderConfigs();
-
   try {
+    const common = buildAIPayload({ preferredProvider, thinking });
     if (mode === "ask") {
       res = await window.ipcCall(ipcAction, {
+        ...common,
         prompt,
         code,
         filePath,
-        preferredProvider,
-        thinking,
-        disabledProviders,
-        providerConfigs,
       });
     } else {
       res = await window.ipcCall(ipcAction, {
+        ...common,
         root,
         prompt,
-        preferredProvider,
-        thinking,
-        disabledProviders,
-        providerConfigs,
       });
     }
   } catch (e) {
@@ -116,6 +108,7 @@ async function runChatRequest(opts) {
       isError: true,
       timestamp: Date.now(),
       progressLog: assistantMsg.progressLog,
+      savedContext,
     };
   } else if (mode === "ask") {
     const { content, reasoning, provider, providerName, model } = res.data;

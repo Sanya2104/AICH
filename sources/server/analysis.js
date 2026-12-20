@@ -18,7 +18,7 @@ import {
 import { callAI } from "./ai.js";
 import { listFiles, readFileInRoot } from "./fs.js";
 
-function priorityScore(file) {
+export function priorityScore(file) {
   const depth = (file.path.match(/\//g) || []).length;
   const name = file.path.split("/").pop().toLowerCase();
   let score = 100 - depth * 5;
@@ -32,7 +32,7 @@ function priorityScore(file) {
   return score;
 }
 
-function parseFilePaths(text, availablePaths) {
+export function parseFilePaths(text, availablePaths) {
   const available = new Set(availablePaths);
   const picked = [];
   const seen = new Set();

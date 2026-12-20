@@ -265,7 +265,16 @@ function renderAISettings(root) {
     const right = document.createElement("div");
     right.className = "ide-settings-row-control";
 
-    // Кнопка «Настроить» для configurable-модели.
+    // Бейдж «не настроено» для configurable-модели с пустыми required.
+    if (m.configurable && !isConfigurableReady(m.configurable.key)) {
+      const warn = document.createElement("span");
+      warn.textContent = "⚙️ не настроено";
+      warn.title = "Заполните обязательные поля в настройках модели";
+      warn.style.cssText =
+        "font-size: 11px; color: #e8b543; margin-right: 8px; white-space: nowrap;";
+      right.appendChild(warn);
+    }
+
     if (m.configurable) {
       const cfgBtn = document.createElement("button");
       cfgBtn.type = "button";

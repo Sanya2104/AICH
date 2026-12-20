@@ -97,11 +97,69 @@ async function regenerateMessage(idx) {
   if (busy) return;
   const msg = chatHistory[idx];
   if (!msg || msg.role !== "assistant") return;
-  const ctx = msg.savedContext;
+
+  let ctx = msg.savedContext;
+
+  // Фолбэк: если savedContext нет (старые сообщения / из старой сессии) —
+  // восстанавливаем контекст по предыдущему user-сообщению.
   if (!ctx) {
-    showAlert("Контекст потерян.");
+    let userIdx = idx - 1;
+    while (userIdx >= 0 && chatHistory[userIdx].role !== "user") userIdx--;
+    if (userIdx < 0) {
+      showAlert("Контекст потерян.");
+      return;
+    }
+    const userMsg = chatHistory[userIdx];
+    const promptText = String(userMsg.content || "").trim();
+    if (!promptText) {
+      showAlert("Контекст потерян.");
+      return;
+    }
+    const between = chatHistory.slice(userIdx + 1, idx);
+    const isAgentTurn =
+      between.some((m) => m && m.kind === "agent-action") ||
+      (typeof isAgentEnabled === "function" && isAgentEnabled());
+    ctx = {
+      mode: isAgentTurn ? "agent" : "ask",
+      prompt: promptText,
+      root: currentRoot,
+      preferredProvider: null,
+      thinking: getThinking(),
+    };
+  }
+
+  // Агентский ответ: перезапускаем агента с тем же task.
+  if (ctx.mode === "agent") {
+    let userIdx = idx - 1;
+    while (userIdx >= 0 && chatHistory[userIdx].role !== "user") userIdx--;
+    if (userIdx < 0) {
+      showAlert("Контекст потерян.");
+      return;
+    }
+
+    if (chatHistory.length > idx + 1) {
+      const ok = await showConfirm(
+        "Регенерировать ответ агента?\n\nВсе сообщения после соответствующего запроса будут удалены.",
+      );
+      if (!ok) return;
+    }
+
+    chatHistory.splice(userIdx + 1);
+    editingMessageIdx = -1;
+    renderChat();
+    saveState();
+
+    try {
+      await runAgent(
+        ctx.prompt,
+        ctx.preferredProvider || getPreferredProvider(),
+      );
+    } catch (e) {
+      console.error("regenerate agent failed:", e);
+    }
     return;
   }
+
   msg.isPending = true;
   msg.content = "";
   msg.reasoning = "";
@@ -110,38 +168,31 @@ async function regenerateMessage(idx) {
   replaceMessageAt(idx, msg);
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
-  const disabledProviders = Utils.getDisabledProvidersArray();
-  const providerConfigs = getProviderConfigs();
   try {
     let res;
     const mode = ctx.mode || "ask";
+    const payload = buildAIPayload({
+      preferredProvider: ctx.preferredProvider,
+      thinking: ctx.thinking,
+    });
     if (mode === "ask") {
       res = await window.ipcCall("ask-ai", {
+        ...payload,
         prompt: ctx.prompt,
         code: ctx.code || "",
         filePath: ctx.filePath || "",
-        preferredProvider: ctx.preferredProvider,
-        thinking: ctx.thinking,
-        disabledProviders,
-        providerConfigs,
       });
     } else if (mode === "analyze-project") {
       res = await window.ipcCall("analyze-project", {
+        ...payload,
         root: ctx.root,
         prompt: ctx.prompt,
-        preferredProvider: ctx.preferredProvider,
-        thinking: ctx.thinking,
-        disabledProviders,
-        providerConfigs,
       });
     } else if (mode === "analyze-project-full") {
       res = await window.ipcCall("analyze-project-full", {
+        ...payload,
         root: ctx.root,
         prompt: ctx.prompt,
-        preferredProvider: ctx.preferredProvider,
-        thinking: ctx.thinking,
-        disabledProviders,
-        providerConfigs,
       });
     } else {
       res = { ok: false, data: "Неизвестный режим: " + mode };
@@ -178,7 +229,6 @@ async function regenerateMessage(idx) {
     saveState();
     playNotificationSound();
 
-    // Бейдж в рельсе — если пользователь не в разделе «ИИ агент».
     if (
       typeof currentSection !== "undefined" &&
       currentSection !== "agent" &&
@@ -193,12 +243,40 @@ async function continueMessage(idx) {
   if (busy) return;
   const msg = chatHistory[idx];
   if (!msg || msg.role !== "assistant") return;
-  const ctx = msg.savedContext || { prompt: "", code: "", filePath: "" };
+  const ctx = msg.savedContext;
+
+  // Если это ответ агента — продолжаем через агента (resume, если есть
+  // незавершённое состояние, иначе — новая задача «продолжи»).
+  if (ctx && ctx.mode === "agent") {
+    let state = null;
+    for (let i = chatHistory.length - 1; i >= 0; i--) {
+      const m = chatHistory[i];
+      if (m && m.agentRunState && m.agentRunState.task === ctx.prompt) {
+        state = m.agentRunState;
+        break;
+      }
+    }
+    if (state) {
+      await runAgent(state.task, getPreferredProvider(), state);
+      return;
+    }
+    await runAgent(
+      `Продолжи предыдущую задачу: ${ctx.prompt}`,
+      getPreferredProvider(),
+    );
+    return;
+  }
+
+  // Обычный ответ (ask/analyze) — через sendCustomMessage.
+  const ctxFallback = ctx || { prompt: "", code: "", filePath: "" };
   const continuePrompt = `Продолжи предыдущий ответ. Не повторяй написанное. Предыдущий ответ:\n\n${msg.content}`;
   addMessage("user", "[Продолжить]");
-  await sendCustomMessage(continuePrompt, ctx.code || "", ctx.filePath || "", {
-    silentUser: true,
-  });
+  await sendCustomMessage(
+    continuePrompt,
+    ctxFallback.code || "",
+    ctxFallback.filePath || "",
+    { silentUser: true },
+  );
 }
 
 async function summarizeHistory() {
@@ -222,12 +300,15 @@ async function summarizeHistory() {
   setBusy(true);
   projectProgressEl.textContent = "Сжимаю…";
   try {
-    const res = await window.ipcCall("summarize-chat", {
-      messages: toSummarize.map((m) => ({ role: m.role, content: m.content })),
-      preferredProvider: getPreferredProvider(),
-      disabledProviders: Utils.getDisabledProvidersArray(),
-      providerConfigs: getProviderConfigs(),
-    });
+    const res = await window.ipcCall(
+      "summarize-chat",
+      buildAIPayload({
+        messages: toSummarize.map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+      }),
+    );
     if (!res.ok) {
       showAlert("Ошибка: " + res.data);
       return;
@@ -256,7 +337,6 @@ async function summarizeHistory() {
     projectProgressEl.textContent = "";
     playNotificationSound();
 
-    // Бейдж в рельсе — если пользователь не в разделе «ИИ агент».
     if (
       typeof currentSection !== "undefined" &&
       currentSection !== "agent" &&

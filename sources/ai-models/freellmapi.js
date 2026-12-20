@@ -1,14 +1,10 @@
 // sources/ai-models/freellmapi.js
-// Шлюз к внешним OpenAI-совместимым провайдерам (Groq, Cerebras,
-// Mistral, OpenRouter и др.). Пользователь сам задаёт Base URL,
-// API Key и модель за шлюзом.
+// Шлюз к внешним OpenAI-совместимым провайдерам.
+// Настраивается пользователем: Base URL, API Key, модель за шлюзом.
 
-import {
-  buildOpenAIRequest,
-  parseOpenAIResponse,
-} from "../server/ai-compat.js";
+import { defineOpenAIModel } from "../server/ai-compat.js";
 
-export default {
+export default defineOpenAIModel({
   id: "freellmapi",
   name: "FreeLLMAPI",
   icon: "🔀",
@@ -62,20 +58,4 @@ export default {
       model: String(cfg?.model || "").trim() || this.model || "openrouter/free",
     };
   },
-
-  buildRequest({ messages, temperature, maxTokens }) {
-    return buildOpenAIRequest({
-      endpoint: this.endpoint,
-      auth: this.auth,
-      model: this.model,
-      messages,
-      temperature,
-      maxTokens,
-    });
-  },
-
-  parseResponse({ status, text }) {
-    const data = JSON.parse(text);
-    return parseOpenAIResponse(data);
-  },
-};
+});

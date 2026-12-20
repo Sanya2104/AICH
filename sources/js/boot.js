@@ -35,6 +35,18 @@ if (typeof selftestBtn !== "undefined" && selftestBtn) {
       if (typeof applyProviderVisibility === "function") {
         applyProviderVisibility();
       }
+      // Если пользователь уже открыл Настройки → ИИ до прихода
+      // providers-list (гонка), перерисуем — иначе в секции останется
+      // «Список моделей не загружен».
+      try {
+        if (
+          typeof currentSection !== "undefined" &&
+          currentSection === "settings" &&
+          typeof ensureIdeSettingsRendered === "function"
+        ) {
+          ensureIdeSettingsRendered();
+        }
+      } catch {}
     } else {
       console.warn("[boot] providers-list failed:", res);
     }
