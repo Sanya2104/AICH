@@ -1,7 +1,9 @@
 // sources/js/core-ipc.js
 // IPC-мост ядро ↔ WebView2: ipcCall, onIpcResponse, onIpcProgress.
+// ipcCall(action, payload, { onProgress }) — третий аргумент опционально,
+// для стриминга (stream-дельты приходят через onProgress(phase, msg)).
 
-window.ipcCall = (action, payload = {}) =>
+window.ipcCall = (action, payload = {}, opts = {}) =>
   new Promise((resolve) => {
     const id = ++msgId;
 
@@ -15,7 +17,12 @@ window.ipcCall = (action, payload = {}) =>
       }
     }, IPC_TIMEOUT_MS);
 
-    pending.set(id, { resolve, timeout });
+    pending.set(id, {
+      resolve,
+      timeout,
+      onProgress:
+        typeof opts.onProgress === "function" ? opts.onProgress : null,
+    });
     window.ipc.postMessage(JSON.stringify({ id, action, payload }));
   });
 
@@ -38,7 +45,20 @@ window.onIpcProgress = (id, phase, msg) => {
     if (window.AICH.plugins.handleProgress(phase, id, msg)) return;
   }
 
-  // Fallback — прогресс в чате / projectProgress
+  // Кастомный onProgress для этого IPC-вызова (стриминг дельт).
+  const item = pending.get(id);
+  if (item && item.onProgress) {
+    try {
+      item.onProgress(phase, msg);
+    } catch (e) {
+      console.warn("[ipc] onProgress error:", e);
+    }
+  }
+
+  // Стриминговые дельты — не шаги, в progressLog не пишем.
+  if (phase === "stream") return;
+
+  // Fallback: прогресс в чате / projectProgress.
   if (projectProgressEl) projectProgressEl.textContent = msg;
 
   for (let i = chatHistory.length - 1; i >= 0; i--) {

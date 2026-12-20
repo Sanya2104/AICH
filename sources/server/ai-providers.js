@@ -10,7 +10,6 @@ import { AI_MODELS } from "../ai-models/index.js";
 export const providerCooldowns = new Map();
 export const providerHealth = new Map();
 
-// Активный провайдер сейчас (для UI «В работе»). Пишет ai.js через aiState.
 export const aiState = {
   activeProviderId: null,
 };
@@ -259,10 +258,120 @@ export function requestUrl(url, headers, body, timeoutMs, signal) {
   });
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// Стриминговый HTTP-запрос (SSE).
+// Возвращает { status, text, contentType }. Пока идёт поток —
+// вызывает onLine(line) для каждой строки (включая "data: ...").
+// Таймаут сбрасывается на каждом чанке — длинные ответы не отваливаются,
+// пока данные идут. Если данных нет timeoutMs — reject TIMEOUT.
+// ═══════════════════════════════════════════════════════════════════
+export function requestUrlStream(
+  url,
+  headers,
+  body,
+  timeoutMs,
+  signal,
+  onLine,
+) {
+  return new Promise((resolve, reject) => {
+    let urlObj;
+    try {
+      urlObj = new URL(url);
+    } catch {
+      return reject(new Error(`Некорректный URL: ${url}`));
+    }
+
+    const lib = urlObj.protocol === "https:" ? https : http;
+    let settled = false;
+    let hardTimeout = null;
+    let buffer = "";
+    let totalText = "";
+    let req = null;
+
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      if (hardTimeout) clearTimeout(hardTimeout);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      fn(arg);
+    };
+
+    const resetTimeout = () => {
+      if (hardTimeout) clearTimeout(hardTimeout);
+      hardTimeout = setTimeout(() => {
+        finish(reject, new Error("TIMEOUT"));
+        try {
+          if (req) req.destroy();
+        } catch {}
+      }, timeoutMs);
+    };
+
+    const processLine = (line) => {
+      resetTimeout();
+      totalText += line + "\n";
+      try {
+        onLine(line);
+      } catch (e) {
+        console.warn("[requestUrlStream] onLine error:", e.message);
+      }
+    };
+
+    const onAbort = () => {
+      finish(reject, Object.assign(new Error("ABORTED"), { isAborted: true }));
+      try {
+        if (req) req.destroy();
+      } catch {}
+    };
+
+    req = lib.request(
+      {
+        hostname: urlObj.hostname,
+        port: urlObj.port || (urlObj.protocol === "https:" ? 443 : 80),
+        path: urlObj.pathname + urlObj.search,
+        method: "POST",
+        headers: {
+          ...headers,
+          "Content-Length": Buffer.byteLength(body),
+        },
+      },
+      (res) => {
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          buffer += chunk;
+          let nl;
+          while ((nl = buffer.indexOf("\n")) >= 0) {
+            const line = buffer.slice(0, nl).replace(/\r$/, "");
+            buffer = buffer.slice(nl + 1);
+            processLine(line);
+          }
+        });
+        res.on("end", () => {
+          if (buffer.trim()) processLine(buffer.replace(/\r$/, ""));
+          finish(resolve, {
+            status: res.statusCode,
+            text: totalText,
+            contentType: res.headers["content-type"] || "",
+          });
+        });
+        res.on("error", (e) => finish(reject, e));
+      },
+    );
+
+    if (signal) {
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
+    resetTimeout();
+
+    req.on("error", (e) => finish(reject, e));
+
+    req.write(body);
+    req.end();
+  });
+}
+
 // Возвращает массив моделей (клоны) с применёнными конфигами.
-// Configurable-модели без валидного конфига отфильтровываются (endpoint пустой).
-// Клонирование — обязательно: AI_MODELS — общий модульный реестр,
-// мутировать его нельзя (иначе следующий вызов увидит чужой конфиг).
 export function buildProviderList(options = {}) {
   const configs = options.providerConfigs || {};
   const list = AI_MODELS.map((p) => ({ ...p }));
@@ -282,11 +391,7 @@ export function buildProviderList(options = {}) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// Пинг моделей — ЧИСТАЯ ДИАГНОСТИКА.
-// Не ставит cooldown (не блокирует модель в fallback-цепочке), только
-// обновляет providerHealth → это отображается в UI «Статус ИИ».
-// Старый cooldown (если был) снимается перед запросом — иначе разовая
-// проверка так и висела бы поверх реального «живого» статуса.
+// Пинг моделей — ЧИСТАЯ ДИАГНОСТИКА. Без cooldown.
 // ═══════════════════════════════════════════════════════════════════
 export async function pingAllProviders(options = {}) {
   const providers = buildProviderList(options);
@@ -294,7 +399,6 @@ export async function pingAllProviders(options = {}) {
     providers.map(async (p) => {
       if (!p.endpoint) return;
 
-      // Пинг всегда пытается проверить модель заново — старый cooldown снимаем.
       providerCooldowns.delete(p.id);
 
       const reqStart = Date.now();
@@ -330,7 +434,6 @@ export async function pingAllProviders(options = {}) {
             responseChars: res.text.length,
           });
         } else if (res.status === 429 || res.status === 402) {
-          // Важно: НЕ setCooldown — только фиксируем факт лимита в health.
           recordFailure(p.id, "error", `${res.status}: лимит`, latency);
           logAI({
             provider: p,
@@ -377,8 +480,6 @@ export async function pingAllProviders(options = {}) {
         }
       } catch (e) {
         if (isNetworkError(e)) {
-          // Тоже без setCooldown: сеть могла отвалиться только у этой машины
-          // (DNS/файрвол) — не хотим «сажать» провайдера на час.
           recordFailure(p.id, "network", e.message);
           logAI({
             provider: p,

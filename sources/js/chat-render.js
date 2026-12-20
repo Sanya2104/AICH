@@ -2,13 +2,55 @@
 // Рендер чата: добавление сообщений, инкрементальные обновления,
 // отрисовка user/assistant/agent-turn.
 
+// Параметры «печатающего» стриминга.
+// _INTERVAL — как часто тикаем; _REVEAL — сколько символов раскрываем
+// за тик (базово). Итог: ~75 симв/с — эффект набора текста.
+// Используется в send.js / chat-actions.js через typeof.
+const STREAM_RENDER_INTERVAL_MS = 40;
+const STREAM_REVEAL_CHARS = 3;
+
+// Inline-контейнеры, внутрь которых вставляем курсор (без новой строки).
+const _CURSOR_INLINE_HOSTS = new Set([
+  "P",
+  "LI",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "STRONG",
+  "EM",
+]);
+
+// Сколько символов реально показать в данный момент.
+// Если _revealedLen не задан — показываем всё (обратная совместимость).
+function _revealedContent(m) {
+  if (!m) return "";
+  const full = m.content || "";
+  if (typeof m._revealedLen !== "number") return full;
+  return full.slice(0, m._revealedLen);
+}
+
+// Насколько вырастет _revealedLen за один тик.
+// Базово — STREAM_REVEAL_CHARS; если буфер сильно отстаёт от
+// показанного — шаг растёт, чтобы длинные ответы не «висели».
+function _nextRevealLen(total, cur) {
+  const behind = total - cur;
+  if (behind <= 0) return cur;
+  let step = STREAM_REVEAL_CHARS;
+  if (behind > 50) step = 6;
+  if (behind > 150) step = 12;
+  if (behind > 400) step = 25;
+  return Math.min(total, cur + step);
+}
+
 function addMessage(role, content, opts = {}) {
   const msg = { role, content, timestamp: Date.now(), ...opts };
   chatHistory.push(msg);
   if (role === "assistant") {
     const prev = chatHistory[chatHistory.length - 2];
     if (prev && prev.kind === "agent-action") {
-      // Тёрн уже существует — пересоздаём только его, не весь чат.
       const idx = chatHistory.indexOf(msg);
       replaceMessageAt(idx, msg);
     } else {
@@ -53,7 +95,6 @@ function _findTurnBounds(idx) {
   return { start, end };
 }
 
-// Плавный автоскролл: только если пользователь внизу.
 function _maybeScrollToBottom() {
   const el = chatMessagesEl;
   if (!el) return;
@@ -61,16 +102,87 @@ function _maybeScrollToBottom() {
   if (isNearBottom) el.scrollTop = el.scrollHeight;
 }
 
-// Рендер pending-блока (лог шагов или «Думает…»).
-// Используется и в renderAgentTurn (agent-ui.js), и в updatePendingLog.
+// Курсор стриминга — простая вертикальная палочка.
+// Стили (цвет по теме) — в chat.css (.streaming-cursor) и themes.css
+// (light-вариант цвета). Здесь — только класс + анимация через
+// Web Animations API (пульсация opacity).
+function _makeStreamingCursor() {
+  const cursor = document.createElement("span");
+  cursor.className = "streaming-cursor";
+  cursor.textContent = "|";
+  if (cursor.animate) {
+    cursor.animate([{ opacity: 1 }, { opacity: 0.2 }, { opacity: 1 }], {
+      duration: 1000,
+      iterations: Infinity,
+    });
+  }
+  return cursor;
+}
+
+// Вставляет курсор внутрь последнего блочного элемента (p/li/заголовок),
+// чтобы он не добавлял новую строку и не дёргал layout.
+// Если последний элемент — pre / ul / table / div.code-block-inner —
+// курсор добавляется после него (на новой строке, это допустимо).
+function _attachCursor(container, cursor) {
+  const last = container.lastElementChild;
+  if (last && _CURSOR_INLINE_HOSTS.has(last.tagName)) {
+    last.appendChild(cursor);
+  } else {
+    container.appendChild(cursor);
+  }
+}
+
+function _appendCursorTo(container) {
+  if (!container) return;
+  container.querySelectorAll(".streaming-cursor").forEach((c) => c.remove());
+  const cursor = _makeStreamingCursor();
+  _attachCursor(container, cursor);
+}
+
+// Рендер pending-блока (лог шагов / «Думает…» / стриминг-контент).
+// Во время стриминга намеренно не вызываем hljs/enhanceCodeBlocks —
+// это будет сделано один раз в renderMessage() на финале.
 function _renderPendingBlock(m) {
   const pendingDiv = document.createElement("div");
   pendingDiv.className = "turn-pending";
+
+  // Стриминг: показываем уже полученный (и уже раскрытый) текст.
+  if (m._streaming && (m.content || m.reasoning)) {
+    const showReasoning = !(
+      window.ideSettings && window.ideSettings.showReasoning === false
+    );
+
+    if (m.reasoning && showReasoning) {
+      const det = document.createElement("details");
+      det.className = "thinking-block streaming-reasoning";
+      if (m._thinkingOpen) det.open = true;
+      det.addEventListener("toggle", () => {
+        m._thinkingOpen = det.open;
+      });
+      const sum = document.createElement("summary");
+      sum.textContent = "💭 Размышления";
+      det.appendChild(sum);
+      const tc = document.createElement("div");
+      tc.className = "thinking-content";
+      tc.textContent = m.reasoning;
+      det.appendChild(tc);
+      pendingDiv.appendChild(det);
+    }
+
+    const textDiv = document.createElement("div");
+    textDiv.className = "content turn-text streaming-text";
+    const revealed = _revealedContent(m);
+    if (revealed) {
+      textDiv.innerHTML = renderMarkdown(revealed);
+    }
+    _appendCursorTo(textDiv);
+    pendingDiv.appendChild(textDiv);
+    return pendingDiv;
+  }
+
   if (m.progressLog && m.progressLog.length) {
     const det = document.createElement("details");
     det.className = "progress-log-details";
-    // Сохраняем «открыт/закрыт» через msg._progressLogOpen —
-    // переживает и updatePendingLog, и полный ререндер тёрна.
     if (m._progressLogOpen) det.open = true;
     det.addEventListener("toggle", () => {
       m._progressLogOpen = det.open;
@@ -122,27 +234,115 @@ function _renderPendingBlock(m) {
   return pendingDiv;
 }
 
-// Точечное обновление pending-лога: заменяем только .turn-pending
-// внутри существующего тёрна, без пересоздания всего тёрна.
-// Если тёрна или pending-блока нет — fallback на replaceMessageAt.
+// Точечное обновление pending-блока.
+// Стриминг: обновляем только .streaming-text (без replaceWith всего
+// pendingDiv) + восстанавливаем scroll, чтобы не было «прыжков».
+// Сохраняем/восстанавливаем scroll внутри <pre>.
+// Курсор переиспользуется (не пересоздаётся) — пульсация не сбивается.
+// Не-стриминг (лог шагов / «Думает…»): как раньше — replace блока.
+//
+// ВАЖНО: ищем `.turn-pending` напрямую — комбинация классов
+// `.chat-message.agent-turn.pending-turn` может отсутствовать,
+// что раньше приводило к fallback → replaceMessageAt → пересозданию
+// всего блока на каждом тике (мигание из-за animation: msg-in).
 function updatePendingLog(pendingMsg) {
-  const turnEl = chatMessagesEl.querySelector(
-    ".chat-message.agent-turn.pending-turn",
-  );
-  if (!turnEl) {
-    const idx = chatHistory.indexOf(pendingMsg);
-    if (idx >= 0) replaceMessageAt(idx, pendingMsg);
-    return;
-  }
-  const pendingDiv = turnEl.querySelector(".turn-pending");
+  const pendingDivs = chatMessagesEl.querySelectorAll(".turn-pending");
+  const pendingDiv =
+    pendingDivs.length > 0 ? pendingDivs[pendingDivs.length - 1] : null;
   if (!pendingDiv) {
     const idx = chatHistory.indexOf(pendingMsg);
     if (idx >= 0) replaceMessageAt(idx, pendingMsg);
     return;
   }
+
+  const prevScrollTop = chatMessagesEl.scrollTop;
+  const wasNearBottom =
+    chatMessagesEl.scrollHeight -
+      chatMessagesEl.scrollTop -
+      chatMessagesEl.clientHeight <
+    100;
+  const restoreScroll = () => {
+    if (wasNearBottom) {
+      chatMessagesEl.scrollTop = chatMessagesEl.scrollHeight;
+    } else {
+      chatMessagesEl.scrollTop = prevScrollTop;
+    }
+  };
+
+  // ─── Стриминг: обновляем in-place ───
+  if (pendingMsg._streaming && (pendingMsg.content || pendingMsg.reasoning)) {
+    let streamWrap = pendingDiv.querySelector(".streaming-text");
+
+    if (!streamWrap) {
+      // Первый переход «спиннер → стриминг» — перестраиваем один раз.
+      pendingDiv.innerHTML = "";
+      const showReasoning = !(
+        window.ideSettings && window.ideSettings.showReasoning === false
+      );
+      if (pendingMsg.reasoning && showReasoning) {
+        const det = document.createElement("details");
+        det.className = "thinking-block streaming-reasoning";
+        if (pendingMsg._thinkingOpen) det.open = true;
+        det.addEventListener("toggle", () => {
+          pendingMsg._thinkingOpen = det.open;
+        });
+        const sum = document.createElement("summary");
+        sum.textContent = "💭 Размышления";
+        det.appendChild(sum);
+        const tc = document.createElement("div");
+        tc.className = "thinking-content";
+        tc.textContent = pendingMsg.reasoning || "";
+        det.appendChild(tc);
+        pendingDiv.appendChild(det);
+      }
+      streamWrap = document.createElement("div");
+      streamWrap.className = "content turn-text streaming-text";
+      pendingDiv.appendChild(streamWrap);
+    } else {
+      const rContent = pendingDiv.querySelector(
+        ".streaming-reasoning .thinking-content",
+      );
+      if (rContent) rContent.textContent = pendingMsg.reasoning || "";
+    }
+
+    // Сохраняем скролл внутри <pre>, чтобы не сбрасывался при пересборке.
+    const preScrolls = [];
+    streamWrap.querySelectorAll("pre").forEach((pre) => {
+      preScrolls.push({ left: pre.scrollLeft, top: pre.scrollTop });
+    });
+
+    // Сохраняем курсор, чтобы не пересоздавать (анимация не сбивается).
+    const savedCursor = streamWrap.querySelector(".streaming-cursor");
+    if (savedCursor) savedCursor.remove();
+
+    // Показываем только раскрытую часть (эффект «печатания»).
+    streamWrap.innerHTML = renderMarkdown(_revealedContent(pendingMsg));
+
+    // Восстанавливаем скролл <pre> (для тех, что остались).
+    streamWrap.querySelectorAll("pre").forEach((pre, i) => {
+      const s = preScrolls[i];
+      if (s) {
+        pre.scrollLeft = s.left;
+        pre.scrollTop = s.top;
+      }
+    });
+
+    // Возвращаем курсор: тот же элемент (плавно) или новый (первый раз).
+    if (savedCursor) {
+      _attachCursor(streamWrap, savedCursor);
+    } else {
+      _appendCursorTo(streamWrap);
+    }
+
+    // Подсветка кода и кнопки копирования — отложены до финала.
+    restoreScroll();
+    return;
+  }
+
+  // ─── Не-стриминг: replace блока (лог шагов / Думает…) ───
   const newPending = _renderPendingBlock(pendingMsg);
   pendingDiv.replaceWith(newPending);
-  _maybeScrollToBottom();
+  restoreScroll();
 }
 
 function renderChat() {
@@ -232,8 +432,6 @@ function appendMessage(msg) {
   let node;
   const isPendingAssistant = msg.role === "assistant" && msg.isPending;
   if (msg.kind === "agent-action" || isPendingAssistant) {
-    // Pending-ассистента рендерим сразу как тёрн, чтобы updatePendingLog
-    // мог делать точечные обновления с первого же шага.
     node = renderAgentTurn([{ msg, index: idx }]);
   } else {
     node = renderMessage(msg, idx);
@@ -309,8 +507,6 @@ function replaceMessage(msg) {
   replaceMessageAt(idx, msg);
 }
 
-// Лейблы режима для бейджа на user-сообщении.
-// Дублируется из agent-run.js — чтобы chat-render.js не зависел от него.
 const _USER_MODE_LABELS = {
   chat: "💬 Чат",
   ask: "❓ Вопрос",
@@ -324,7 +520,7 @@ function renderMessage(msg, idx) {
 
   const hasLogs = msg.progressLog && msg.progressLog.length > 0;
 
-  if (msg.isPending && !hasLogs) el.classList.add("pending");
+  if (msg.isPending && !hasLogs && !msg._streaming) el.classList.add("pending");
   if (msg.isSummary) el.classList.add("summary-message");
   if (msg.role === "user" && editingMessageIdx === idx)
     el.classList.add("editing");
@@ -410,7 +606,6 @@ function renderMessage(msg, idx) {
   } else {
     const parts = [msg.role === "user" ? "Вы" : "AI"];
     if (msg.isQueued) parts.push("⏳ в очереди");
-    // Бейдж режима: «Вы · 💬 Чат · 19:15» или «Вы · 🤖 Агент · 19:15».
     if (msg.role === "user" && msg.taskKind) {
       const lbl = _USER_MODE_LABELS[msg.taskKind];
       if (lbl) parts.push(lbl);

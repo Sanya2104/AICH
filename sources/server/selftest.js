@@ -8,12 +8,12 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 import {
-  AI_PROVIDERS,
   MAX_READ_BYTES,
   MAX_SAVE_BYTES,
   IGNORE_DIRS,
   RUN_SHELL_BLOCKED_RE,
 } from "./config.js";
+import { AI_MODELS } from "../ai-models/index.js";
 import {
   listFiles,
   resolveInsideRoot,
@@ -285,18 +285,17 @@ async function checkCss(r) {
 
 async function checkConfig(r) {
   const g = r.group("config");
-  await g.throw("AI_PROVIDERS — массив", () => {
-    if (!Array.isArray(AI_PROVIDERS)) return "AI_PROVIDERS не массив";
-    if (!AI_PROVIDERS.length) return "AI_PROVIDERS пуст";
+  await g.throw("AI_MODELS — массив", () => {
+    if (!Array.isArray(AI_MODELS)) return "AI_MODELS не массив";
+    if (!AI_MODELS.length) return "AI_MODELS пуст";
     const ids = new Set();
     const bad = [];
-    for (const p of AI_PROVIDERS) {
+    for (const p of AI_MODELS) {
       if (!p.id) bad.push("запись без id");
       else if (ids.has(p.id)) bad.push(`дубль id: ${p.id}`);
       else ids.add(p.id);
       if (!p.name) bad.push(`${p.id}: нет name`);
-      if (p.id !== "freellmapi" && !p.endpoint)
-        bad.push(`${p.id}: нет endpoint`);
+      if (!p.configurable && !p.endpoint) bad.push(`${p.id}: нет endpoint`);
       if (typeof p.priority !== "number")
         bad.push(`${p.id}: priority не число`);
     }
@@ -633,6 +632,7 @@ async function checkPlugins(r) {
     "pick-folder",
     "pick-file",
     "close-app",
+    "register-allowed-path",
     "list-files",
     "read-file",
     "read-image",

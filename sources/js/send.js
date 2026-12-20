@@ -72,21 +72,92 @@ async function runChatRequest(opts) {
     };
   }
 
+  // Стриминг: «печатаем» контент по частям.
+  // На каждом тике раскрываем STREAM_REVEAL_CHARS символов из
+  // накопленного content (или больше, если буфер сильно отстаёт —
+  // см. _nextRevealLen в chat-render.js).
+  let pendingUpdate = null;
+  const scheduleUpdate = () => {
+    if (pendingUpdate) return;
+    const interval =
+      typeof STREAM_RENDER_INTERVAL_MS === "number"
+        ? STREAM_RENDER_INTERVAL_MS
+        : 40;
+    pendingUpdate = setTimeout(() => {
+      pendingUpdate = null;
+      const total = (assistantMsg.content || "").length;
+      const cur =
+        typeof assistantMsg._revealedLen === "number"
+          ? assistantMsg._revealedLen
+          : 0;
+      if (cur >= total) return;
+      const next =
+        typeof _nextRevealLen === "function"
+          ? _nextRevealLen(total, cur)
+          : Math.min(total, cur + 3);
+      if (next <= cur) return;
+      assistantMsg._revealedLen = next;
+      if (typeof updatePendingLog === "function") {
+        updatePendingLog(assistantMsg);
+      }
+      if (assistantMsg._revealedLen < total) {
+        scheduleUpdate();
+      }
+    }, interval);
+  };
+  const onProgress = (phase, msg) => {
+    if (phase !== "stream" || !msg || typeof msg !== "object") return;
+    if (msg.reset) {
+      assistantMsg.content = "";
+      assistantMsg.reasoning = "";
+      assistantMsg._streaming = false;
+      assistantMsg._revealedLen = 0;
+    } else {
+      if (msg.contentDelta) {
+        assistantMsg.content = (assistantMsg.content || "") + msg.contentDelta;
+        assistantMsg._streaming = true;
+        if (typeof assistantMsg._revealedLen !== "number") {
+          assistantMsg._revealedLen = 0;
+        }
+      }
+      if (msg.reasoningDelta) {
+        // Копим рассуждения только при thinking=true. При thinking=false
+        // сервер в финале отдаёт reasoning:"" — без гейта блок мигал бы.
+        if (thinking) {
+          assistantMsg.reasoning =
+            (assistantMsg.reasoning || "") + msg.reasoningDelta;
+          assistantMsg._streaming = true;
+        }
+      }
+    }
+    scheduleUpdate();
+  };
+
   try {
     const common = buildAIPayload({ preferredProvider, thinking });
     if (mode === "ask") {
-      res = await window.ipcCall(ipcAction, {
-        ...common,
-        prompt,
-        code,
-        filePath,
-      });
+      res = await window.ipcCall(
+        ipcAction,
+        {
+          ...common,
+          prompt,
+          code,
+          filePath,
+          stream: true,
+        },
+        { onProgress },
+      );
     } else {
-      res = await window.ipcCall(ipcAction, {
-        ...common,
-        root,
-        prompt,
-      });
+      res = await window.ipcCall(
+        ipcAction,
+        {
+          ...common,
+          root,
+          prompt,
+          stream: true,
+        },
+        { onProgress },
+      );
     }
   } catch (e) {
     res = { ok: false, data: e.message || String(e) };
@@ -94,6 +165,10 @@ async function runChatRequest(opts) {
     stopProgressTimer();
     setBusy(false);
     projectProgressEl.textContent = "";
+    if (pendingUpdate) {
+      clearTimeout(pendingUpdate);
+      pendingUpdate = null;
+    }
   }
 
   const idx = chatHistory.indexOf(assistantMsg);
@@ -161,7 +236,6 @@ async function runChatRequest(opts) {
 
   playNotificationSound();
 
-  // Бейдж в рельсе — если пользователь не в разделе «ИИ агент».
   if (
     typeof currentSection !== "undefined" &&
     currentSection !== "agent" &&

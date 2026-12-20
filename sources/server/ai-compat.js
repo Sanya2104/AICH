@@ -11,14 +11,17 @@ export function buildOpenAIRequest({
   messages,
   temperature,
   maxTokens,
+  stream = false,
 }) {
   const headers = { "Content-Type": "application/json" };
   if (auth) headers["Authorization"] = auth;
+  if (stream) headers["Accept"] = "text/event-stream";
   const body = JSON.stringify({
     model,
     messages,
     temperature,
     max_tokens: maxTokens ?? 8192,
+    ...(stream ? { stream: true } : {}),
   });
   return { endpoint, headers, body };
 }
@@ -41,20 +44,48 @@ export function parseOpenAIResponse(data) {
   };
 }
 
+// Парсер одного SSE-объекта OpenAI-стрима.
+// Возвращает { contentDelta, reasoningDelta, finishReason, model }
+// либо null (ping, chunk без choices).
+export function parseOpenAIStreamChunk(obj) {
+  if (!obj || typeof obj !== "object") return null;
+  const choice = obj.choices?.[0];
+  if (!choice) return obj.model ? { model: obj.model } : null;
+  const delta = choice.delta || {};
+  const contentDelta = typeof delta.content === "string" ? delta.content : "";
+  const reasoningDelta =
+    typeof delta.reasoning_content === "string"
+      ? delta.reasoning_content
+      : typeof delta.reasoning === "string"
+        ? delta.reasoning
+        : "";
+  const finishReason = choice.finish_reason || "";
+  const model = obj.model || "";
+  return { contentDelta, reasoningDelta, finishReason, model };
+}
+
 // Фабрика OpenAI-совместимых моделей.
 // spec: { id, name, icon?, description?, priority, cooldownMs, endpoint,
-//         auth, model, maxTokens?, temperature?, configurable?, applyConfig? }
-// Возвращает объект с buildRequest / parseResponse. Их можно
-// переопределить через spec (для не-OpenAI диалектов).
+//         auth, model, maxTokens?, temperature?, capabilities?,
+//         configurable?, applyConfig? }
+// По умолчанию capabilities.streaming = true — все OpenAI-совместимые
+// эндпоинты пробуем стримить. Если конкретная модель не умеет —
+// capabilities: { streaming: false } (или 400 на stream → retry без stream).
 export function defineOpenAIModel(spec) {
   const base = {
     priority: 1000,
     cooldownMs: 30_000,
     auth: null,
+    capabilities: { streaming: true, ...(spec.capabilities || {}) },
     ...spec,
   };
   if (!base.buildRequest) {
-    base.buildRequest = function ({ messages, temperature, maxTokens }) {
+    base.buildRequest = function ({
+      messages,
+      temperature,
+      maxTokens,
+      stream = false,
+    }) {
       return buildOpenAIRequest({
         endpoint: this.endpoint,
         auth: this.auth,
@@ -62,6 +93,7 @@ export function defineOpenAIModel(spec) {
         messages,
         temperature,
         maxTokens: maxTokens ?? this.maxTokens ?? 8192,
+        stream,
       });
     };
   }
@@ -69,6 +101,11 @@ export function defineOpenAIModel(spec) {
     base.parseResponse = function ({ status, text }) {
       const data = JSON.parse(text);
       return parseOpenAIResponse(data);
+    };
+  }
+  if (!base.parseStreamChunk) {
+    base.parseStreamChunk = function (obj) {
+      return parseOpenAIStreamChunk(obj);
     };
   }
   return base;

@@ -1094,7 +1094,7 @@
   }
 }
 
-/* ============ Agent turn (компактный вид как в эталоне) ============ */
+/* ============ Agent turn ============ */
 .chat-message.agent-turn {
   align-self: flex-start;
   background: #2d2d2d;
@@ -1128,7 +1128,6 @@
   white-space: pre-wrap;
 }
 
-/* Группа действий */
 .action-group {
   display: flex;
   flex-direction: column;
@@ -1184,7 +1183,6 @@
   display: flex;
 }
 
-/* Строка действия */
 .action-item {
   display: flex;
   flex-direction: column;
@@ -1248,7 +1246,6 @@
   flex-shrink: 0;
 }
 
-/* Детали строки действия (двойной спойлер) */
 .action-line-details {
   display: none;
   margin: 2px 0 4px 22px;
@@ -1268,7 +1265,6 @@
   margin-top: 6px;
 }
 
-/* Результат действия */
 .action-result-pre {
   background: #23262b;
   padding: 8px 10px;
@@ -1284,7 +1280,6 @@
   line-height: 1.5;
 }
 
-/* Псевдо-строка «Размышлял» */
 .action-reasoning-line {
   color: #a99cf5;
   font-style: italic;
@@ -1297,7 +1292,6 @@
   border-left-color: #7a6cd4;
 }
 
-/* Pending-блок в тёрне */
 .turn-pending-line {
   display: flex;
   align-items: center;
@@ -1776,4 +1770,12 @@
   50% {
     opacity: 0.4;
   }
+}
+
+/* ============ Курсор стриминга ============ */
+.streaming-cursor {
+  margin-left: 2px;
+  font-weight: bold;
+  color: #0e639c;
+  user-select: none;
 }

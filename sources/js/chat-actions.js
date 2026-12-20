@@ -128,7 +128,7 @@ async function regenerateMessage(idx) {
     };
   }
 
-  // Агентский ответ: перезапускаем агента с тем же task.
+  // Агентский ответ: перезапускаем агента (без стриминга — JSON).
   if (ctx.mode === "agent") {
     let userIdx = idx - 1;
     while (userIdx >= 0 && chatHistory[userIdx].role !== "user") userIdx--;
@@ -160,14 +160,75 @@ async function regenerateMessage(idx) {
     return;
   }
 
+  // ─── Стриминговый regenerate (ask / analyze-project*) ───
   msg.isPending = true;
   msg.content = "";
   msg.reasoning = "";
   msg.isError = false;
   msg.progressLog = [];
+  msg._streaming = false;
+  msg._revealedLen = 0;
   replaceMessageAt(idx, msg);
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
+
+  // «Печатающее» раскрытие — как в send.js.
+  // DOM обновляем через updatePendingLog (in-place) — без мигания.
+  let pendingUpdate = null;
+  const scheduleUpdate = () => {
+    if (pendingUpdate) return;
+    const interval =
+      typeof STREAM_RENDER_INTERVAL_MS === "number"
+        ? STREAM_RENDER_INTERVAL_MS
+        : 40;
+    pendingUpdate = setTimeout(() => {
+      pendingUpdate = null;
+      const total = (msg.content || "").length;
+      const cur = typeof msg._revealedLen === "number" ? msg._revealedLen : 0;
+      if (cur >= total) return;
+      const next =
+        typeof _nextRevealLen === "function"
+          ? _nextRevealLen(total, cur)
+          : Math.min(total, cur + 3);
+      if (next <= cur) return;
+      msg._revealedLen = next;
+      if (typeof updatePendingLog === "function") {
+        updatePendingLog(msg);
+      } else if (typeof replaceMessageAt === "function") {
+        replaceMessageAt(idx, msg);
+      }
+      if (msg._revealedLen < total) {
+        scheduleUpdate();
+      }
+    }, interval);
+  };
+  const onProgress = (phase, data) => {
+    if (phase !== "stream" || !data || typeof data !== "object") return;
+    if (data.reset) {
+      msg.content = "";
+      msg.reasoning = "";
+      msg._streaming = false;
+      msg._revealedLen = 0;
+    } else {
+      if (data.contentDelta) {
+        msg.content = (msg.content || "") + data.contentDelta;
+        msg._streaming = true;
+        if (typeof msg._revealedLen !== "number") {
+          msg._revealedLen = 0;
+        }
+      }
+      if (data.reasoningDelta) {
+        // Копим рассуждения только при ctx.thinking=true. При false
+        // сервер в финале отдаёт reasoning:"" — без гейта блок мигал бы.
+        if (ctx.thinking) {
+          msg.reasoning = (msg.reasoning || "") + data.reasoningDelta;
+          msg._streaming = true;
+        }
+      }
+    }
+    scheduleUpdate();
+  };
+
   try {
     let res;
     const mode = ctx.mode || "ask";
@@ -176,24 +237,39 @@ async function regenerateMessage(idx) {
       thinking: ctx.thinking,
     });
     if (mode === "ask") {
-      res = await window.ipcCall("ask-ai", {
-        ...payload,
-        prompt: ctx.prompt,
-        code: ctx.code || "",
-        filePath: ctx.filePath || "",
-      });
+      res = await window.ipcCall(
+        "ask-ai",
+        {
+          ...payload,
+          prompt: ctx.prompt,
+          code: ctx.code || "",
+          filePath: ctx.filePath || "",
+          stream: true,
+        },
+        { onProgress },
+      );
     } else if (mode === "analyze-project") {
-      res = await window.ipcCall("analyze-project", {
-        ...payload,
-        root: ctx.root,
-        prompt: ctx.prompt,
-      });
+      res = await window.ipcCall(
+        "analyze-project",
+        {
+          ...payload,
+          root: ctx.root,
+          prompt: ctx.prompt,
+          stream: true,
+        },
+        { onProgress },
+      );
     } else if (mode === "analyze-project-full") {
-      res = await window.ipcCall("analyze-project-full", {
-        ...payload,
-        root: ctx.root,
-        prompt: ctx.prompt,
-      });
+      res = await window.ipcCall(
+        "analyze-project-full",
+        {
+          ...payload,
+          root: ctx.root,
+          prompt: ctx.prompt,
+          stream: true,
+        },
+        { onProgress },
+      );
     } else {
       res = { ok: false, data: "Неизвестный режим: " + mode };
     }
@@ -222,7 +298,12 @@ async function regenerateMessage(idx) {
     msg.content = "Ошибка: " + (e.message || e);
     msg.isError = true;
   } finally {
+    if (pendingUpdate) {
+      clearTimeout(pendingUpdate);
+      pendingUpdate = null;
+    }
     msg.isPending = false;
+    msg._streaming = false;
     setBusy(false);
     projectProgressEl.textContent = "";
     replaceMessageAt(idx, msg);
@@ -267,7 +348,7 @@ async function continueMessage(idx) {
     return;
   }
 
-  // Обычный ответ (ask/analyze) — через sendCustomMessage.
+  // Обычный ответ (ask/analyze) — через sendCustomMessage (стримится).
   const ctxFallback = ctx || { prompt: "", code: "", filePath: "" };
   const continuePrompt = `Продолжи предыдущий ответ. Не повторяй написанное. Предыдущий ответ:\n\n${msg.content}`;
   addMessage("user", "[Продолжить]");

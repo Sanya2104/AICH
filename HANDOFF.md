@@ -1,7 +1,7 @@
 # HANDOFF — AICH
 
 > Актуально на: 2026-12-20
-> Последняя правка: ai-models как плагины + providerConfigs + тесты + fix regenerate/continue
+> Последняя правка: фикс самопроверки (AI_MODELS вместо AI_PROVIDERS)
 > Ветка: main
 
 ## 1. Что это за проект
@@ -17,137 +17,165 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
   `editor-codemirror.js`, `index.html`, `main.css`.
 - Стили агент-ответа — в конце `chat.css` / `themes.css`.
 - Промпт агента — `sources/server/config.js` → `AGENT_SYSTEM_PROMPT`.
-- `callAIWithFallback` в `ai.js` ставит `setCooldown` при реальной
-  ошибке запроса. `pingAllProviders` в `ai-providers.js` — нет
-  (это чистая диагностика, только пишет `providerHealth`).
+- `callAIWithFallback` ставит `setCooldown` при ошибке; `pingAllProviders` — нет.
 - Светлая тема: `.action-result-pre`, `.agent-reasoning`,
   `.agent-card-status` — `background: transparent`.
-- **AI-модели** — реестр в `sources/ai-models/*.js` (14 моделей +
-  `index.js`). Фабрика `defineOpenAIModel(spec)` — в `ai-compat.js`.
-  Новая модель = новый файл + строка в `ai-models/index.js`.
-- **Configurable-модели** — `freellmapi` (шлюз). Хранятся в
-  `ideSettings.providerConfigs[configurable.key]` (словарь, не плоские
-  ключи). `freeLlmApiEnabled`/`freeLlmApiBaseUrl`/`freeLlmApiKey`
-  удалены — миграция в `loadIdeSettings()`.
-- **`buildAIPayload(extra)`** (`core-helpers.js`) — общий payload для
-  AI-вызовов: `disabledProviders`, `providerConfigs`, `preferredProvider`,
-  `thinking`. Использовать везде (`send.js`, `chat-actions.js`,
-  `agent-run.js`).
+- **AI-модели** — реестр `sources/ai-models/*.js` + `defineOpenAIModel`
+  (`ai-compat.js`). По умолчанию `capabilities.streaming: true`.
+- **Configurable-модели** — `freellmapi`, `ideSettings.providerConfigs`.
+- **`buildAIPayload(extra)`** — общий payload (`core-helpers.js`).
 - **`_makeAgentSavedContext`** (`agent-run.js`) — единый `savedContext`
-  для агентских ответов (`mode: "agent"`). Нужен для «Регенерировать»
-  и «Продолжить» без «Контекст потерян».
-- **Disabled-модели** в dropdown видны серым, с «(выкл)», некликабельны
-  (`.dd-item.disabled`). Configurable без валидного конфига — скрыты
-  полностью.
-- **`providers-list` IPC** — реестр моделей (без health/cooldown).
-  `providers-status` / `providers-ping` — с `providerConfigs`.
-- **`AICH.aiProviders`** — кэш `providers-list` на фронте (заполняется
-  в `boot.js` ДО `restoreSession()`).
+  для агентских ответов.
+- **Disabled-модели** — серым «(выкл)», некликабельны. Configurable
+  без валидного конфига — скрыты.
+- **Стриминг** — chat-режим: ask-ai (в т.ч. ask через `runChatRequest`,
+  regenerate, analyze-selection, continueMessage), analyze-project\* финал.
+  Условие: `stream:true && onDelta && provider.capabilities.streaming && !thinking`.
+  При `thinking:true` — fallback на не-стрим. Агент — не стримится (JSON).
+  Дельты через `onIpcProgress` → `onProgress(phase, msg)` в `ipcCall`.
+  Формат: `{ contentDelta }` | `{ reasoningDelta }` | `{ reset: true }`.
+- **«Печатающий» стриминг** — `STREAM_RENDER_INTERVAL_MS = 40` (тик),
+  `STREAM_REVEAL_CHARS = 3` (символов за тик) — константы в начале
+  `chat-render.js`. `msg._revealedLen` — счётчик показанных символов
+  (сбрасывается на `reset` и в начале `regenerateMessage`). Помощники:
+  `_revealedContent(m)` — режет `m.content` по `_revealedLen`;
+  `_nextRevealLen(total, cur)` — шаг 3 / 6 / 12 / 25 в зависимости от
+  отставания буфера (пороги 50 / 150 / 400 симв.). `send.js` /
+  `chat-actions.js` читают константы через
+  `typeof X === "number" ? X : default`. Финал (`replaceMessageAt` в
+  `finally`) показывает полный `msg.content` — счётчик не мешает.
+- **Без мигания** — `updatePendingLog` ищет `.turn-pending` (не
+  `.chat-message.agent-turn.pending-turn` — такой комбинации нет),
+  работает in-place. `regenerateMessage` в тике зовёт `updatePendingLog`,
+  не `replaceMessageAt`. Курсор переиспользуется (`_attachCursor` +
+  сохранение `savedCursor` перед `innerHTML = ...`) — Web Animations
+  не перезапускается. `hljs.highlightElement` / `enhanceCodeBlocks` во
+  время стриминга НЕ вызываются (один раз в `renderMessage` на финале);
+  scroll `<pre>` сохраняется/восстанавливается.
+- **Курсор стриминга** — `|` (палочка). Класс `.streaming-cursor` в
+  `chat.css` (light: в `themes.css`), пульсация opacity — Web Animations
+  API в `chat-render.js` (`_makeStreamingCursor`).
+- **Reasoning-gate** — `reasoningDelta` копится ТОЛЬКО при `thinking=true`
+  (в `send.js` и `chat-actions.js`). Сервер в `tryProviderStream` всё
+  равно эмитит `reasoningDelta`, но финальный `reasoning` при
+  `thinking=false` — `""` (см. `ai.js`). Без гейта блок «💭 Размышления»
+  появлялся в стриме и исчезал на финале.
+- **Самопроверка (`selftest.js`)** — реестр моделей берёт как
+  `AI_MODELS` из `../ai-models/index.js` (не `AI_PROVIDERS` из
+  `config.js`). `CORE_ACTIONS` в `checkPlugins` должен совпадать с
+  `ipc.js` (включая `register-allowed-path`).
 
 ## 3. Архитектура (кратко)
 
 - `sources/server/` — backend: `fs.js`, `ai.js`, `ai-providers.js`,
   `ai-compat.js`, `agent.js`, `agent-tools.js`, `analysis.js`, `ipc.js`,
   `selftest.js`, `window.js`.
-- `sources/ai-models/` — реестр моделей: 14 файлов + `index.js`.
+- `sources/ai-models/` — реестр: 14 файлов + `index.js`.
 - `sources/js/` — frontend (vanilla): `core-*`, `editor*`, `chat*`,
   `agent*`, `sidebar`, `layout`, `shortcuts`, `ide-settings-*`.
-- `sources/plugins/` — плагины: git, search, terminal, logcat,
-  npm-scripts, md-preview, smali-lang, xml-preview.
-- IPC: `window.ipcCall(action, payload)` ↔ `ipc.js registerIpc(action, fn)`.
-- Агент: `agent-run.js` (оркестратор) → `agent-ui.js` (рендер) →
-  `agent.js` (парсинг JSON) → `agent-tools.js` (исполнение).
+- `sources/plugins/` — плагины.
+- IPC: `window.ipcCall(action, payload, opts)` ↔ `ipc.js`.
+- Агент: `agent-run.js` → `agent-ui.js` → `agent.js` → `agent-tools.js`.
 
 ## 4. Что сделано в этой ветке разработки
 
-- [2026-12-20] **AI-модели как плагины**: `sources/ai-models/*` (14 моделей +
-  `index.js`), фабрика `defineOpenAIModel` (`ai-compat.js`),
-  `AI_MODELS` вместо `AI_PROVIDERS` в `config.js`,
-  `buildProviderList` клонирует и применяет `applyConfig`,
-  `getProviderStatusList` использует `icon + name` (без хардкод-ренейма).
-  Модели вызывают `provider.buildRequest` / `provider.parseResponse`.
-- [2026-12-20] **`providerConfigs`**: `freellmapi` — configurable-модель
-  (`configurable: { key, fields }`, `applyConfig`), раздел «Прокси» удалён
-  (форма генерится в inline-панели AI-секции), миграция старых
-  `freeLlmApi*` → `providerConfigs.freellmapi` + `disabledProviders`.
-  `payload.freeLlmApi` → `payload.providerConfigs` везде.
-- [2026-12-20] **`providers-list` IPC** + populate `#modelSelect` в `boot.js`
-  (populate до restoreSession). `window.AICH.aiProviders` — кэш.
-  `applyProviderVisibility` по `data-configurable` и `isConfigurableReady`.
-- [2026-12-20] **`buildAIPayload()`** в `core-helpers.js`, используется в
-  `send.js`, `chat-actions.js`, `agent-run.js`.
-- [2026-12-20] **Fix continueMessage** для агентских ответов (resume / новая
-  задача), **fix regenerateMessage** без `savedContext` (фолбэк по
-  предыдущему user-сообщению, агентский ход перезапускается).
-  `_makeAgentSavedContext` в `agent-run.js` (4 места).
-- [2026-12-20] **Fix делегирования в dropdown**: `initToolbarDropdown`
-  использует делегирование на `.dd-menu` (а не навешивает на `.dd-item`),
-  поэтому populateModelSelect не теряет обработчики. Плюс keyboard nav
-  (ArrowUp/Down/Home/End/Escape).
-- [2026-12-20] **Disabled-модели** серым с «(выкл)», некликабельны
-  (`.dd-item.disabled` + `pointer-events: none`). «⚙️ не настроено» бейдж
-  для configurable без required-полей. Гонка boot: re-render настроек
-  после providers-list.
-- [2026-12-20] **Дедупликация HTTP-ошибок** в `ai.js` (`reportFailure`).
-  **Per-model defaults**: `provider.maxTokens`, `provider.temperature`
-  (для chat, не для структурных операций).
-- [2026-12-20] **Тесты** `sources/server/tests.test.js` (node --test):
-  extractAction, validateActionShape, parseFilePaths, priorityScore,
-  truncateByChars, emergencyTruncate, extractThinking, isNetworkError,
-  isNetworkHard, selftest реестра AI_MODELS.
-- [2026-12-20] **Fix light theme** для `.dd-agent .dd-item.selected`
-  (светлые фоны + контрастный текст в `themes.css`).
-- [2026-12-20] **Fix regenerate** для агентских ответов (раньше «Контекст
-  потерян» — `agent-run.js` не ставил `savedContext`).
-- [2026-12-20] **Fix делегирования** `#modelSelect` — выбранная модель
-  теперь фиксируется (раньше всегда «Авто»).
+- [2026-12-20] **Фикс самопроверки** — `selftest.js`: импорт
+  `AI_MODELS` из `../ai-models/index.js` (было `AI_PROVIDERS` из
+  `config.js` — после рефакторинга моделей такого экспорта нет,
+  модуль падал при загрузке → «Самопроверка не вернула отчёт»),
+  `checkConfig` проверяет `AI_MODELS`, в `CORE_ACTIONS` добавлен
+  `register-allowed-path`.
+- [2026-12-20] **Reasoning-gate при стриме** — `send.js`,
+  `chat-actions.js` (reasoningDelta копится только при `thinking=true`),
+  `index.html` (`chat-actions?v=10`, `send?v=16`).
+- [2026-12-20] **Курсор `|`** — `chat-render.js`
+  (`_makeStreamingCursor`: `"▊"` → `"|"`), `index.html`
+  (`chat-render?v=12`).
+- [2026-12-20] **Фикс мигания pending-блока** — `chat-render.js`
+  (`updatePendingLog` ищет `.turn-pending`; `_attachCursor` +
+  переиспользование `savedCursor`, чтобы не перезапускать пульсацию),
+  `chat-actions.js` (`regenerateMessage` в тике зовёт `updatePendingLog`),
+  `index.html` (`chat-render?v=11`, `chat-actions?v=9`).
+- [2026-12-20] **«Печатающий» стриминг** — `chat-render.js`
+  (`_revealedLen`, `_revealedContent`, `_nextRevealLen`,
+  `STREAM_RENDER_INTERVAL_MS = 40`, `STREAM_REVEAL_CHARS = 3`),
+  `send.js` / `chat-actions.js` (тик `setTimeout`, раскрытие по
+  `_nextRevealLen`), `index.html` (`chat-render?v=10`,
+  `chat-actions?v=8`, `send?v=15`).
+- [2026-12-20] **Плавность стриминга (шаг 1)** — `chat-render.js`
+  (`STREAM_RENDER_INTERVAL_MS`, без `hljs`/`enhanceCodeBlocks` в
+  полёте, сохранение scroll `<pre>`), `send.js` / `chat-actions.js`
+  (throttle `setTimeout` вместо rAF), `index.html`
+  (`chat-actions?v=7`, `send?v=14`; `chat-render` уже был `v=9`).
+- [2026-12-20] **Стриминг фаза 2 (regenerate)**:
+  - `chat-actions.js` — `regenerateMessage` для `mode: "ask"`,
+    `analyze-project`, `analyze-project-full` теперь стримит через
+    `ipcCall(..., { onProgress })`: дельты копятся в `msg`, throttle rAF,
+    `msg._streaming = true`, финальный `replaceMessageAt`. Агент
+    (`mode: "agent"`) — по-прежнему без стриминга (JSON).
+  - `chat-render.js` — `_makeStreamingCursor` без inline-стилей (только
+    класс `.streaming-cursor`), анимация пульсации через Web Animations API.
+  - `chat.css` — блок `.streaming-cursor` (margin/font-weight/color для
+    тёмной темы).
+  - `themes.css` — `html[data-theme="light"] .streaming-cursor { color: #0969da }`.
+- [2026-12-20] **Стриминг фаза 1**: ask-ai + analyze-project\* финал;
+  `parseOpenAIStreamChunk`, `requestUrlStream`, `tryProviderStream`,
+  `capabilities.streaming`, `ipcCall(..., { onProgress })`,
+  `_renderPendingBlock` (стриминг-контент + курсор).
+- [2026-12-20] **AI-модели как плагины**: `sources/ai-models/*`,
+  `defineOpenAIModel`, `AI_MODELS`, `providerConfigs`, `providers-list`,
+  `buildAIPayload`, тесты `tests.test.js`.
+- [2026-12-20] **Fix continueMessage** для агентских ответов,
+  **fix regenerateMessage** без `savedContext`, **fix делегирования**
+  в dropdown, keyboard nav, disabled-модели серым, «⚙️ не настроено»,
+  светлая тема `.dd-agent .selected`.
+- [2026-12-20] `reportFailure` (дедупликация), `provider.maxTokens/temperature`.
 
 ## 5. Открытые вопросы / TODO
 
-- [ ] **Стриминг (SSE)** — `capabilities.streaming`, `parseStreamChunk`
-      в модели, `onDelta` в `ai.js`. Затрагивает `ai.js`, `ai-providers.js`,
-      `send.js`, `agent-run.js`, `chat-render.js`. Большая задача.
+- [ ] **Стриминг при `thinking: true`**: сейчас сервер уходит на не-стрим.
+      Можно буферизовать `<thinking>` до `</thinking>`, потом стримить
+      answer. Отдельная задача.
+- [ ] **Серверный reasoning-gate**: `tryProviderStream` в `ai.js` всё ещё
+      эмитит `reasoningDelta` при `thinking=false` (клиент теперь
+      отфильтровывает сам). Можно не эмитить — чище и меньше трафика.
 - [ ] **Нативный tool-calling** — `capabilities.tools: "native" | "json"`.
-      JSON-протокол оставить для слабых/бесплатных.
-- [ ] **Фронтенд на ES-модули** — инкрементально (`core-*`, потом остальное).
-- [ ] **«Откатить весь ход агента»** — кнопка в `agent-turn`. Нужны
-      `agent-ui.js` + `chat-render.js` + `agent-run.js`. Пока нет.
-- [ ] **Inline-стили** в `_makeModelConfigPanel` / `renderAISettings` →
-      CSS-классы в `settings.css`. Пока оставлены inline.
-- [ ] **Разбить `agent-run.js`** (~1200 строк) на фазы, если продолжит
-      расти.
+- [ ] **Фронтенд на ES-модули** — инкрементально.
+- [ ] **«Откатить весь ход агента»** — кнопка в `agent-turn`, откатывает
+      `changedFiles` через существующий `revert_file`. Нужны `agent-tools.js`
+      (batch API), `agent-ui.js` (кнопка), `agent-run.js` (changedFiles в
+      конце хода — уже есть в `agentRunState`, но при удачном done не
+      сохраняется — можно взять из `ctx.changedFiles` в момент done).
+- [ ] **Inline-стили** `_makeModelConfigPanel` / `renderAISettings` →
+      CSS-классы в `settings.css`.
+- [ ] **Разбить `agent-run.js`** (~1200 строк) на фазы, если продолжит расти.
 
 ## 6. Индекс файлов
 
-| Путь                              | Описание                                                                                                    | Примечание                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `index.html`                      | Каркас приложения                                                                                           | версии ассетов (сейчас `chat.css?v=30`, `themes.css?v=18`) |
-| `sources/server/config.js`        | Константы + промпты                                                                                         | `AI_PROVIDERS` удалён                                      |
-| `sources/server/ai-compat.js`     | OpenAI-адаптер + `defineOpenAIModel`                                                                        | новый                                                      |
-| `sources/server/ai-providers.js`  | Провайдеры, health, ping                                                                                    | `buildProviderList` из `ai-models`                         |
-| `sources/server/ai.js`            | Fallback-цикл, `reportFailure`, `truncateByChars`/`emergencyTruncate`/`extractThinking`                     | экспорт для тестов                                         |
-| `sources/server/analysis.js`      | Анализ проекта                                                                                              | `parseFilePaths`/`priorityScore` экспортированы            |
-| `sources/server/agent.js`         | Парсинг JSON-действия                                                                                       | `extractAction`/`validateActionShape` экспортированы       |
-| `sources/server/ipc.js`           | IPC-роутер                                                                                                  | `providers-list`, `providerConfigs`                        |
-| `sources/server/tests.test.js`    | Тесты `node --test`                                                                                         | новый                                                      |
-| `sources/ai-models/*.js`          | 14 моделей + `index.js`                                                                                     | реестр                                                     |
-| `sources/js/core-helpers.js`      | `buildAIPayload`, `getProviderConfigs`, `isConfigurableReady`                                               |                                                            |
-| `sources/js/send.js`              | `runChatRequest` + `buildAIPayload`                                                                         |                                                            |
-| `sources/js/chat-actions.js`      | regenerate (с фолбэком), continue (с агентским resume), summarize                                           |                                                            |
-| `sources/js/agent-run.js`         | Оркестратор агента                                                                                          | `_makeAgentSavedContext`                                   |
-| `sources/js/ide-settings-core.js` | `applyProviderVisibility` (disabled серым), `providerConfigs`                                               |                                                            |
-| `sources/js/ide-settings-ui.js`   | AI-секция: «не настроено» бейдж, ⚙️ панель                                                                  |                                                            |
-| `sources/js/shortcuts.js`         | `initToolbarDropdown` (делегирование + keyboard), `populateModelSelect`, `updateModelSelectProvidersStatus` |                                                            |
-| `sources/js/boot.js`              | providers-list → populate → re-render settings                                                              |                                                            |
-| `sources/styles/chat.css`         | `.dd-item.disabled`, `:focus-visible`                                                                       |                                                            |
-| `sources/styles/themes.css`       | светлая тема `.dd-agent .selected`                                                                          |                                                            |
-| `sources/plugins/*`               | Не трогать без задачи                                                                                       |                                                            |
+| Путь                             | Описание                                                          | Примечание                                                                                              |
+| -------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `index.html`                     | Каркас приложения                                                 | `chat.css?v=31`, `themes.css?v=19`, `chat-render?v=12`, `chat-actions?v=10`, `send?v=16`                |
+| `sources/server/ai-compat.js`    | OpenAI-адаптер + `defineOpenAIModel` + stream                     |                                                                                                         |
+| `sources/server/ai-providers.js` | Провайдеры, `requestUrlStream`                                    |                                                                                                         |
+| `sources/server/ai.js`           | Fallback-цикл, `tryProviderStream`                                | стриминг только при `!thinking`; `reasoningDelta` эмитится всегда                                       |
+| `sources/server/analysis.js`     | Анализ проекта                                                    | финальный `callAI` — stream                                                                             |
+| `sources/server/ipc.js`          | IPC-роутер                                                        | `stream:true` → `progress("stream", delta)`                                                             |
+| `sources/server/selftest.js`     | Самопроверка (headless)                                           | `AI_MODELS` из реестра; `CORE_ACTIONS` синхронно с `ipc.js`                                             |
+| `sources/js/core-ipc.js`         | `ipcCall(action, payload, { onProgress })`                        |                                                                                                         |
+| `sources/js/send.js`             | `runChatRequest` + стриминг                                       | «печатающий» тик, reasoning-gate по `thinking`, `_revealedLen`                                          |
+| `sources/js/chat-render.js`      | `_renderPendingBlock`, `_makeStreamingCursor`, `_revealedContent` | `STREAM_RENDER_INTERVAL_MS=40`, `STREAM_REVEAL_CHARS=3`, курсор `\|`, без hljs в полёте, scroll `<pre>` |
+| `sources/js/chat-actions.js`     | regenerate (streaming), continue                                  | «печатающий» тик, reasoning-gate, DOM через `updatePendingLog`                                          |
+| `sources/js/agent-run.js`        | Оркестратор агента                                                | агент не стримится                                                                                      |
+| `sources/styles/chat.css`        | `.streaming-cursor`                                               |                                                                                                         |
+| `sources/styles/themes.css`      | `.streaming-cursor` (light)                                       |                                                                                                         |
+| `sources/ai-models/*.js`         | 14 моделей + `index.js`                                           |                                                                                                         |
+| `sources/server/tests.test.js`   | Тесты `node --test`                                               |                                                                                                         |
 
 ## 7. Что не присылать без необходимости
 
-- `sources/styles/chat.css` (~1100 строк) — только если правим стили.
-- `sources/styles/themes.css` (~1100 строк) — только если правим светлую тему.
+- `sources/styles/chat.css` (~1150 строк) — только если правим стили.
+- `sources/styles/themes.css` (~1150 строк) — только если правим светлую.
 - `index.html` (~700 строк) — только если правим разметку/версии.
 - Плагины `sources/plugins/*` — только по конкретной задаче.
-- `sources/js/agent-ui.js`, `sources/js/agent-run.js` — только если работаем с агентом.
-- `sources/server/tests.test.js` — только если работаем с тестами.
+- `sources/js/agent-ui.js`, `sources/js/agent-run.js` — только если агент.
+- `sources/server/tests.test.js` — только если тесты.

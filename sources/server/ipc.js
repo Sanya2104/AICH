@@ -1,9 +1,6 @@
 // sources/server/ipc.js
-// IPC-роутер. Плагинные действия (git-*, terminal-*, logcat-*, search-*,
-// npm-*, smali-*) обрабатываются через plugin-registry до основного
-// dispatch. Встроенные действия — в реестре ipcHandlers (Map).
-// Каждый handler: (payload, ctx) → result. ctx: { reply, progress, appRoot }.
-// Если handler уже вызвал ctx.reply самостоятельно — возвращает { __replied: true }.
+// IPC-роутер. Плагинные действия обрабатываются через plugin-registry
+// до основного dispatch. Встроенные действия — в реестре ipcHandlers.
 
 import path from "path";
 import { platform } from "node:os";
@@ -406,10 +403,14 @@ registerIpc("restart-app", async (_payload, ctx) => {
   return { __replied: true };
 });
 
+// Стриминг: payload.stream=true → onDelta шлёт дельты через
+// ctx.progress("stream", { contentDelta | reasoningDelta | reset }).
+// Дельты не пишутся в progressLog — фронт обновляет content сообщения.
 registerIpc("ask-ai", async (payload, ctx) => {
   const job = { controller: new AbortController() };
   activeJobs.set(ctx.id, job);
   try {
+    const stream = !!payload.stream;
     return await askAI(
       payload.prompt,
       payload.code,
@@ -420,6 +421,8 @@ registerIpc("ask-ai", async (payload, ctx) => {
         thinking: !!payload.thinking,
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
+        stream,
+        onDelta: stream ? (delta) => ctx.progress("stream", delta) : null,
       },
     );
   } finally {
@@ -431,6 +434,7 @@ registerIpc("analyze-project", async (payload, ctx) => {
   const job = { controller: new AbortController() };
   activeJobs.set(ctx.id, job);
   try {
+    const stream = !!payload.stream;
     return await analyzeProject(
       payload.root,
       payload.prompt,
@@ -441,6 +445,8 @@ registerIpc("analyze-project", async (payload, ctx) => {
         thinking: !!payload.thinking,
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
+        stream,
+        onDelta: stream ? (delta) => ctx.progress("stream", delta) : null,
       },
     );
   } finally {
@@ -452,6 +458,7 @@ registerIpc("analyze-project-full", async (payload, ctx) => {
   const job = { controller: new AbortController() };
   activeJobs.set(ctx.id, job);
   try {
+    const stream = !!payload.stream;
     return await analyzeProjectFull(
       payload.root,
       payload.prompt,
@@ -462,6 +469,8 @@ registerIpc("analyze-project-full", async (payload, ctx) => {
         thinking: !!payload.thinking,
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
+        stream,
+        onDelta: stream ? (delta) => ctx.progress("stream", delta) : null,
       },
     );
   } finally {
@@ -526,9 +535,6 @@ registerIpc("selftest", async (payload) => {
   return { ...report, text: formatSelftest(report) };
 });
 
-// Реестр AI-моделей для фронтенда (без health/cooldown).
-// Используется: #modelSelect (populate), IDE settings (список моделей),
-// applyProviderVisibility (проверка configurable → ready).
 registerIpc("providers-list", async () => {
   return AI_MODELS.map((p) => ({
     id: p.id,
@@ -601,7 +607,6 @@ async function processIpcMessage(req, webview, appRoot) {
   };
 
   try {
-    // Плагинные действия
     if (hasPluginAction(action)) {
       const pctx = makePluginCtx(id, progress, appRoot);
       const pres = await tryPluginAction(action, payload || {}, pctx);
@@ -615,7 +620,6 @@ async function processIpcMessage(req, webview, appRoot) {
       }
     }
 
-    // Встроенные действия
     const handler = ipcHandlers.get(action);
     if (!handler) {
       throw new Error("Unknown action: " + action);
@@ -624,7 +628,6 @@ async function processIpcMessage(req, webview, appRoot) {
     const ctx = { reply, progress, appRoot, webview, id };
     const result = await handler(payload || {}, ctx);
     if (result && result.__replied) {
-      // reply уже вызван изнутри
     } else {
       reply(true, result);
     }

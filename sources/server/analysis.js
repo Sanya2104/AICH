@@ -1,5 +1,8 @@
 // sources/server/analysis.js
 // Быстрый и полный анализ проекта. Использует fs.js и ai.js.
+// Финальный ответ (analyzeProject / analyzeProjectFull) поддерживает
+// стриминг через options.stream + options.onDelta. Внутренние
+// планирование и mapBatch — без стриминга.
 
 import {
   MAX_FILES_IN_MAP,
@@ -179,6 +182,8 @@ export async function analyzeProject(
           disabledProviders: options.disabledProviders,
           providerConfigs: options.providerConfigs,
           operation: "analyze-project",
+          stream: options.stream,
+          onDelta: options.onDelta,
         },
       );
       answer = r.content;
@@ -420,6 +425,8 @@ export async function analyzeProjectFull(
         disabledProviders: options.disabledProviders,
         providerConfigs: options.providerConfigs,
         operation: "analyze-project-full",
+        stream: options.stream,
+        onDelta: options.onDelta,
       },
     );
     answer = r.content;

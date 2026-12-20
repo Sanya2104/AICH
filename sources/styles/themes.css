@@ -899,8 +899,6 @@ html[data-theme="light"] .action-line-details {
   border-left-color: #c8d1da;
   background: rgba(0, 0, 0, 0.035);
 }
-/* Вложенный результат — БЕЗ белой плашки: лежит на сером фоне родителя,
-   только рамка и цвет текста */
 html[data-theme="light"] .action-line-details .action-result-pre,
 html[data-theme="light"] .action-result-pre {
   background: transparent;
@@ -1081,9 +1079,7 @@ html[data-theme="light"] .dd-agent[data-mode="auto"] .dd-btn {
   color: #bc4c00;
   border-color: #ffd8a8;
 }
-/* Выбранный пункт в списке режима агента — светлые тона и контрастный
-   текст (в chat.css для них цветные фоны #2f5f8c/#2c6e49/#8c5a20,
-   которые в светлой теме давали тёмный текст на тёмном фоне). */
+/* Выбранный пункт в списке режима агента — светлые тона и контрастный текст. */
 html[data-theme="light"] .dd-agent .dd-item[data-value="read"].selected {
   background: #ddf4ff;
   color: #0550ae;
@@ -1219,7 +1215,6 @@ html[data-theme="light"] .ide-settings-text-input::placeholder {
   color: #888;
 }
 
-/* Карточки выбора темы */
 html[data-theme="light"] .theme-card {
   background: #ffffff;
   border-color: #d0d0d0;
@@ -1362,7 +1357,6 @@ html[data-theme="light"] .dialog-modal .dialog-btn.primary:hover {
   border-color: #0b5cad;
 }
 
-/* Типы диалогов */
 html[data-theme="light"] .dialog-error .dialog-header {
   background: #fdecea;
   border-bottom-color: #f5c2c7;
@@ -1536,4 +1530,9 @@ html[data-theme="light"] .rail-btn.agent-running::after {
   100% {
     box-shadow: 0 0 0 0 rgba(9, 105, 218, 0);
   }
+}
+
+/* ============ Курсор стриминга (светлая тема) ============ */
+html[data-theme="light"] .streaming-cursor {
+  color: #0969da;
 }

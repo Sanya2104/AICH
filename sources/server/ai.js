@@ -1,7 +1,9 @@
 // sources/server/ai.js
 // Основной fallback-цикл по провайдерам + обёртки askAI / summarizeChat.
+// Поддерживает стриминг (SSE) для chat-режима: stream:true + onDelta.
+// Стриминг включается только при thinking:false — иначе <thinking>-тег
+// разрезался бы посреди потока (обработка в extractThinking в конце).
 // Провайдеры, health/cooldowns/логи, HTTP и ping — в ai-providers.js.
-// Модели (реестр, buildRequest / parseResponse) — в sources/ai-models/.
 
 import {
   AI_TIMEOUT_MS,
@@ -28,6 +30,7 @@ import {
   recordCooldown,
   logAI,
   requestUrl,
+  requestUrlStream,
   buildProviderList,
   getProviderStatusList,
   pingAllProviders,
@@ -35,13 +38,8 @@ import {
   clearAILogs,
 } from "./ai-providers.js";
 
-// Реэкспорт для IPC-роутера.
 export { getProviderStatusList, pingAllProviders, getAILogs, clearAILogs };
 
-// ═══════════════════════════════════════════════════════════════════
-// Операции с детерминированным ответом: temperature=0 + не дописывать
-// хвост при finish_reason=length.
-// ═══════════════════════════════════════════════════════════════════
 const ZERO_TEMP_OPERATIONS = new Set([
   "agent-step",
   "ask",
@@ -122,8 +120,6 @@ export function emergencyTruncate(
   return truncateByChars(result, maxChars);
 }
 
-// Централизованная обработка «провайдер ответил ошибкой»: cooldown,
-// health-запись, лог, строка в errors[].
 function reportFailure({
   provider,
   operation,
@@ -155,6 +151,83 @@ function reportFailure({
   });
 }
 
+// Стриминговый запрос к одному провайдеру.
+// Возвращает { res, content, reasoning, finishReason, model, sawSSE, anyEmitted }.
+// При сетевой ошибке/таймауте, если уже были отданы дельты — шлёт {reset:true}
+// и пробрасывает исключение (outer catch сделает cooldown и попробует
+// следующего провайдера с чистого листа).
+async function tryProviderStream(
+  provider,
+  messages,
+  temperature,
+  maxTokens,
+  signal,
+  onDelta,
+) {
+  const req = provider.buildRequest({
+    messages,
+    temperature,
+    maxTokens,
+    stream: true,
+  });
+
+  let content = "";
+  let reasoning = "";
+  let finishReason = "";
+  let model = "";
+  let sawSSE = false;
+  let anyEmitted = false;
+
+  const onLine = (line) => {
+    if (!line.startsWith("data:")) return;
+    sawSSE = true;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") return;
+    try {
+      const parsed = JSON.parse(data);
+      const delta = provider.parseStreamChunk?.(parsed);
+      if (!delta) return;
+      if (delta.model) model = delta.model;
+      if (delta.finishReason) finishReason = delta.finishReason;
+      if (delta.contentDelta) {
+        content += delta.contentDelta;
+        if (onDelta) {
+          anyEmitted = true;
+          onDelta({ contentDelta: delta.contentDelta });
+        }
+      }
+      if (delta.reasoningDelta) {
+        reasoning += delta.reasoningDelta;
+        if (onDelta) {
+          anyEmitted = true;
+          onDelta({ reasoningDelta: delta.reasoningDelta });
+        }
+      }
+    } catch {
+      // битая строка — пропускаем
+    }
+  };
+
+  try {
+    const res = await requestUrlStream(
+      req.endpoint,
+      req.headers,
+      req.body,
+      AI_TIMEOUT_MS,
+      signal,
+      onLine,
+    );
+    return { res, content, reasoning, finishReason, model, sawSSE, anyEmitted };
+  } catch (e) {
+    if (anyEmitted && onDelta) {
+      try {
+        onDelta({ reset: true });
+      } catch {}
+    }
+    throw e;
+  }
+}
+
 export async function callAIWithFallback(
   messages,
   preferredProviderId = null,
@@ -165,6 +238,8 @@ export async function callAIWithFallback(
     thinking = false,
     disabledProviders = [],
     operation = "chat",
+    stream = false,
+    onDelta = null,
   } = options;
   const disabledSet = new Set(
     Array.isArray(disabledProviders) ? disabledProviders : [],
@@ -198,9 +273,6 @@ export async function callAIWithFallback(
   const startTime = Date.now();
   const GLOBAL_FALLBACK_TIMEOUT = 120_000;
 
-  // Для структурных операций — детерминированный ответ: temperature=0,
-  // без «хвоста» при finish_reason=length. Для обычного чата —
-  // options.temperature ?? provider.temperature ?? 0.2.
   const isStructuredOperation = ZERO_TEMP_OPERATIONS.has(operation);
   const tempFor = (provider) =>
     isStructuredOperation
@@ -239,25 +311,68 @@ export async function callAIWithFallback(
       aiState.activeProviderId = provider.id;
 
       const temperature = tempFor(provider);
-      const req = provider.buildRequest({
-        messages: finalMessages,
-        temperature,
-        maxTokens: options.max_tokens ?? provider.maxTokens ?? 8192,
-      });
+      const maxTokens = options.max_tokens ?? provider.maxTokens ?? 8192;
+      const canStream =
+        !!stream &&
+        typeof onDelta === "function" &&
+        !!provider.capabilities?.streaming &&
+        !thinking;
 
-      console.log(`[AI] → ${provider.name} (temp=${temperature})`);
       const reqStart = Date.now();
-      let response = await requestUrl(
-        req.endpoint,
-        req.headers,
-        req.body,
-        AI_TIMEOUT_MS,
-        signal,
-      );
+      let response;
+      let streamingResult = null;
+
+      if (canStream) {
+        streamingResult = await tryProviderStream(
+          provider,
+          finalMessages,
+          temperature,
+          maxTokens,
+          signal,
+          onDelta,
+        );
+        response = streamingResult.res;
+
+        // 400 на stream:true — эндпоинт не поддерживает stream. Повтор без stream.
+        if (response.status === 400) {
+          console.warn(
+            `[AI] ${provider.name}: 400 при stream, повтор без stream`,
+          );
+          streamingResult = null;
+          const retryReq = provider.buildRequest({
+            messages: finalMessages,
+            temperature,
+            maxTokens,
+            stream: false,
+          });
+          response = await requestUrl(
+            retryReq.endpoint,
+            retryReq.headers,
+            retryReq.body,
+            AI_TIMEOUT_MS,
+            signal,
+          );
+        }
+      } else {
+        const req = provider.buildRequest({
+          messages: finalMessages,
+          temperature,
+          maxTokens,
+          stream: false,
+        });
+        response = await requestUrl(
+          req.endpoint,
+          req.headers,
+          req.body,
+          AI_TIMEOUT_MS,
+          signal,
+        );
+      }
+
       const latency = Date.now() - reqStart;
       console.log(`[AI] ← ${provider.name}: HTTP ${response.status}`);
 
-      // ═══ 413: адаптивная обрезка + 1 повтор ═══
+      // ═══ 413: адаптивная обрезка + 1 повтор (без стриминга) ═══
       if (response.status === 413) {
         const beforeTrunc = reqChars;
         console.warn(
@@ -272,14 +387,12 @@ export async function callAIWithFallback(
           (s, m) => s + String(m.content || "").length,
           0,
         );
-        console.warn(
-          `[AI] ${provider.name}: обрезано ${beforeTrunc} → ${afterTrunc} симв.`,
-        );
 
         const retryReq = provider.buildRequest({
           messages: finalMessages,
           temperature,
           maxTokens: options.max_tokens ?? 4096,
+          stream: false,
         });
 
         response = await requestUrl(
@@ -289,7 +402,6 @@ export async function callAIWithFallback(
           AI_TIMEOUT_MS,
           signal,
         );
-        console.log(`[AI] ← ${provider.name} (retry): HTTP ${response.status}`);
 
         if (response.status === 413) {
           badEndpoints.add(provider.endpoint);
@@ -385,30 +497,38 @@ export async function callAIWithFallback(
         continue;
       }
 
-      // Разбор ответа — на стороне модели (parseResponse).
-      // JSON.parse живёт внутри parseResponse: SyntaxError → «некорректный JSON».
+      // Разбор ответа: стрим (sawSSE) или JSON.
       let parsed;
-      try {
-        parsed = provider.parseResponse({
-          status: response.status,
-          text: response.text,
-        });
-      } catch (e) {
-        const isJsonError = e instanceof SyntaxError;
-        const errMsg = isJsonError
-          ? "некорректный JSON"
-          : String(e.message || "ошибка парсинга ответа");
-        reportFailure({
-          provider,
-          operation,
-          reqChars,
-          latency,
-          errors,
-          errorMessage: errMsg,
-          status: "error",
-          recordKind: "error",
-        });
-        continue;
+      if (streamingResult && streamingResult.sawSSE) {
+        parsed = {
+          content: streamingResult.content,
+          reasoning: streamingResult.reasoning,
+          finishReason: streamingResult.finishReason,
+          model: streamingResult.model,
+        };
+      } else {
+        try {
+          parsed = provider.parseResponse({
+            status: response.status,
+            text: response.text,
+          });
+        } catch (e) {
+          const isJsonError = e instanceof SyntaxError;
+          const errMsg = isJsonError
+            ? "некорректный JSON"
+            : String(e.message || "ошибка парсинга ответа");
+          reportFailure({
+            provider,
+            operation,
+            reqChars,
+            latency,
+            errors,
+            errorMessage: errMsg,
+            status: "error",
+            recordKind: "error",
+          });
+          continue;
+        }
       }
 
       const rawContent = parsed?.content || "";
