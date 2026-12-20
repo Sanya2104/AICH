@@ -507,6 +507,23 @@ function replaceMessage(msg) {
   replaceMessageAt(idx, msg);
 }
 
+function _getUserAttachedFiles(msg) {
+  const ctx = msg && msg.savedContext;
+  if (!ctx) return [];
+  if (Array.isArray(ctx.files) && ctx.files.length) {
+    return ctx.files
+      .map((f) => (typeof f === "string" ? f : f && f.path))
+      .filter(Boolean);
+  }
+  if (ctx.filePath) {
+    return String(ctx.filePath)
+      .split(/,\s*/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
 const _USER_MODE_LABELS = {
   chat: "💬 Чат",
   ask: "❓ Вопрос",
@@ -615,6 +632,23 @@ function renderMessage(msg, idx) {
     meta.classList.add("meta-bottom");
   }
   el.appendChild(meta);
+
+  if (msg.role === "user") {
+    const attached = _getUserAttachedFiles(msg);
+    if (attached.length) {
+      const attWrap = document.createElement("div");
+      attWrap.className = "chat-msg-attachments";
+      for (const p of attached) {
+        const chip = document.createElement("span");
+        chip.className = "chat-msg-attachment";
+        const name = String(p).split(/[\\/]/).pop() || String(p);
+        chip.textContent = "📎 " + name;
+        chip.title = p;
+        attWrap.appendChild(chip);
+      }
+      el.appendChild(attWrap);
+    }
+  }
 
   const showReasoning = !(
     window.ideSettings && window.ideSettings.showReasoning === false

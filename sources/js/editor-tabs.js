@@ -143,6 +143,12 @@ async function closeTab(index) {
   }
   const wasActive = index === activeTabIndex;
   const closedPath = tab.path;
+  if (typeof detachedChatFiles !== "undefined") {
+    detachedChatFiles.delete(closedPath);
+  }
+  if (typeof manualChatAttachments !== "undefined") {
+    manualChatAttachments.delete(closedPath);
+  }
   openTabs.splice(index, 1);
   try {
     window.AICH?.plugins?.dispatch?.("onFileClosed", closedPath);

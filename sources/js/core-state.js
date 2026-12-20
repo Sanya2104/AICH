@@ -30,6 +30,102 @@ let cmReady = false;
 let progressTimer = null;
 let progressStartedAt = 0;
 
+// ─── Вложения активного файла в чат ───
+// detachedChatFiles — активный файл, откреплённый крестиком на чипе:
+// его код не уходит ИИ, пока пользователь не прикрепит обратно.
+// manualChatAttachments — файлы, прикреплённые вручную через 📎
+// (переживают переключение вкладок, пока вкладка открыта).
+const detachedChatFiles = new Set();
+const manualChatAttachments = new Set();
+
+function isFileDetachedFromChat(path) {
+  if (!path) return false;
+  return detachedChatFiles.has(path);
+}
+
+// Используется для активного файла: снять с «откреплён».
+function attachFileToChat(path) {
+  if (!path) return;
+  detachedChatFiles.delete(path);
+  notifyChatAttachChanged();
+}
+
+// Используется для активного файла: открепить (и убрать из manual).
+function detachFileFromChat(path) {
+  if (!path) return;
+  detachedChatFiles.add(path);
+  manualChatAttachments.delete(path);
+  notifyChatAttachChanged();
+}
+
+// Используется для НЕ-активных файлов: прикрепить/открепить вручную.
+function attachFileManualOnly(path) {
+  if (!path) return;
+  manualChatAttachments.add(path);
+  notifyChatAttachChanged();
+}
+
+function detachFileManualOnly(path) {
+  if (!path) return;
+  manualChatAttachments.delete(path);
+  notifyChatAttachChanged();
+}
+
+function isManualAttachment(path) {
+  return manualChatAttachments.has(path);
+}
+
+function clearDetachedChatFiles() {
+  detachedChatFiles.clear();
+  manualChatAttachments.clear();
+  notifyChatAttachChanged();
+}
+
+function notifyChatAttachChanged() {
+  try {
+    if (typeof updateChatAttachChip === "function") updateChatAttachChip();
+  } catch (e) {
+    console.error("[attach] updateChatAttachChip:", e);
+  }
+  try {
+    if (typeof updateTokenCounter === "function") updateTokenCounter();
+  } catch (e) {
+    console.error("[attach] updateTokenCounter:", e);
+  }
+}
+
+// Единый список вложений: [{ path, content, isActive }].
+// Активный файл (если не откреплён и не картинка) + все manual,
+// без дублей. Содержимое активного — живое из редактора,
+// неактивных — из tab.content (сохранённое при switchTab).
+function getChatAttachments() {
+  const result = [];
+  const seen = new Set();
+  const activeFile = typeof getActiveFile === "function" ? getActiveFile() : "";
+  const isImage = typeof isActiveTabImage === "function" && isActiveTabImage();
+
+  if (activeFile && !isImage && !isFileDetachedFromChat(activeFile)) {
+    const content =
+      typeof getEditorValue === "function" ? getEditorValue() || "" : "";
+    result.push({ path: activeFile, content, isActive: true });
+    seen.add(activeFile);
+  }
+
+  for (const path of [...manualChatAttachments]) {
+    if (seen.has(path)) continue;
+    const tab = openTabs.find((t) => t.path === path && t.kind !== "image");
+    if (!tab) continue;
+    let content = tab.content || "";
+    if (path === activeFile && typeof getEditorValue === "function") {
+      content = getEditorValue() || "";
+    }
+    result.push({ path, content, isActive: path === activeFile });
+    seen.add(path);
+  }
+
+  return result;
+}
+
 // Очередь доп. сообщений во время работы агента.
 // Каждый элемент: { text: string, msgRef: object } — ссылка на сообщение в chatHistory.
 window.agentMessageQueue = [];
@@ -81,8 +177,6 @@ function hideAgentRailBadge() {
 }
 
 // Индикатор «ИИ работает» — пульсирующая точка на кнопке раздела «ИИ» в рельсе.
-// Вызывается из setBusy(true/false) в chat.js — покрывает и обычный чат, и агента,
-// и regenerate, и summarize.
 function setAgentRailRunning(isRunning) {
   const railBtn = document.querySelector('.rail-btn[data-section="agent"]');
   if (!railBtn) return;

@@ -40,6 +40,7 @@ async function resendUserMessage(idx) {
       prompt: ctx.prompt,
       code: ctx.code,
       filePath: ctx.filePath,
+      files: ctx.files || null,
       root: ctx.root,
       thinking: ctx.thinking,
       preferredProvider: ctx.preferredProvider,
@@ -100,8 +101,6 @@ async function regenerateMessage(idx) {
 
   let ctx = msg.savedContext;
 
-  // Фолбэк: если savedContext нет (старые сообщения / из старой сессии) —
-  // восстанавливаем контекст по предыдущему user-сообщению.
   if (!ctx) {
     let userIdx = idx - 1;
     while (userIdx >= 0 && chatHistory[userIdx].role !== "user") userIdx--;
@@ -128,7 +127,6 @@ async function regenerateMessage(idx) {
     };
   }
 
-  // Агентский ответ: перезапускаем агента (без стриминга — JSON).
   if (ctx.mode === "agent") {
     let userIdx = idx - 1;
     while (userIdx >= 0 && chatHistory[userIdx].role !== "user") userIdx--;
@@ -160,7 +158,6 @@ async function regenerateMessage(idx) {
     return;
   }
 
-  // ─── Стриминговый regenerate (ask / analyze-project*) ───
   msg.isPending = true;
   msg.content = "";
   msg.reasoning = "";
@@ -172,8 +169,6 @@ async function regenerateMessage(idx) {
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
 
-  // «Печатающее» раскрытие — как в send.js.
-  // DOM обновляем через updatePendingLog (in-place) — без мигания.
   let pendingUpdate = null;
   const scheduleUpdate = () => {
     if (pendingUpdate) return;
@@ -218,8 +213,6 @@ async function regenerateMessage(idx) {
         }
       }
       if (data.reasoningDelta) {
-        // Копим рассуждения только при ctx.thinking=true. При false
-        // сервер в финале отдаёт reasoning:"" — без гейта блок мигал бы.
         if (ctx.thinking) {
           msg.reasoning = (msg.reasoning || "") + data.reasoningDelta;
           msg._streaming = true;
@@ -237,17 +230,17 @@ async function regenerateMessage(idx) {
       thinking: ctx.thinking,
     });
     if (mode === "ask") {
-      res = await window.ipcCall(
-        "ask-ai",
-        {
-          ...payload,
-          prompt: ctx.prompt,
-          code: ctx.code || "",
-          filePath: ctx.filePath || "",
-          stream: true,
-        },
-        { onProgress },
-      );
+      const askPayload = {
+        ...payload,
+        prompt: ctx.prompt,
+        code: ctx.code || "",
+        filePath: ctx.filePath || "",
+        stream: true,
+      };
+      if (Array.isArray(ctx.files) && ctx.files.length) {
+        askPayload.files = ctx.files;
+      }
+      res = await window.ipcCall("ask-ai", askPayload, { onProgress });
     } else if (mode === "analyze-project") {
       res = await window.ipcCall(
         "analyze-project",
@@ -326,8 +319,6 @@ async function continueMessage(idx) {
   if (!msg || msg.role !== "assistant") return;
   const ctx = msg.savedContext;
 
-  // Если это ответ агента — продолжаем через агента (resume, если есть
-  // незавершённое состояние, иначе — новая задача «продолжи»).
   if (ctx && ctx.mode === "agent") {
     let state = null;
     for (let i = chatHistory.length - 1; i >= 0; i--) {
@@ -348,7 +339,6 @@ async function continueMessage(idx) {
     return;
   }
 
-  // Обычный ответ (ask/analyze) — через sendCustomMessage (стримится).
   const ctxFallback = ctx || { prompt: "", code: "", filePath: "" };
   const continuePrompt = `Продолжи предыдущий ответ. Не повторяй написанное. Предыдущий ответ:\n\n${msg.content}`;
   addMessage("user", "[Продолжить]");
@@ -356,7 +346,7 @@ async function continueMessage(idx) {
     continuePrompt,
     ctxFallback.code || "",
     ctxFallback.filePath || "",
-    { silentUser: true },
+    { silentUser: true, files: ctxFallback.files || null },
   );
 }
 

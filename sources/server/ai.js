@@ -692,16 +692,39 @@ export async function askAI(
   preferredProvider = null,
   options = {},
 ) {
+  const files = Array.isArray(options.files) ? options.files : null;
+  const { files: _dropFiles, ...cleanOptions } = options;
+
   const tryOnce = async (maxChars) => {
-    let payloadCode = code || "";
-    if (payloadCode.length > maxChars)
-      payloadCode = payloadCode.slice(0, maxChars) + "\n// ... (файл обрезан)";
-    let userContent = filePath ? `Файл: ${filePath}\n` : "";
-    userContent += `Запрос: ${prompt}`;
-    if (payloadCode && payloadCode.trim())
-      userContent += `\n\nКод:\n\`\`\`\n${payloadCode}\n\`\`\``;
+    let userContent = "";
+
+    if (files && files.length) {
+      const perFile = Math.max(
+        2000,
+        Math.floor(maxChars / Math.max(1, files.length)),
+      );
+      userContent = `Запрос: ${prompt}\n\n`;
+      files.forEach((f, i) => {
+        let c = String(f.content || "");
+        if (c.length > perFile) {
+          c = c.slice(0, perFile) + "\n// ... (файл обрезан)";
+        }
+        const label = f.path || "?";
+        userContent += `### Файл ${i + 1}/${files.length}: ${label}\n\`\`\`\n${c}\n\`\`\`\n\n`;
+      });
+    } else {
+      let payloadCode = code || "";
+      if (payloadCode.length > maxChars)
+        payloadCode =
+          payloadCode.slice(0, maxChars) + "\n// ... (файл обрезан)";
+      userContent = filePath ? `Файл: ${filePath}\n` : "";
+      userContent += `Запрос: ${prompt}`;
+      if (payloadCode && payloadCode.trim())
+        userContent += `\n\nКод:\n\`\`\`\n${payloadCode}\n\`\`\``;
+    }
+
     return callAI(SYSTEM_PROMPT, userContent, signal, preferredProvider, {
-      ...options,
+      ...cleanOptions,
       operation: "ask",
     });
   };

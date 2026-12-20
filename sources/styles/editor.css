@@ -296,8 +296,8 @@
 /* ============ Plugin Preview Panel (общий API для плагинов) ============ */
 .plugin-preview-panel {
   width: 420px;
-  min-width: 260px;
-  max-width: 800px;
+  min-width: 220px;
+  max-width: none;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -356,4 +356,57 @@
   font-family: "Consolas", monospace;
   white-space: pre-wrap;
   word-break: break-word;
+}
+
+/* ============ Разделитель редактора и предпросмотра ============ */
+.plugin-preview-resizer {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  z-index: 5;
+  transition: background 0.12s ease;
+}
+.plugin-preview-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background: #1a1a1a;
+}
+.plugin-preview-resizer:hover,
+body.plugin-preview-resizing .plugin-preview-resizer {
+  background: #0e639c;
+}
+.plugin-preview-resizer:hover::after,
+body.plugin-preview-resizing .plugin-preview-resizer::after {
+  background: transparent;
+}
+body.plugin-preview-resizing {
+  user-select: none;
+  cursor: col-resize;
+}
+
+/* ============ Предпросмотр на всю ширину ============ */
+.editor-body.preview-fullwidth-active .editor-main {
+  display: none;
+}
+.editor-body.preview-fullwidth-active .plugin-preview-resizer {
+  display: none !important;
+}
+.editor-body.preview-fullwidth-active .plugin-preview-panel {
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0;
+  flex: 1 1 auto;
+  border-left: none;
+}
+
+/* ============ Светлая тема (разделитель) ============ */
+html[data-theme="light"] .plugin-preview-resizer:hover,
+html[data-theme="light"] body.plugin-preview-resizing .plugin-preview-resizer {
+  background: #0969da;
 }

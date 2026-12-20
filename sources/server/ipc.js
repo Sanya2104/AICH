@@ -423,6 +423,7 @@ registerIpc("ask-ai", async (payload, ctx) => {
         providerConfigs: payload.providerConfigs || null,
         stream,
         onDelta: stream ? (delta) => ctx.progress("stream", delta) : null,
+        files: Array.isArray(payload.files) ? payload.files : null,
       },
     );
   } finally {

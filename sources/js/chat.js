@@ -1,18 +1,15 @@
 // sources/js/chat.js
 // Оркестратор чата: busy-состояние, таймеры прогресса, resize input,
-// выбор фрагмента → анализ, отмена, перезапуск, самопроверка.
-// Рендер — в chat-render.js, действия — в chat-actions.js,
-// markdown — в chat-markdown.js.
+// выбор фрагмента → анализ, отмена, перезапуск, самопроверка,
+// чипы вложения файлов и поповер 📎.
 
-// Общее состояние чата. Объявлено здесь (первым), используется
-// в chat-render.js (renderChat/renderMessage) и chat-actions.js
-// (cancelEditMessage/resendUserMessage/clearChat/summarizeHistory),
-// а также в sessions.js (newChat/switchSession/deleteSession).
+// Общее состояние чата.
 let editingMessageIdx = -1;
+
+let _attachPopoverEl = null;
 
 function setBusy(isBusy) {
   busy = isBusy;
-  // Во время работы агента разрешаем ввод и отправку — сообщения попадают в очередь.
   const allowInput = !isBusy || agentRunning;
   sendBtn.disabled = !allowInput;
   chatInputEl.disabled = !allowInput;
@@ -32,7 +29,6 @@ function setBusy(isBusy) {
   if (!isBusy) cancelBtn.disabled = false;
   updateSelectionButton();
 
-  // Пульсация на иконке «ИИ» в рельсе, пока busy (агент / чат / regenerate / summary).
   if (typeof setAgentRailRunning === "function") {
     setAgentRailRunning(isBusy);
   }
@@ -60,24 +56,248 @@ function resizeChatInput() {
   updateTokenCounter();
 }
 
+// ─── Чипы вложений ───
+
+function _attachBasename(path) {
+  return String(path).split(/[\\/]/).pop() || String(path);
+}
+
+function _makeAttachmentChip({ path, isActive, isDetached }) {
+  const name = _attachBasename(path);
+
+  const chip = document.createElement("span");
+  chip.className = "chat-attach-chip" + (isDetached ? " detached" : "");
+
+  const label = document.createElement("span");
+  label.className = "chat-attach-label";
+  label.textContent = "📎 " + name;
+  label.title = isDetached
+    ? `Файл «${path}» откреплён. Кликните, чтобы прикрепить.`
+    : `Файл «${path}» прикреплён. Нажмите × чтобы открепить.`;
+  if (isActive) {
+    label.style.cursor = "pointer";
+    label.addEventListener("click", () => {
+      if (isDetached) attachFileToChat(path);
+      else detachFileFromChat(path);
+    });
+  }
+  chip.appendChild(label);
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "chat-attach-btn";
+  if (isDetached) {
+    btn.textContent = "Прикрепить";
+    btn.title = "Прикрепить файл обратно к чату";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      attachFileToChat(path);
+    });
+  } else {
+    btn.textContent = "×";
+    btn.title = isActive
+      ? "Открепить активный файл (не отправлять его код с вопросом)"
+      : "Открепить файл";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (isActive) detachFileFromChat(path);
+      else detachFileManualOnly(path);
+    });
+  }
+  chip.appendChild(btn);
+
+  return chip;
+}
+
 function updateChatAttachChip() {
   const chip = document.getElementById("chatAttachChip");
   if (!chip) return;
+
   const agentOn = isAgentEnabled();
-  const isImage = typeof isActiveTabImage === "function" && isActiveTabImage();
-  const f = typeof getActiveFile === "function" ? getActiveFile() : "";
-  if (f && !agentOn && !isImage) {
-    const name = String(f).split(/[\\/]/).pop();
-    chip.textContent = "📎 " + name;
-    chip.title =
-      "Код файла «" +
-      f +
-      "» будет передан ИИ вместе с вопросом. Проект не сканируется.";
-    chip.style.display = "";
-  } else {
-    chip.textContent = "";
+
+  const attachBtn = document.getElementById("attachFilesBtn");
+  if (attachBtn) attachBtn.style.display = agentOn ? "none" : "";
+
+  if (agentOn) {
+    chip.innerHTML = "";
     chip.style.display = "none";
+    closeAttachFilesPopover();
+    return;
   }
+
+  const activeFile = typeof getActiveFile === "function" ? getActiveFile() : "";
+  const isImage = typeof isActiveTabImage === "function" && isActiveTabImage();
+
+  const attachments =
+    typeof getChatAttachments === "function" ? getChatAttachments() : [];
+  const activeAttached = attachments.find((a) => a.isActive);
+  const activeDetached = !!(activeFile && !isImage && !activeAttached);
+  const manualOnly = attachments.filter((a) => !a.isActive);
+
+  chip.innerHTML = "";
+
+  if (!activeFile || isImage) {
+    if (!manualOnly.length) {
+      chip.style.display = "none";
+      return;
+    }
+    chip.style.display = "";
+    for (const att of manualOnly) {
+      chip.appendChild(
+        _makeAttachmentChip({
+          path: att.path,
+          isActive: false,
+          isDetached: false,
+        }),
+      );
+    }
+    return;
+  }
+
+  chip.style.display = "";
+
+  chip.appendChild(
+    _makeAttachmentChip({
+      path: activeFile,
+      isActive: true,
+      isDetached: activeDetached,
+    }),
+  );
+
+  for (const att of manualOnly) {
+    chip.appendChild(
+      _makeAttachmentChip({
+        path: att.path,
+        isActive: false,
+        isDetached: false,
+      }),
+    );
+  }
+}
+
+// ─── Поповер 📎 ───
+
+function toggleAttachFilesPopover() {
+  if (_attachPopoverEl) closeAttachFilesPopover();
+  else openAttachFilesPopover();
+}
+
+function openAttachFilesPopover() {
+  closeAttachFilesPopover();
+
+  const btn = document.getElementById("attachFilesBtn");
+  if (!btn) return;
+
+  const textTabs = openTabs.filter((t) => t.kind !== "image");
+  const activeFile = typeof getActiveFile === "function" ? getActiveFile() : "";
+
+  const pop = document.createElement("div");
+  pop.className = "chat-attach-popover";
+  pop.id = "chatAttachPopover";
+
+  const header = document.createElement("div");
+  header.className = "chat-attach-popover-header";
+  header.textContent = "Прикрепить файлы";
+  pop.appendChild(header);
+
+  if (!textTabs.length) {
+    const empty = document.createElement("div");
+    empty.className = "chat-attach-popover-empty";
+    empty.textContent = "Нет открытых текстовых файлов";
+    pop.appendChild(empty);
+  } else {
+    const list = document.createElement("div");
+    list.className = "chat-attach-popover-list";
+
+    for (const tab of textTabs) {
+      const isActive = tab.path === activeFile;
+
+      const item = document.createElement("label");
+      item.className = "chat-attach-popover-item";
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      if (isActive) {
+        cb.checked = !isFileDetachedFromChat(tab.path);
+      } else {
+        cb.checked = manualChatAttachments.has(tab.path);
+      }
+      cb.addEventListener("change", () => {
+        if (isActive) {
+          if (cb.checked) attachFileToChat(tab.path);
+          else detachFileFromChat(tab.path);
+        } else {
+          if (cb.checked) attachFileManualOnly(tab.path);
+          else detachFileManualOnly(tab.path);
+        }
+      });
+
+      const info = document.createElement("span");
+      info.className = "chat-attach-popover-info";
+
+      const name = document.createElement("span");
+      name.className = "chat-attach-popover-name";
+      name.textContent = _attachBasename(tab.path);
+
+      const pathEl = document.createElement("span");
+      pathEl.className = "chat-attach-popover-path";
+      pathEl.textContent = tab.path;
+      pathEl.title = tab.path;
+
+      info.appendChild(name);
+      info.appendChild(pathEl);
+      item.appendChild(cb);
+      item.appendChild(info);
+      list.appendChild(item);
+    }
+    pop.appendChild(list);
+  }
+
+  pop.style.visibility = "hidden";
+  document.body.appendChild(pop);
+
+  const rect = btn.getBoundingClientRect();
+  const popW = pop.offsetWidth;
+  const popH = pop.offsetHeight;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - popW - 8));
+  let top = rect.top - popH - 6;
+  if (top < 8) top = rect.bottom + 6;
+  pop.style.top = top + "px";
+  pop.style.left = left + "px";
+  pop.style.visibility = "";
+
+  _attachPopoverEl = pop;
+
+  setTimeout(() => {
+    document.addEventListener("mousedown", _attachPopoverOutside, true);
+    document.addEventListener("keydown", _attachPopoverKey, true);
+  }, 0);
+}
+
+function _attachPopoverOutside(e) {
+  if (!_attachPopoverEl) return;
+  if (_attachPopoverEl.contains(e.target)) return;
+  const btn = document.getElementById("attachFilesBtn");
+  if (btn && btn.contains(e.target)) return;
+  closeAttachFilesPopover();
+}
+
+function _attachPopoverKey(e) {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    closeAttachFilesPopover();
+  }
+}
+
+function closeAttachFilesPopover() {
+  if (_attachPopoverEl) {
+    try {
+      _attachPopoverEl.remove();
+    } catch {}
+    _attachPopoverEl = null;
+  }
+  document.removeEventListener("mousedown", _attachPopoverOutside, true);
+  document.removeEventListener("keydown", _attachPopoverKey, true);
 }
 
 async function cancelAnalysis() {

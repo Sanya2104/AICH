@@ -160,8 +160,6 @@ function setDirty(dirty) {
   tab.isDirty = dirty;
   updateEditorTitle();
   renderTabBar();
-  // Дерево обновляем батчем (requestAnimationFrame). Это некритично
-  // синхронно, а при массовых изменениях (агент) — снижает нагрузку.
   if (typeof scheduleRenderFileList === "function") {
     scheduleRenderFileList();
   } else {
@@ -172,6 +170,7 @@ function setDirty(dirty) {
 function updateContextUI() {
   updateEditorTitle();
   if (typeof updateChatAttachChip === "function") updateChatAttachChip();
+  if (typeof closeAttachFilesPopover === "function") closeAttachFilesPopover();
 }
 
 function clearContextUI() {
@@ -179,6 +178,7 @@ function clearContextUI() {
   activeTabIndex = -1;
   hideImageViewer();
   setEditorValue("", "");
+  if (typeof clearDetachedChatFiles === "function") clearDetachedChatFiles();
   renderTabBar();
   updateContextUI();
   updateTokenCounter();
@@ -257,7 +257,18 @@ function updateTokenCounter() {
     return;
   }
   const textPart = chatInputEl.value || "";
-  const codePart = getActiveFile() ? getEditorValue() : "";
+  let codePart = "";
+  if (typeof getChatAttachments === "function") {
+    const atts = getChatAttachments();
+    for (const a of atts) codePart += (a.content || "") + "\n";
+  } else {
+    const activeFile = getActiveFile();
+    const isDetached =
+      activeFile &&
+      typeof isFileDetachedFromChat === "function" &&
+      isFileDetachedFromChat(activeFile);
+    codePart = activeFile && !isDetached ? getEditorValue() : "";
+  }
   const total = estimateTokens(textPart + codePart);
   if (total === 0) {
     tokenCounterEl.textContent = "";

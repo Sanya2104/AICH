@@ -568,6 +568,32 @@
   white-space: pre-wrap;
   font-family: inherit;
 }
+
+/* ============ Вложения внутри user-сообщения ============ */
+.chat-msg-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.chat-message.user .chat-msg-attachment {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  font-family: "Segoe UI", sans-serif;
+  line-height: 1.5;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
 .chat-message.assistant {
   align-self: flex-start;
   background: #2d2d2d;
@@ -1600,20 +1626,190 @@
 .dd-model .dd-item.selected {
   background: #0e639c;
 }
-.chat-attach-chip {
+
+/* ============ Чипы вложений в чат ============ */
+.chat-attach-chips {
   align-self: flex-start;
   margin: 8px 10px -4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 70%;
+}
+.chat-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: #9db8d9;
   background: #1e2a3a;
   border: 1px solid #2f435c;
   border-radius: 6px;
-  padding: 2px 10px;
-  max-width: 70%;
+  padding: 2px 4px 2px 10px;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.chat-attach-chip.detached {
+  color: #888;
+  background: #222;
+  border-color: #3a3a3a;
+  border-style: dashed;
+}
+.chat-attach-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+.chat-attach-chip.detached .chat-attach-label {
+  color: #999;
+}
+.chat-attach-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  font-size: 14px;
+  line-height: 1;
+  font-family: "Segoe UI", Arial, sans-serif;
+  background: transparent;
+  color: #9db8d9;
+  border: 1px solid #2f435c;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.chat-attach-btn:hover {
+  background: #2f435c;
+  color: #fff;
+}
+.chat-attach-chip.detached .chat-attach-btn {
+  width: auto;
+  padding: 0 8px;
+  font-size: 10px;
+  color: #ccc;
+  border-color: #4a4a4a;
+  background: #2a2a2a;
+}
+.chat-attach-chip.detached .chat-attach-btn:hover {
+  background: #3a3a3a;
+  color: #fff;
+}
+
+/* ============ Кнопка 📎 и поповер ============ */
+.chat-attach-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: #252526;
+  color: #999;
+  border: 1px solid #3c3c3c;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  flex-shrink: 0;
+  font-family: "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+  transition: all 0.12s ease;
+}
+.chat-attach-toggle:hover {
+  color: #ddd;
+  border-color: #555;
+  background: #2d2d2d;
+}
+.chat-attach-toggle.active {
+  color: #fff;
+  background: #1e2a3a;
+  border-color: #2f435c;
+}
+
+.chat-attach-popover {
+  position: fixed;
+  z-index: 9999;
+  min-width: 280px;
+  max-width: 360px;
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  background: #252526;
+  border: 1px solid #3c3c3c;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.chat-attach-popover-header {
+  padding: 8px 12px;
+  background: #1e1e1e;
+  border-bottom: 1px solid #333;
+  font-size: 11px;
+  color: #ccc;
+  font-family: "Segoe UI", sans-serif;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  flex-shrink: 0;
+}
+.chat-attach-popover-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px;
+}
+.chat-attach-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  color: #ccc;
+  font-family: "Segoe UI", sans-serif;
+  transition: background 0.1s ease;
+}
+.chat-attach-popover-item:hover {
+  background: #2d2d2d;
+}
+.chat-attach-popover-item input[type="checkbox"] {
+  flex-shrink: 0;
+  accent-color: #0e639c;
+  cursor: pointer;
+}
+.chat-attach-popover-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.chat-attach-popover-name {
+  color: #eee;
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-attach-popover-path {
+  color: #666;
+  font-size: 10px;
+  font-family: "Consolas", monospace;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-attach-popover-empty {
+  padding: 16px 12px;
+  text-align: center;
+  color: #666;
+  font-size: 11px;
+  font-style: italic;
+  font-family: "Segoe UI", sans-serif;
+}
+
 .chat-input-wrapper {
   flex: 1;
   position: relative;

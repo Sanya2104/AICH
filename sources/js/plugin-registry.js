@@ -319,6 +319,7 @@ window.AICH.plugins = {
             ctrl.close();
           } catch {}
           if (ctrl.btn) ctrl.btn.style.display = "none";
+          if (ctrl.fullBtn) ctrl.fullBtn.style.display = "none";
         } else if (typeof ctrl.updateAvailability === "function") {
           try {
             ctrl.updateAvailability(
@@ -401,6 +402,8 @@ window.AICH.plugins = {
         try {
           ctrl.panel && ctrl.panel.remove();
           ctrl.btn && ctrl.btn.remove();
+          ctrl.fullBtn && ctrl.fullBtn.remove();
+          ctrl.resizer && ctrl.resizer.remove();
         } catch {}
         this._panelControllers.delete(pid);
       }
@@ -626,11 +629,30 @@ window.AICH.plugins = {
 
     panel.appendChild(header);
     panel.appendChild(bodyEl);
+
+    const resizer = document.createElement("div");
+    resizer.className = "plugin-preview-resizer";
+    resizer.id = "plugin-preview-resizer-" + id;
+    resizer.dataset.pluginId = _plugin || "";
+    resizer.title = "Перетащите, чтобы изменить ширину предпросмотра";
+    resizer.style.display = "none";
+
     editorBody.appendChild(panel);
+    editorBody.insertBefore(resizer, panel);
 
     const toolbar = document.getElementById("editorToolbar");
     let btn = null;
+    let fullBtn = null;
     if (toolbar) {
+      const editorTitle = document.getElementById("editorTitle");
+      const analyzeBtn = document.getElementById("selectionAnalyzeBtn");
+      const insertBeforeEl =
+        analyzeBtn && analyzeBtn.parentElement === toolbar
+          ? analyzeBtn
+          : editorTitle && editorTitle.parentElement === toolbar
+            ? editorTitle
+            : null;
+
       btn = document.createElement("button");
       btn.type = "button";
       btn.id = "plugin-panel-btn-" + id;
@@ -643,35 +665,110 @@ window.AICH.plugins = {
         btn.textContent = title || id;
       }
       btn.style.display = "none";
-      const editorTitle = document.getElementById("editorTitle");
-      if (editorTitle && editorTitle.parentElement === toolbar) {
-        toolbar.insertBefore(btn, editorTitle);
-      } else {
-        toolbar.appendChild(btn);
-      }
+      if (insertBeforeEl) toolbar.insertBefore(btn, insertBeforeEl);
+      else toolbar.appendChild(btn);
+
+      fullBtn = document.createElement("button");
+      fullBtn.type = "button";
+      fullBtn.id = "plugin-panel-fullbtn-" + id;
+      fullBtn.dataset.pluginId = _plugin || "";
+      fullBtn.innerHTML = `<span>⛶</span>`;
+      fullBtn.title = "Открыть предпросмотр на всю ширину";
+      fullBtn.style.display = "none";
+      if (insertBeforeEl) toolbar.insertBefore(fullBtn, insertBeforeEl);
+      else toolbar.appendChild(fullBtn);
     }
+
+    let _savedWidth = null;
 
     const ctrl = {
       id,
       panel,
       bodyEl,
       btn,
+      fullBtn,
+      resizer,
       _plugin,
       _isAvailable: isAvailable,
       _render: render,
+      _isFullWidth: false,
+      _width: null,
       isOpen: () => panel.style.display !== "none",
       open() {
         panel.style.display = "";
+        if (resizer) resizer.style.display = "";
         if (btn) btn.classList.add("active");
+        if (!ctrl._isFullWidth && ctrl._width) {
+          panel.style.width = ctrl._width + "px";
+        }
         ctrl.render();
       },
       close() {
+        if (ctrl._isFullWidth) ctrl.exitFullWidth();
         panel.style.display = "none";
+        if (resizer) resizer.style.display = "none";
         if (btn) btn.classList.remove("active");
       },
       toggle() {
         if (ctrl.isOpen()) ctrl.close();
         else ctrl.open();
+      },
+      enterFullWidth() {
+        if (!ctrl.isOpen()) ctrl.open();
+        for (const [, other] of window.AICH.plugins._panelControllers) {
+          if (
+            other &&
+            other !== ctrl &&
+            other._isFullWidth &&
+            typeof other.exitFullWidth === "function"
+          ) {
+            try {
+              other.exitFullWidth();
+            } catch {}
+          }
+        }
+        if (!ctrl._isFullWidth) {
+          _savedWidth = panel.style.width || "";
+          ctrl._isFullWidth = true;
+          panel.classList.add("plugin-preview-fullwidth");
+          if (editorBody) editorBody.classList.add("preview-fullwidth-active");
+          if (fullBtn) {
+            fullBtn.classList.add("active");
+            fullBtn.title = "Вернуть обычную ширину предпросмотра";
+          }
+          if (
+            window.cm &&
+            window.cm.instance &&
+            typeof window.cm.instance.requestMeasure === "function"
+          ) {
+            window.cm.instance.requestMeasure();
+          }
+        }
+      },
+      exitFullWidth() {
+        if (!ctrl._isFullWidth) return;
+        ctrl._isFullWidth = false;
+        panel.classList.remove("plugin-preview-fullwidth");
+        if (editorBody) editorBody.classList.remove("preview-fullwidth-active");
+        if (_savedWidth) panel.style.width = _savedWidth;
+        else if (ctrl._width) panel.style.width = ctrl._width + "px";
+        else panel.style.width = "";
+        _savedWidth = null;
+        if (fullBtn) {
+          fullBtn.classList.remove("active");
+          fullBtn.title = "Открыть предпросмотр на всю ширину";
+        }
+        if (
+          window.cm &&
+          window.cm.instance &&
+          typeof window.cm.instance.requestMeasure === "function"
+        ) {
+          window.cm.instance.requestMeasure();
+        }
+      },
+      toggleFullWidth() {
+        if (ctrl._isFullWidth) ctrl.exitFullWidth();
+        else ctrl.enterFullWidth();
       },
       render() {
         if (!ctrl.isOpen()) return;
@@ -697,6 +794,7 @@ window.AICH.plugins = {
         const avail =
           typeof isAvailable === "function" ? !!isAvailable(path) : true;
         if (btn) btn.style.display = avail ? "" : "none";
+        if (fullBtn) fullBtn.style.display = avail ? "" : "none";
         if (!avail && ctrl.isOpen()) ctrl.close();
         else if (avail && ctrl.isOpen()) ctrl.render();
       },
@@ -704,6 +802,52 @@ window.AICH.plugins = {
 
     closeBtn.addEventListener("click", () => ctrl.close());
     if (btn) btn.addEventListener("click", () => ctrl.toggle());
+    if (fullBtn)
+      fullBtn.addEventListener("click", () => ctrl.toggleFullWidth());
+
+    resizer.addEventListener("mousedown", (e) => {
+      if (!ctrl.isOpen() || ctrl._isFullWidth) return;
+      if (e.button !== 0) return;
+      e.preventDefault();
+
+      const startX = e.clientX;
+      const startWidth = panel.getBoundingClientRect().width;
+      const minWidth = 220;
+      const minEditor = 200;
+
+      const onMove = (ev) => {
+        const dx = startX - ev.clientX;
+        let newWidth = startWidth + dx;
+        const maxWidth = Math.max(minWidth, editorBody.clientWidth - minEditor);
+        newWidth = Math.max(minWidth, Math.min(maxWidth, newWidth));
+        panel.style.width = newWidth + "px";
+        ctrl._width = newWidth;
+        if (
+          window.cm &&
+          window.cm.instance &&
+          typeof window.cm.instance.requestMeasure === "function"
+        ) {
+          window.cm.instance.requestMeasure();
+        }
+      };
+
+      const onUp = () => {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        document.body.classList.remove("plugin-preview-resizing");
+        if (
+          window.cm &&
+          window.cm.instance &&
+          typeof window.cm.instance.requestMeasure === "function"
+        ) {
+          window.cm.instance.requestMeasure();
+        }
+      };
+
+      document.body.classList.add("plugin-preview-resizing");
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    });
 
     this._panelControllers.set(id, ctrl);
 

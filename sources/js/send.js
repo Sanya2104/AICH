@@ -13,6 +13,7 @@ async function runChatRequest(opts) {
     prompt,
     code = "",
     filePath = "",
+    files = null,
     root,
     thinking = false,
     preferredProvider = null,
@@ -28,6 +29,7 @@ async function runChatRequest(opts) {
       prompt,
       code,
       filePath,
+      files,
       preferredProvider,
       thinking,
     };
@@ -59,6 +61,7 @@ async function runChatRequest(opts) {
       prompt,
       code,
       filePath,
+      files,
       preferredProvider,
       thinking,
     };
@@ -72,10 +75,6 @@ async function runChatRequest(opts) {
     };
   }
 
-  // Стриминг: «печатаем» контент по частям.
-  // На каждом тике раскрываем STREAM_REVEAL_CHARS символов из
-  // накопленного content (или больше, если буфер сильно отстаёт —
-  // см. _nextRevealLen в chat-render.js).
   let pendingUpdate = null;
   const scheduleUpdate = () => {
     if (pendingUpdate) return;
@@ -121,8 +120,6 @@ async function runChatRequest(opts) {
         }
       }
       if (msg.reasoningDelta) {
-        // Копим рассуждения только при thinking=true. При thinking=false
-        // сервер в финале отдаёт reasoning:"" — без гейта блок мигал бы.
         if (thinking) {
           assistantMsg.reasoning =
             (assistantMsg.reasoning || "") + msg.reasoningDelta;
@@ -136,17 +133,17 @@ async function runChatRequest(opts) {
   try {
     const common = buildAIPayload({ preferredProvider, thinking });
     if (mode === "ask") {
-      res = await window.ipcCall(
-        ipcAction,
-        {
-          ...common,
-          prompt,
-          code,
-          filePath,
-          stream: true,
-        },
-        { onProgress },
-      );
+      const payload = {
+        ...common,
+        prompt,
+        code,
+        filePath,
+        stream: true,
+      };
+      if (Array.isArray(files) && files.length) {
+        payload.files = files;
+      }
+      res = await window.ipcCall(ipcAction, payload, { onProgress });
     } else {
       res = await window.ipcCall(
         ipcAction,
@@ -265,7 +262,6 @@ async function sendMessage() {
 
   const preferredProvider = getPreferredProvider();
   const thinking = getThinking();
-  const activeFile = getActiveFile();
 
   if (isAgentEnabled()) {
     if (!currentRoot) {
@@ -295,18 +291,30 @@ async function sendMessage() {
   chatInputEl.value = "";
   resizeChatInput();
 
-  const isImage = typeof isActiveTabImage === "function" && isActiveTabImage();
+  const attachments =
+    typeof getChatAttachments === "function" ? getChatAttachments() : [];
+
   let mode,
     code = "",
     filePath = "",
+    files = null,
     root = "";
+
   if (currentRoot && PROJECT_SCAN_RE.test(text)) {
     mode = "analyze-project";
     root = currentRoot;
-  } else if (activeFile && !isImage) {
+  } else if (attachments.length) {
     mode = "ask";
-    code = getEditorValue() || "";
-    filePath = activeFile;
+    if (attachments.length === 1) {
+      code = attachments[0].content;
+      filePath = attachments[0].path;
+    } else {
+      files = attachments.map((a) => ({
+        path: a.path,
+        content: a.content,
+      }));
+      filePath = attachments.map((a) => a.path).join(", ");
+    }
   } else {
     mode = "ask";
   }
@@ -316,6 +324,7 @@ async function sendMessage() {
     prompt: text,
     code,
     filePath,
+    files,
     root,
     thinking,
     preferredProvider,
@@ -374,6 +383,7 @@ async function sendCustomMessage(prompt, code, filePath, opts = {}) {
     prompt,
     code,
     filePath,
+    files: opts.files || null,
     thinking,
     preferredProvider,
     userLabel,
