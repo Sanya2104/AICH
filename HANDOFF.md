@@ -1,7 +1,7 @@
 # HANDOFF — AICH
 
 > Актуально на: 2026-12-21
-> Последняя правка: splash вынесен в splash.css, задержка 0.5 с перед скрытием
+> Последняя правка: фикс зацикливания агента на кэше (question-задачи)
 > Ветка: main
 
 ## 1. Что это за проект
@@ -101,6 +101,26 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
   Панель истории `#terminalHistoryPanel`; клик — вставка в поле, `✕` —
   удалить, «Очистить всё» — всю историю; закрытие по клику вне и Esc.
   История — `localStorage` `aich.terminalHistory.v1` (до 100).
+- **Режимы агента (`taskKind`)** — `_classifyTaskKind` в `agent-run.js`:
+  `chat` / `ask` / `plan` / `agent`. `isQuestionTask = !isModifyTask` —
+  для `ask`/`plan`/`chat` запись запрещена, «прогресс» = чтение и
+  приближение к `done`, а не модификация.
+- **Guard-функции агента** — `agent-run-guards.js`: `checkHardLimits`,
+  `guardNoProgress` (детектор зацикливания на кэше: для question-задач
+  при `cachedDuplicateReadsTotal >= 3` → стоп), `guardStepsWithoutWrite`,
+  `guardTotalReads`, `guardIdleStreak` (для question-задач early-return
+  `"ok"`), `guardRepeatedFragments` (для question-задач порог 3 вместо
+  `MAX_FRAGMENT_READS = 8`), `guardLoopDetection`.
+  `idleStreak` в `agent-run.js` для `read_file/list_dir/grep` не
+  инкрементируется при `isQuestionTask`.
+- **Детектор cached-чтения** — в `agent-run.js` (ok-ветка исполнения):
+  `read_file` + `execMeta.fromCache === true` или текст `ПОВТОРНОЕ
+ЧТЕНИЕ` / `НЕ ЧИТАЙ ЕГО СНОВА` / `из кэша сессии` → инкремент
+  `ctx.cachedDuplicateReadsTotal`; сброс на write-действиях.
+  Причина: сервер на повторное чтение возвращает `ok` + предупреждение
+  (не error), поэтому существующая ветка `isDuplicateReadExec` в
+  error-ветке не срабатывает, а слабые модели (freellmapi) игнорируют
+  предупреждение и читают файл по кругу.
 
 ## 3. Архитектура (кратко)
 
@@ -115,9 +135,30 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 - `sources/plugins/` — плагины (в т.ч. `terminal`).
 - IPC: `window.ipcCall(action, payload, opts)` ↔ `ipc.js`.
 - Агент: `agent-run.js` → `agent-ui.js` → `agent.js` → `agent-tools.js`.
+  Guard-функции — `agent-run-guards.js`, очередь — `agent-run-queue.js`,
+  контекст — `agent-context.js`.
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-21] **Фикс зацикливания агента на кэше (question-задачи)** —
+  `sources/js/agent-run.js`: счётчик `cachedDuplicateReadsTotal` в `ctx`;
+  детект cached-чтения в ok-ветке (`execMeta.fromCache` или текст
+  `ПОВТОРНОЕ ЧТЕНИЕ` / `НЕ ЧИТАЙ ЕГО СНОВА` / `из кэша сессии`);
+  сброс счётчика на write-действиях; `idleStreak` для
+  `read_file/list_dir/grep` не инкрементируется при `isQuestionTask`;
+  вызов `guardNoProgress(ctx)` первым в main loop;
+  `sources/js/agent-run-guards.js`: новый `guardNoProgress` (порог 3 для
+  question-задач), `guardIdleStreak` early-return для question-задач,
+  `guardRepeatedFragments` порог 3 для question-задач,
+  сообщения `guardStepsWithoutWrite` / `guardTotalReads` /
+  `guardRepeatedFragments` корректны для question-задач («ответ так и не
+  дан» вместо «ничего не менял»). Причина: freellmapi на задаче
+  «Проанализируй проект, найди баги, предложи решения» (taskKind=plan)
+  26 шагов читала файлы по кругу, т.к. сервер отдаёт повторное чтение
+  как `ok` + предупреждение, а `isDuplicateReadExec` в error-ветке
+  срабатывает только на текст `"уже прочитан в этом сеансе"` (а сервер
+  пишет `"уже был прочитан в этой сессии"` — регекс не совпадает).
+  Стоп на ~21-м шаге вместо 26-го, с осмысленным сообщением.
 - [2026-12-21] **Splash вынесен в `splash.css`, задержка 0.5 с перед скрытием**:
   - удалены `sources/server/splash.js` и `sources/splash.html`;
   - splash-разметка (`<div id="splash">` + `body.splash-active`) — в `index.html`
@@ -244,6 +285,16 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 - [ ] **Inline-стили** `_makeModelConfigPanel` / `renderAISettings` →
       CSS-классы в `settings.css`.
 - [ ] **Разбить `agent-run.js`** (~1200 строк) на фазы, если продолжит расти.
+- [ ] **Опечатка в `isDuplicateReadExec` (agent-run.js)** —
+      регекс `"уже прочитан в этом сеансе"` не совпадает с серверным
+      `"уже был прочитан в этой сессии"`. Из-за этого error-ветка
+      повторного чтения никогда не срабатывает. Требует `agent-tools.js`
+      (уточнить точную формулировку) + правку регекса. Пока обходимся
+      детектором cached-чтения в ok-ветке (см. запись от 2026-12-21).
+- [ ] **Серверный `read_file` при повторном чтении** — было бы чище
+      возвращать error вместо `ok` + предупреждение. Тогда сработает
+      существующая error-ветка (после фикса регекса). Требует
+      `agent-tools.js` + `agent.js` (парсинг ошибки).
 
 ## 6. Индекс файлов
 
@@ -266,7 +317,11 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 | `sources/js/send.js`                  | `runChatRequest` + стриминг                                       | «печатающий» тик, reasoning-gate по `thinking`, `_revealedLen`                                                                                         |
 | `sources/js/chat-render.js`           | `_renderPendingBlock`, `_makeStreamingCursor`, `_revealedContent` | `STREAM_RENDER_INTERVAL_MS=40`, `STREAM_REVEAL_CHARS=3`, курсор `\|`, без hljs в полёте, scroll `<pre>`                                                |
 | `sources/js/chat-actions.js`          | regenerate (streaming), continue                                  | «печатающий» тик, reasoning-gate, DOM через `updatePendingLog`                                                                                         |
-| `sources/js/agent-run.js`             | Оркестратор агента                                                | агент не стримится                                                                                                                                     |
+| `sources/js/agent-run.js`             | Оркестратор агента                                                | агент не стримится; `cachedDuplicateReadsTotal` — детектор cached-чтения; `idleStreak` не растёт на чтении для question-задач                          |
+| `sources/js/agent-run-guards.js`      | Guard-функции агента                                              | `guardNoProgress` (порог 3 cached-чтений для question-задач); `guardIdleStreak` early-return для question; `guardRepeatedFragments` порог 3            |
+| `sources/js/agent-run-queue.js`       | Очередь доп. сообщений пользователя                               |                                                                                                                                                        |
+| `sources/js/agent-context.js`         | `buildPriorAgentContext`, `describeLastAction`                    |                                                                                                                                                        |
+| `sources/js/agent-ui.js`              | UI агента: карточки действий, рендер тёрна                        | `renderAgentTurn`, `renderActionGroup`, `showActionCard`, `updateCardStatus`, `isWriteAction`, `isMutatingAction`                                      |
 | `sources/styles/splash.css`           | Splash + плавный переход splash → app                             | `#splash`, `.splash-hide`, `.app` transition, `body.splash-active`, `prefers-reduced-motion`                                                           |
 | `sources/styles/chat.css`             | `.streaming-cursor`                                               |                                                                                                                                                        |
 | `sources/styles/themes.css`           | `.streaming-cursor` (light)                                       |                                                                                                                                                        |

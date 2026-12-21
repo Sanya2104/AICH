@@ -263,6 +263,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     sameContentNudgeUsed: false,
     totalReads: 0,
     duplicateReadStreak: 0,
+    cachedDuplicateReadsTotal: 0,
     stepsWithoutWrite: 0,
     retryByKey: {},
     recentKeys: [],
@@ -366,6 +367,9 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       if (checkHardLimits(ctx)) break;
 
       let g;
+      g = guardNoProgress(ctx);
+      if (g === "stop") break;
+
       g = guardStepsWithoutWrite(ctx);
       if (g === "continue") continue;
       if (g === "stop") break;
@@ -812,6 +816,21 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           ctx.readFragments.add(fragKey);
         }
 
+        // Детектор зацикливания на кэше (для question-задач):
+        // сервер отдаёт повторное чтение как success + предупреждение
+        // ("ПОВТОРНОЕ ЧТЕНИЕ ... из кэша"), модель его игнорирует и читает
+        // снова. Считаем такие чтения — guardNoProgress остановит.
+        const isCachedRead =
+          toolAction.action === "read_file" &&
+          (execMeta.fromCache === true ||
+            /ПОВТОРНОЕ ЧТЕНИЕ|НЕ ЧИТАЙ ЕГО СНОВА|из кэша сессии/i.test(
+              execText,
+            ));
+        if (isCachedRead) {
+          ctx.cachedDuplicateReadsTotal =
+            (ctx.cachedDuplicateReadsTotal || 0) + 1;
+        }
+
         if (toolAction.action === "grep") {
           ctx.totalReads++;
           ctx.stepsWithoutWrite++;
@@ -823,6 +842,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           ctx.stepsWithoutWrite = 0;
           ctx.readFragments.clear();
           ctx.fileReadCount = {};
+          ctx.cachedDuplicateReadsTotal = 0;
           if (toolAction.path) ctx.changedFiles.add(toolAction.path);
         } else if (
           toolAction.action === "run_shell" ||
@@ -1067,7 +1087,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         toolAction.action === "list_dir" ||
         toolAction.action === "grep"
       ) {
-        ctx.idleStreak++;
+        if (!ctx.isQuestionTask) ctx.idleStreak++;
       } else {
         ctx.idleStreak++;
       }

@@ -3,6 +3,7 @@
 //   • hard limits (шаги / таймаут / серия ошибок)
 //   • пинки: «шаги без записи», «слишком много чтений», «застой»
 //   • loop detection по повторяющимся ключам действий
+//   • детектор зацикливания на кэше (question-задачи)
 //   • классификатор «модель отказывается» (isRefusalMessage)
 //
 // Все guard-функции принимают ctx (общее состояние runAgent) и возвращают
@@ -61,6 +62,27 @@ function checkHardLimits(ctx) {
   return false;
 }
 
+// Детектор зацикливания на кэше (для question-задач).
+// Сервер отдаёт повторное чтение как success + предупреждение
+// ("ПОВТОРНОЕ ЧТЕНИЕ ... из кэша"), модель его игнорирует и читает снова.
+// Считаем такие чтения в ctx.cachedDuplicateReadsTotal; после 3 → стоп.
+// Для modify-задач не срабатывает (isQuestionTask=false) — там idleStreak
+// и stepsWithoutWrite работают как раньше.
+function guardNoProgress(ctx) {
+  if (
+    ctx.isQuestionTask &&
+    ctx.cachedDuplicateReadsTotal &&
+    ctx.cachedDuplicateReadsTotal >= 3
+  ) {
+    ctx.stopReason =
+      `Агент зациклился: ${ctx.cachedDuplicateReadsTotal} раз(а) получил ` +
+      `файлы из кэша (повторное чтение уже прочитанного). ` +
+      `Ответ так и не дан. Прочитано фрагментов: ${ctx.readFragments.size}.`;
+    return "stop";
+  }
+  return "ok";
+}
+
 function guardStepsWithoutWrite(ctx) {
   if (
     ctx.stepsWithoutWrite < ctx.effectiveMaxStepsWithoutWrite ||
@@ -75,19 +97,23 @@ function guardStepsWithoutWrite(ctx) {
     );
     ctx.history.push({
       role: "user",
-      content:
-        `🚨 Ты сделал ${ctx.stepsWithoutWrite} шагов (read/grep/list_dir) и НЕ СДЕЛАЛ НИ ОДНОГО ИЗМЕНЕНИЯ.\n\n` +
-        `СЕЙЧАС ЖЕ:\n` +
-        `1. В reasoning сформулируй КОРОТКИЙ ПЛАН: какие файлы менять и что именно (1–2 предложения на файл).\n` +
-        `2. Следующим действием вызови apply_patch или write_file для ПЕРВОГО пункта плана.\n` +
-        `3. Если задача требует только чтения — верни done с ответом.\n\n` +
-        `НЕ ЧИТАЙ БОЛЬШЕ ФАЙЛОВ. У тебя уже достаточно информации в контексте.`,
+      content: ctx.isQuestionTask
+        ? `🚨 Ты сделал ${ctx.stepsWithoutWrite} шагов, но так и не вернул ответ. ` +
+          `ХВАТИТ ЧИТАТЬ. СЕЙЧАС ЖЕ верни done с ${ctx.isPlanTask ? "планом" : "ответом"}: "${ctx.task}"`
+        : `🚨 Ты сделал ${ctx.stepsWithoutWrite} шагов (read/grep/list_dir) и НЕ СДЕЛАЛ НИ ОДНОГО ИЗМЕНЕНИЯ.\n\n` +
+          `СЕЙЧАС ЖЕ:\n` +
+          `1. В reasoning сформулируй КОРОТКИЙ ПЛАН: какие файлы менять и что именно (1–2 предложения на файл).\n` +
+          `2. Следующим действием вызови apply_patch или write_file для ПЕРВОГО пункта плана.\n` +
+          `3. Если задача требует только чтения — верни done с ответом.\n\n` +
+          `НЕ ЧИТАЙ БОЛЬШЕ ФАЙЛОВ. У тебя уже достаточно информации в контексте.`,
     });
     ctx.stepsWithoutWrite = 0;
     ctx.recentKeys.length = 0;
     return "continue";
   }
-  ctx.stopReason = `Агент ${ctx.stepsWithoutWrite} шагов не делал изменений.`;
+  ctx.stopReason = ctx.isQuestionTask
+    ? `Агент ${ctx.stepsWithoutWrite} шагов не возвращал ответ.`
+    : `Агент ${ctx.stepsWithoutWrite} шагов не делал изменений.`;
   return "stop";
 }
 
@@ -105,17 +131,27 @@ function guardTotalReads(ctx) {
     );
     ctx.history.push({
       role: "user",
-      content: `🚨 Ты прочитал уже ${ctx.totalReads} фрагментов и до сих пор НЕ СДЕЛАЛ НИ ОДНОГО ИЗМЕНЕНИЯ. ХВАТИТ ЧИТАТЬ. СЕЙЧАС ЖЕ используй apply_patch или write_file. Если задача требует только чтения — верни done с ответом.`,
+      content: ctx.isQuestionTask
+        ? `🚨 Ты прочитал уже ${ctx.totalReads} фрагментов. ХВАТИТ ЧИТАТЬ. ` +
+          `СЕЙЧАС ЖЕ верни done с ${ctx.isPlanTask ? "планом" : "ответом"} ` +
+          `на основе того, что уже прочитано: "${ctx.task}"`
+        : `🚨 Ты прочитал уже ${ctx.totalReads} фрагментов и до сих пор НЕ СДЕЛАЛ НИ ОДНОГО ИЗМЕНЕНИЯ. ХВАТИТ ЧИТАТЬ. СЕЙЧАС ЖЕ используй apply_patch или write_file. Если задача требует только чтения — верни done с ответом.`,
     });
     ctx.totalReads = 0;
     ctx.recentKeys.length = 0;
     return "continue";
   }
-  ctx.stopReason = `Агент прочитал ${ctx.totalReads} фрагментов, но ничего не изменил.`;
+  ctx.stopReason = ctx.isQuestionTask
+    ? `Агент прочитал ${ctx.totalReads} фрагментов, но так и не вернул ответ.`
+    : `Агент прочитал ${ctx.totalReads} фрагментов, но ничего не изменил.`;
   return "stop";
 }
 
 function guardIdleStreak(ctx) {
+  // Для question-задач чтение — это прогресс, а не простой.
+  // (В agent-run.js idleStreak для них и не инкрементируется — это
+  // дополнительная страховка.)
+  if (ctx.isQuestionTask) return "ok";
   if (ctx.idleStreak < ctx.effectiveIdleLimit) return "ok";
   if (ctx.nudgeCount < ctx.effectiveMaxNudges) {
     ctx.nudgeCount++;
@@ -135,12 +171,18 @@ function guardIdleStreak(ctx) {
 }
 
 function guardRepeatedFragments(ctx) {
+  // Для question-задач порог ниже: 3 повторных чтения одного фрагмента
+  // без ответа — это зацикливание. Для modify — 8 (может перечитывать
+  // после правок).
+  const threshold = ctx.isQuestionTask ? 3 : ctx.MAX_FRAGMENT_READS;
   const repeatedFragments = Object.entries(ctx.fileReadCount).filter(
-    ([_, c]) => c >= ctx.MAX_FRAGMENT_READS,
+    ([_, c]) => c >= threshold,
   );
   if (!repeatedFragments.length || ctx.writesPerformed !== 0) return "ok";
   const [fragment, count] = repeatedFragments[0];
-  ctx.stopReason = `Фрагмент "${fragment}" прочитан ${count} раз(а), но ни одного изменения.`;
+  ctx.stopReason = ctx.isQuestionTask
+    ? `Фрагмент "${fragment}" прочитан ${count} раз(а), но ответ так и не дан.`
+    : `Фрагмент "${fragment}" прочитан ${count} раз(а), но ни одного изменения.`;
   return "stop";
 }
 
