@@ -132,9 +132,17 @@ function isConfigurableReady(cfgKey) {
 // Возвращает 4 общих поля. Специфичные (prompt, root, messages, …)
 // передаются через extra и переопределяют базу.
 function buildAIPayload(extra = {}) {
+  const allConfigs = getProviderConfigs();
+  // Фильтруем: оставляем только готовые к использованию конфигурации
+  const activeConfigs = {};
+  Object.keys(allConfigs).forEach((key) => {
+    if (isConfigurableReady(key)) {
+      activeConfigs[key] = allConfigs[key];
+    }
+  });
   return {
     disabledProviders: Utils.getDisabledProvidersArray(),
-    providerConfigs: getProviderConfigs(),
+    providerConfigs: activeConfigs,
     preferredProvider: getPreferredProvider(),
     thinking: getThinking(),
     ...extra,

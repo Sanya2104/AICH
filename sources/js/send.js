@@ -7,7 +7,13 @@ const PROJECT_SCAN_RE =
 const CONTINUE_RE =
   /^\s*(продолжи|продолжай|продолжить|continue|дальше|поехали|погнали)\b/i;
 
+// Дебаунс для быстрых запросов (500мс)
+let lastSendTime = 0;
+const SEND_DEBOUNCE_MS = 500;
+
 async function runChatRequest(opts) {
+  // Стабильность: проверка пустого prompt
+  if (!opts || !opts.prompt || !opts.prompt.trim()) return;
   const {
     mode,
     prompt,
@@ -19,6 +25,8 @@ async function runChatRequest(opts) {
     preferredProvider = null,
     userLabel = null,
   } = opts;
+
+
 
   if (busy) return;
 
@@ -52,6 +60,33 @@ async function runChatRequest(opts) {
   let savedContext;
 
   let ipcAction = "ask-ai";
+
+  // Дебаунс быстрых запросов (500мс)
+  if (sendDebounceTimer) clearTimeout(sendDebounceTimer);
+  return new Promise((resolve, reject) => {
+    sendDebounceTimer = setTimeout(async () => {
+      try {
+        const result = await _runChatRequestInternal(opts);
+        resolve(result);
+      } catch (e) {
+        reject(e);
+      }
+    }, 500);
+  });
+}
+
+async function _runChatRequestInternal(opts) {
+
+  // Timeout для stream-ответа (60 сек)
+  const timeoutMs = 60000;
+  const timeoutPromise = new Promise((_, reject) => {
+    setTimeout(() => reject(new Error("Тайм-аут ответа (60 сек)")), timeoutMs);
+  });
+  
+  // Лимит истории: последние 20 сообщений для экономии токенов
+  const MAX_HISTORY_MESSAGES = 20;
+  const limitedHistory = chatHistory.slice(-MAX_HISTORY_MESSAGES);
+  
   if (mode === "analyze-project") ipcAction = "analyze-project";
   else if (mode === "analyze-project-full") ipcAction = "analyze-project-full";
 
@@ -132,6 +167,17 @@ async function runChatRequest(opts) {
 
   try {
     const common = buildAIPayload({ preferredProvider, thinking });
+    
+    // Используем ограниченную историю для экономии токенов
+    const payload = {
+      ...common,
+      messages: limitedHistory.map(m => ({
+        role: m.role,
+        content: m.content || "",
+        timestamp: m.timestamp,
+      })),
+    };
+    
     if (mode === "ask") {
       const payload = {
         ...common,
@@ -139,27 +185,36 @@ async function runChatRequest(opts) {
         code,
         filePath,
         stream: true,
+        messages: payload.messages || [],
       };
       if (Array.isArray(files) && files.length) {
         payload.files = files;
       }
-      res = await window.ipcCall(ipcAction, payload, { onProgress });
+      res = await Promise.race([
+        window.ipcCall(ipcAction, payload, { onProgress }),
+        timeoutPromise
+      ]);
     } else {
-      res = await window.ipcCall(
-        ipcAction,
-        {
-          ...common,
-          root,
-          prompt,
-          stream: true,
-        },
-        { onProgress },
-      );
+      res = await Promise.race([
+        window.ipcCall(
+          ipcAction,
+          {
+            ...common,
+            root,
+            prompt,
+            stream: true,
+            messages: payload.messages || [],
+          },
+          { onProgress },
+        ),
+        timeoutPromise
+      ]);
     }
   } catch (e) {
     res = { ok: false, data: e.message || String(e) };
   } finally {
     stopProgressTimer();
+    // Стабильность: всегда сбрасываем busy после завершения
     setBusy(false);
     projectProgressEl.textContent = "";
     if (pendingUpdate) {
@@ -245,6 +300,13 @@ async function runChatRequest(opts) {
 async function sendMessage() {
   const text = chatInputEl.value.trim();
   if (!text) return;
+
+  // Дебаунс быстрых запросов
+  const now = Date.now();
+  if (now - lastSendTime < SEND_DEBOUNCE_MS) {
+    return;
+  }
+  lastSendTime = now;
 
   if (busy) {
     if (agentRunning) {

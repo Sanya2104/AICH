@@ -337,7 +337,12 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         ctx.readFragments = new Set(
           Array.isArray(mem.readFragments) ? mem.readFragments : [],
         );
-        ctx.fileReadCount = { ...(mem.fileReadCount || {}) };
+        // fileReadCount НЕ восстанавливаем из памяти: счётчики повторов
+        // (для guardRepeatedFragments / guardNoProgress) должны начинаться
+        // заново в каждом новом сообщении пользователя. Иначе после
+        // одного стопа «прочитан N раз» следующий вопрос пользователя
+        // стопорится немедленно, ещё до вызова модели (см. лог: стоп на
+        // первом же шаге после «сними ограничения»).
       }
 
       let initialContent;
@@ -829,16 +834,17 @@ async function runAgent(task, preferredProvider, resumeState = null) {
           if (wasAlreadyRead) {
             ctx.cachedDuplicateReadsTotal =
               (ctx.cachedDuplicateReadsTotal || 0) + 1;
-            // Перед стопом (порог 3) даём модели шанс одуматься: на 1-м
-            // и 2-м дубле — пинок «ХВАТИТ ЧИТАТЬ, верни done». Если
-            // проигнорирует — guardNoProgress остановит на 3-м.
+            // Перед стопом (порог guardNoProgress = 6) даём модели шанс
+            // одуматься: пока cachedDuplicateReadsTotal < 6 — пинок
+            // «ХВАТИТ ЧИТАТЬ, верни done». Если проигнорирует —
+            // guardNoProgress остановит на 6-м.
             if (
-              ctx.cachedDuplicateReadsTotal < 3 &&
+              ctx.cachedDuplicateReadsTotal < 6 &&
               ctx.nudgeCount < ctx.effectiveMaxNudges
             ) {
               ctx.nudgeCount++;
               ctx.updateLog(
-                `⚠️ Попытка перечитать уже прочитанное (${ctx.cachedDuplicateReadsTotal}/3). Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
+                `⚠️ Попытка перечитать уже прочитанное (${ctx.cachedDuplicateReadsTotal}/6). Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
               );
               dupNudge =
                 `🚨 Ты пытаешься ПЕРЕЧИТАТЬ уже прочитанный фрагмент ` +

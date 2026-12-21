@@ -65,14 +65,17 @@ function checkHardLimits(ctx) {
 // Детектор зацикливания на кэше (для question-задач).
 // Сервер отдаёт повторное чтение как success + предупреждение
 // ("ПОВТОРНОЕ ЧТЕНИЕ ... из кэша"), модель его игнорирует и читает снова.
-// Считаем такие чтения в ctx.cachedDuplicateReadsTotal; после 3 → стоп.
-// Для modify-задач не срабатывает (isQuestionTask=false) — там idleStreak
-// и stepsWithoutWrite работают как раньше.
+// Считаем такие чтения в ctx.cachedDuplicateReadsTotal; после 6 → стоп.
+// Раньше порог был 3 — слишком агрессивно: агент после 3–4 чтений одного
+// фрагмента (даже в разных offset, если считалось через fromCache) стопился
+// и не успевал дать ответ (см. лог: стоп на index.js:0 на первом же шаге
+// нового сообщения — fileReadCount восстанавливался из памяти).
+// Для modify-задач не срабатывает (isQuestionTask=false).
 function guardNoProgress(ctx) {
   if (
     ctx.isQuestionTask &&
     ctx.cachedDuplicateReadsTotal &&
-    ctx.cachedDuplicateReadsTotal >= 3
+    ctx.cachedDuplicateReadsTotal >= 6
   ) {
     ctx.stopReason =
       `Агент зациклился: ${ctx.cachedDuplicateReadsTotal} раз(а) получил ` +
@@ -171,10 +174,11 @@ function guardIdleStreak(ctx) {
 }
 
 function guardRepeatedFragments(ctx) {
-  // Для question-задач порог ниже: 3 повторных чтения одного фрагмента
-  // без ответа — это зацикливание. Для modify — 8 (может перечитывать
-  // после правок).
-  const threshold = ctx.isQuestionTask ? 3 : ctx.MAX_FRAGMENT_READS;
+  // Порог 8 (MAX_FRAGMENT_READS) для всех задач. Раньше для question-задач
+  // было 3, но это приводило к раннему стопу после 3 чтений одного
+  // фрагмента (в т.ч. на первом же шаге нового сообщения, если счётчик
+  // восстанавливался из памяти сессии — см. фикс в agent-run.js).
+  const threshold = ctx.MAX_FRAGMENT_READS;
   const repeatedFragments = Object.entries(ctx.fileReadCount).filter(
     ([_, c]) => c >= threshold,
   );
