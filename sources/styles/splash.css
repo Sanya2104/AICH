@@ -30,14 +30,14 @@ html[data-theme="light"] #splash {
 }
 
 #splash .splash-logo {
-  width: 64px;
-  height: 64px;
+  width: 128px;
+  height: 128px;
   object-fit: contain;
   display: block;
   animation: splash-pulse 1.6s ease-in-out infinite;
 }
 #splash .splash-title {
-  font-size: 20px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.5px;
   color: #ccc;

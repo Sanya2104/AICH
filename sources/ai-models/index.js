@@ -3,6 +3,8 @@
 // Не путать с корневым index.js (main entry приложения).
 
 import freellmapi from "./freellmapi.js";
+import aiai from "./aiai-by.js";
+import claudexia from "./claudexia.js";
 import kiloAuto from "./kilo-auto.js";
 import pollinationsOpenai from "./pollinations-openai.js";
 import pollinationsMistral from "./pollinations-mistral.js";
@@ -19,6 +21,8 @@ import chAt from "./ch-at.js";
 
 export const AI_MODELS = [
   freellmapi,
+  aiai,
+  claudexia,
   kiloAuto,
   pollinationsOpenai,
   pollinationsMistral,
