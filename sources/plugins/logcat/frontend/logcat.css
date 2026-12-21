@@ -170,7 +170,7 @@
   display: none;
   position: absolute;
   top: calc(100% + 6px);
-  bottom: auto; /* ФИКС: сброс bottom из chat.css (там меню открывается вверх) */
+  bottom: auto;
   left: 0;
   min-width: 200px;
   background: #252526;

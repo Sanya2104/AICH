@@ -14,6 +14,19 @@ import {
 
 function buildPattern(query, caseSensitive, useRegex, wholeWord) {
   if (useRegex) {
+    // Защита от ReDoS. Ограничиваем длину паттерна и
+    // отклоняем явно катастрофические конструкции (вложенные квантификаторы).
+    const q = String(query || "");
+    if (q.length > 500) {
+      throw new Error("Regex слишком длинный (> 500 симв.)");
+    }
+    // Простая эвристика: вложенные квантификаторы (a+)+, (a|b)*{2,} и т.п.
+    // Ищем паттерны вида (X)(quant)(quant) где X содержит квантификатор.
+    if (/\([^)]*[+*][^)]*\)[+*{]/.test(q)) {
+      throw new Error(
+        "Regex содержит потенциально опасную конструкцию (вложенные квантификаторы). Упростите паттерн.",
+      );
+    }
     try {
       return new RegExp(query, caseSensitive ? "g" : "gi");
     } catch (e) {
@@ -91,7 +104,9 @@ export async function replaceInFile(
     if (count > 0) {
       let newContent;
       if (useRegex) {
-        newContent = content.replace(pattern, replacement);
+        // Всегда используем функцию-возврат, чтобы
+        // отключить интерпретацию $&-последовательностей в replacement.
+        newContent = content.replace(pattern, () => replacement);
       } else {
         newContent = content.replace(pattern, () => replacement);
       }
@@ -131,7 +146,8 @@ export async function replaceInProject(root, query, replacement, options = {}) {
       const count = matches.length;
       let newContent;
       if (useRegex) {
-        newContent = content.replace(pattern, replacement);
+        // Функция-возврат отключает $&-инъекции.
+        newContent = content.replace(pattern, () => replacement);
       } else {
         newContent = content.replace(pattern, () => replacement);
       }

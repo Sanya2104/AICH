@@ -48,7 +48,7 @@ body {
   overflow: hidden;
 }
 
-/* Фикс "tofu"-квадратов в кнопках */
+/* "tofu"-квадратов в кнопках */
 button {
   font-family: "Segoe UI", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
 }

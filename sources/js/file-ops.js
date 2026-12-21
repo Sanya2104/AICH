@@ -139,9 +139,10 @@ async function promptRename(pathStr, kind) {
 }
 
 async function doDelete(pathStr, kind) {
+  // Учитываем root при поиске затронутых вкладок.
   const affected = openTabs.filter(
     (t) =>
-      t.root &&
+      t.root === currentRoot &&
       (t.path === pathStr ||
         (kind === "folder" && t.path.startsWith(pathStr + "/"))),
   );

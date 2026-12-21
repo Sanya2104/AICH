@@ -173,7 +173,11 @@ async function closeTab(index) {
 }
 
 async function openFile(relPath, opts = {}) {
-  const existingIdx = openTabs.findIndex((t) => t.path === relPath);
+  // Дедупликация только по path коллидировала внешний файл
+  // и проектный с одинаковым именем. Ключ — root + "::" + path.
+  const _tabKey = (t) => (t.root || "") + "::" + t.path;
+  const myKey = currentRoot + "::" + relPath;
+  const existingIdx = openTabs.findIndex((t) => _tabKey(t) === myKey);
   if (existingIdx >= 0) {
     switchTab(existingIdx);
     if (typeof switchSection === "function") switchSection("project");

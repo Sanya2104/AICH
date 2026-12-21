@@ -322,13 +322,7 @@ registerIpc("set-window-chrome", async (payload, ctx) => {
   return { ok: true, bg: [r, g, b, a], titlebar: info, theme };
 });
 
-registerIpc("register-allowed-path", async (payload) => {
-  const p = String(payload.path || "").trim();
-  if (!p) throw new Error("Пустой путь");
-  registerAllowedPath(p);
-  return { registered: true, path: path.resolve(p) };
-});
-
+// Публичный IPC register-allowed-path УДАЛЁН.
 registerIpc("list-files", async (payload) => {
   const root = await validateRoot(payload.root);
   return await listFiles(root);

@@ -1,21 +1,21 @@
 // sources/js/cm-languages.js
 // Определение языка CodeMirror по расширению файла.
-// Используется из editor-codemirror.js (модульный импорт).
-// Плагинные языки — через window.AICH_editor.getLanguage(ext).
 
-import { javascript } from "@codemirror/lang-javascript";
-import { html } from "@codemirror/lang-html";
-import { css } from "@codemirror/lang-css";
-import { json } from "@codemirror/lang-json";
-import { python } from "@codemirror/lang-python";
-import { java } from "@codemirror/lang-java";
-import { cpp } from "@codemirror/lang-cpp";
-import { rust } from "@codemirror/lang-rust";
-import { go } from "@codemirror/lang-go";
-import { xml } from "@codemirror/lang-xml";
-import { markdown } from "@codemirror/lang-markdown";
-import { sql } from "@codemirror/lang-sql";
-import { php } from "@codemirror/lang-php";
+import {
+  javascript,
+  html,
+  css,
+  json,
+  python,
+  java,
+  cpp,
+  rust,
+  go,
+  xml,
+  markdown,
+  sql,
+  php,
+} from "./vendor/codemirror-bundle.js";
 
 export function getLanguageForPath(path) {
   const dot = (path || "").lastIndexOf(".");

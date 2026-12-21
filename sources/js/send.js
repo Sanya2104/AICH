@@ -7,13 +7,30 @@ const PROJECT_SCAN_RE =
 const CONTINUE_RE =
   /^\s*(продолжи|продолжай|продолжить|continue|дальше|поехали|погнали)\b/i;
 
-// Дебаунс для быстрых запросов (500мс)
+// Дебаунс для быстрых запросов (500мс).
 let lastSendTime = 0;
+let lastSendText = "";
 const SEND_DEBOUNCE_MS = 500;
+
+// ─── Определение режима чата ───
+function isAgentModeActive() {
+  return typeof isAgentEnabled === "function" && isAgentEnabled();
+}
+
+// Режим конкретного сообщения/контекста: "agent" | "ask" | "analyze-*"
+function resolveContextMode(ctx, fallbackMessages) {
+  if (ctx && ctx.mode) return ctx.mode;
+  const hasAgentAction = Array.isArray(fallbackMessages)
+    ? fallbackMessages.some((m) => m && m.kind === "agent-action")
+    : false;
+  return hasAgentAction ? "agent" : "ask";
+}
 
 async function runChatRequest(opts) {
   // Стабильность: проверка пустого prompt
-  if (!opts || !opts.prompt || !opts.prompt.trim()) return;
+  if (!opts || !opts.prompt || !String(opts.prompt).trim()) return;
+  if (busy) return;
+
   const {
     mode,
     prompt,
@@ -25,10 +42,6 @@ async function runChatRequest(opts) {
     preferredProvider = null,
     userLabel = null,
   } = opts;
-
-
-
-  if (busy) return;
 
   let userMsgContext = null;
   if (mode === "ask") {
@@ -58,35 +71,8 @@ async function runChatRequest(opts) {
 
   let res;
   let savedContext;
-
   let ipcAction = "ask-ai";
 
-  // Дебаунс быстрых запросов (500мс)
-  if (sendDebounceTimer) clearTimeout(sendDebounceTimer);
-  return new Promise((resolve, reject) => {
-    sendDebounceTimer = setTimeout(async () => {
-      try {
-        const result = await _runChatRequestInternal(opts);
-        resolve(result);
-      } catch (e) {
-        reject(e);
-      }
-    }, 500);
-  });
-}
-
-async function _runChatRequestInternal(opts) {
-
-  // Timeout для stream-ответа (60 сек)
-  const timeoutMs = 60000;
-  const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => reject(new Error("Тайм-аут ответа (60 сек)")), timeoutMs);
-  });
-  
-  // Лимит истории: последние 20 сообщений для экономии токенов
-  const MAX_HISTORY_MESSAGES = 20;
-  const limitedHistory = chatHistory.slice(-MAX_HISTORY_MESSAGES);
-  
   if (mode === "analyze-project") ipcAction = "analyze-project";
   else if (mode === "analyze-project-full") ipcAction = "analyze-project-full";
 
@@ -102,7 +88,7 @@ async function _runChatRequestInternal(opts) {
     };
   } else {
     savedContext = {
-      mode: mode,
+      mode,
       prompt,
       root,
       preferredProvider,
@@ -133,12 +119,15 @@ async function _runChatRequestInternal(opts) {
       assistantMsg._revealedLen = next;
       if (typeof updatePendingLog === "function") {
         updatePendingLog(assistantMsg);
+      } else if (typeof replaceMessageAt === "function") {
+        replaceMessageAt(chatHistory.indexOf(assistantMsg), assistantMsg);
       }
       if (assistantMsg._revealedLen < total) {
         scheduleUpdate();
       }
     }, interval);
   };
+
   const onProgress = (phase, msg) => {
     if (phase !== "stream" || !msg || typeof msg !== "object") return;
     if (msg.reset) {
@@ -167,17 +156,27 @@ async function _runChatRequestInternal(opts) {
 
   try {
     const common = buildAIPayload({ preferredProvider, thinking });
-    
-    // Используем ограниченную историю для экономии токенов
-    const payload = {
-      ...common,
-      messages: limitedHistory.map(m => ({
+
+    // Лимит истории: последние 20 сообщений для экономии токенов
+    const MAX_HISTORY_MESSAGES = 20;
+    const limitedHistory = chatHistory.slice(-MAX_HISTORY_MESSAGES);
+    const historyMessages = limitedHistory
+      .filter((m) => m && m.role && !m.isPending)
+      .map((m) => ({
         role: m.role,
         content: m.content || "",
         timestamp: m.timestamp,
-      })),
-    };
-    
+      }));
+
+    // Тайм-аут stream-ответа (60 сек)
+    const timeoutMs = 60000;
+    const timeoutPromise = new Promise((_, reject) => {
+      setTimeout(
+        () => reject(new Error("Тайм-аут ответа (60 сек)")),
+        timeoutMs,
+      );
+    });
+
     if (mode === "ask") {
       const payload = {
         ...common,
@@ -185,14 +184,14 @@ async function _runChatRequestInternal(opts) {
         code,
         filePath,
         stream: true,
-        messages: payload.messages || [],
+        messages: historyMessages,
       };
       if (Array.isArray(files) && files.length) {
         payload.files = files;
       }
       res = await Promise.race([
         window.ipcCall(ipcAction, payload, { onProgress }),
-        timeoutPromise
+        timeoutPromise,
       ]);
     } else {
       res = await Promise.race([
@@ -203,11 +202,11 @@ async function _runChatRequestInternal(opts) {
             root,
             prompt,
             stream: true,
-            messages: payload.messages || [],
+            messages: historyMessages,
           },
           { onProgress },
         ),
-        timeoutPromise
+        timeoutPromise,
       ]);
     }
   } catch (e) {
@@ -301,12 +300,13 @@ async function sendMessage() {
   const text = chatInputEl.value.trim();
   if (!text) return;
 
-  // Дебаунс быстрых запросов
+  // Дебаунс: подавляем только дубль идентичного текста в пределах окна.
   const now = Date.now();
-  if (now - lastSendTime < SEND_DEBOUNCE_MS) {
+  if (now - lastSendTime < SEND_DEBOUNCE_MS && text === lastSendText) {
     return;
   }
   lastSendTime = now;
+  lastSendText = text;
 
   if (busy) {
     if (agentRunning) {
@@ -325,7 +325,8 @@ async function sendMessage() {
   const preferredProvider = getPreferredProvider();
   const thinking = getThinking();
 
-  if (isAgentEnabled()) {
+  // ── Режим «Агент»: определяется по текущему agentMode ──
+  if (isAgentModeActive()) {
     if (!currentRoot) {
       addMessage("assistant", "Сначала откройте проект.", { isError: true });
       return;
@@ -333,7 +334,15 @@ async function sendMessage() {
 
     chatInputEl.value = "";
     resizeChatInput();
-    addMessage("user", text);
+    addMessage("user", text, {
+      savedContext: {
+        mode: "agent",
+        prompt: text,
+        root: currentRoot,
+        preferredProvider,
+        thinking,
+      },
+    });
 
     if (CONTINUE_RE.test(text)) {
       const resume =

@@ -31,10 +31,20 @@ import { listFiles, resolveInsideRoot, syntaxCheck } from "./fs.js";
 import { decodeShellChunk } from "./shell-output.js";
 
 // ─── Кэш содержимого файлов ───
+const MAX_FILE_CACHE_ENTRIES = 200;
+const MAX_SNAPSHOT_KEYS = 120;
 const fileContentCache = new Map();
 
 function _cacheKey(root, relPath) {
   return path.resolve(root) + "::" + String(relPath || "");
+}
+
+function _evictFileCacheIfNeeded() {
+  while (fileContentCache.size > MAX_FILE_CACHE_ENTRIES) {
+    const oldest = fileContentCache.keys().next();
+    if (oldest.done) break;
+    fileContentCache.delete(oldest.value);
+  }
 }
 
 async function readFileCached(root, relPath) {
@@ -53,6 +63,9 @@ async function readFileCached(root, relPath) {
   const key = _cacheKey(root, relPath);
   const cached = fileContentCache.get(key);
   if (cached && cached.mtimeMs === s.mtimeMs && cached.size === s.size) {
+    // LRU: обновляем позицию ключа, чтобы frequently-used записи не вытеснялись.
+    fileContentCache.delete(key);
+    fileContentCache.set(key, cached);
     return { content: cached.content, fromCache: true, size: s.size };
   }
   const content = await readFile(fullPath, "utf-8");
@@ -61,6 +74,7 @@ async function readFileCached(root, relPath) {
     mtimeMs: s.mtimeMs,
     size: s.size,
   });
+  _evictFileCacheIfNeeded();
   return { content, fromCache: false, size: s.size };
 }
 
@@ -70,11 +84,13 @@ async function updateFileCache(root, relPath, content) {
     const fullPath = resolveInsideRoot(root, relPath);
     const s = await stat(fullPath);
     if (s.isFile()) {
+      fileContentCache.delete(key);
       fileContentCache.set(key, {
         content: String(content ?? ""),
         mtimeMs: s.mtimeMs,
         size: s.size,
       });
+      _evictFileCacheIfNeeded();
     } else {
       fileContentCache.delete(key);
     }
@@ -93,12 +109,21 @@ async function updateFileCache(root, relPath, content) {
 const MAX_SNAPSHOTS_PER_FILE = 5;
 const fileSnapshots = new Map();
 
+function _evictSnapshotsIfNeeded() {
+  while (fileSnapshots.size > MAX_SNAPSHOT_KEYS) {
+    const oldest = fileSnapshots.keys().next();
+    if (oldest.done) break;
+    fileSnapshots.delete(oldest.value);
+  }
+}
+
 function _recordSnapshot(root, relPath, content) {
   const key = _cacheKey(root, relPath);
   let arr = fileSnapshots.get(key);
   if (!arr) {
     arr = [];
     fileSnapshots.set(key, arr);
+    _evictSnapshotsIfNeeded();
   }
   // Не храним дубликаты подряд (агент дважды сохранил тот же контент).
   if (arr.length && arr[arr.length - 1].content === content) return;
@@ -176,6 +201,30 @@ function tryApplyPatch(currentContent, search, replace) {
     };
   }
 
+  // Требующем ≥2 уникальных строк-якорей в search И проверяем, что
+  // каждый якорь встречается в файле ровно один раз (иначе локализация неоднозначна).
+  const anchorLines = srch
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length >= 5);
+  const uniqueAnchors = new Set(anchorLines);
+  if (uniqueAnchors.size < 2) {
+    return {
+      ok: false,
+      error:
+        "фрагмент не найден. Fuzzy-локализация отклонена: нужно ≥2 уникальных строк-якорей (≥5 симв.) в search.",
+    };
+  }
+  for (const anchor of uniqueAnchors) {
+    const count = content.split(anchor).length - 1;
+    if (count !== 1) {
+      return {
+        ok: false,
+        error: `фрагмент не найден. Fuzzy-локализация отклонена: якорь "${anchor.slice(0, 40)}" встречается в файле ${count} раз (нужно ровно 1).`,
+      };
+    }
+  }
+
   const escapedSearch = srch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const fuzzyRegexStr = escapedSearch
     .replace(/[ \t]+/g, "[ \\t]+")
@@ -188,7 +237,12 @@ function tryApplyPatch(currentContent, search, replace) {
       const out =
         content.slice(0, m.index) + repl + content.slice(m.index + m[0].length);
       const useCRLF = /\r\n/.test(currentContent);
-      return { ok: true, content: useCRLF ? out.replace(/\n/g, "\r\n") : out };
+      return {
+        ok: true,
+        content: useCRLF ? out.replace(/\n/g, "\r\n") : out,
+        matchOffset: m.index,
+        fuzzy: true,
+      };
     }
     if (matches.length > 1) {
       return {
@@ -464,6 +518,17 @@ async function doFindFiles(root, toolAction) {
 async function doGrep(root, toolAction) {
   const pattern = toolAction.pattern;
   if (!pattern) throw new Error("Не указан pattern для grep");
+  // Защита от ReDoS. Ограничиваем длину и отклоняем
+  // явно катастрофические конструкции (вложенные квантификаторы).
+  const patStr = String(pattern);
+  if (patStr.length > 500) {
+    throw new Error("grep: pattern слишком длинный (> 500 симв.)");
+  }
+  if (/\([^)]*[+*][^)]*\)[+*{]/.test(patStr)) {
+    throw new Error(
+      "grep: pattern содержит потенциально опасную конструкцию (вложенные квантификаторы). Упрости pattern.",
+    );
+  }
   const flags = toolAction.caseSensitive === true ? "" : "i";
   let re;
   try {
@@ -643,6 +708,7 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
 
   let newContent = currentContent;
   const applied = [];
+  const patchOffsets = [];
   for (let i = 0; i < patches.length; i++) {
     const p = patches[i];
     const search = String(p?.search ?? "");
@@ -687,6 +753,10 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
     }
     newContent = result.content;
     applied.push(i + 1);
+    // Логируем offset выбранной fuzzy-локализации в meta.
+    if (result.fuzzy && typeof result.matchOffset === "number") {
+      patchOffsets.push({ patch: i + 1, offset: result.matchOffset });
+    }
   }
 
   if (signal?.aborted) {
@@ -723,6 +793,7 @@ async function doApplyPatch(root, toolAction, appRoot, signal) {
       newLength: newContent.length,
       delta,
       appliedCount: applied.length,
+      ...(patchOffsets.length ? { fuzzyPatchOffsets: patchOffsets } : {}),
     },
   };
 }

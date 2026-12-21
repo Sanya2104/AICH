@@ -180,6 +180,28 @@ function renderMainSettings(root) {
     ]),
   );
 
+  // История сессий и сниппеты файлов хранятся в localStorage
+  // без шифрования (возможны секреты). Даём пользователю кнопку очистки данных.
+  const privacyGroup = document.createElement("div");
+  privacyGroup.className = "ide-settings-group";
+  const privH = document.createElement("h3");
+  privH.textContent = "Приватность";
+  privacyGroup.appendChild(privH);
+  const privHint = document.createElement("div");
+  privHint.className = "ide-settings-row-hint";
+  privHint.style.marginBottom = "8px";
+  privHint.textContent =
+    "История чатов, сниппеты файлов и настройки хранятся в localStorage этого профиля WebView2 без шифрования. " +
+    "«Очистить данные» удалит историю сессий и сохранённое состояние (настройки ИИ/темы останутся). Профиль WebView2 (.data/WebView2Data) можно удалить вручную.";
+  privacyGroup.appendChild(privHint);
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.className = "ide-settings-clear-btn";
+  clearBtn.textContent = "🧹 Очистить данные";
+  clearBtn.onclick = () => clearAppData();
+  privacyGroup.appendChild(clearBtn);
+  wrap.appendChild(privacyGroup);
+
   root.appendChild(wrap);
 }
 

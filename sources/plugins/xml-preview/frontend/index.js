@@ -45,9 +45,10 @@
         res.width > 0 && res.height > 0
           ? `${res.width}×${res.height}dp`
           : `${res.viewportWidth}×${res.viewportHeight}`;
+      // SVG тоже прогоняем через sanitizer (на случай будущих патчей).
       container.innerHTML =
         `<div class="xml-preview-info-inline">Vector · viewport ${res.viewportWidth}×${res.viewportHeight} · ${dims}</div>` +
-        `<div class="xml-preview-scroll"><div class="xml-preview-svg-wrap">${res.svg}</div></div>`;
+        `<div class="xml-preview-scroll"><div class="xml-preview-svg-wrap">${xmlSanitizeHtml(res.svg)}</div></div>`;
       return;
     }
 
@@ -55,9 +56,11 @@
       const warnSuffix = res.warnings.length
         ? ` · ⚠️ ${res.warnings.length} упрощ.`
         : "";
+      // html уже прошёл xmlSanitizeHtml в xmlParseXml, но продублируем
+      // здесь для надёжности (sanitizer идемпотентен).
       container.innerHTML =
         `<div class="xml-preview-info-inline">Layout · ${res.rootTag}${warnSuffix}</div>` +
-        `<div class="xml-preview-scroll"><div class="xml-device-frame"><div class="xml-layout-preview">${res.html}</div></div></div>`;
+        `<div class="xml-preview-scroll"><div class="xml-device-frame"><div class="xml-layout-preview">${xmlSanitizeHtml(res.html)}</div></div></div>`;
       return;
     }
 

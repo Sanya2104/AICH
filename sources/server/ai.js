@@ -12,7 +12,6 @@ import {
   SINGLE_FILE_CHARS,
   AI_EMERGENCY_KEEP_MSGS,
   AI_EMERGENCY_MAX_CHARS,
-  AI_EMERGENCY_MIN_PER_MSG,
   AI_BAD_REQUEST_COOLDOWN_MS,
   AI_NOT_FOUND_COOLDOWN_MS,
   AI_NETWORK_HARD_COOLDOWN_MS,
@@ -83,21 +82,29 @@ export function truncateByChars(messages, maxChars) {
   const nonSystem = messages.filter((m) => m.role !== "system");
   const systemLen = systemMsg ? String(systemMsg.content || "").length : 0;
 
-  const budget = Math.max(
-    AI_EMERGENCY_MIN_PER_MSG * nonSystem.length,
-    maxChars - systemLen,
-  );
-  const perMsg = Math.max(
-    AI_EMERGENCY_MIN_PER_MSG,
-    Math.floor(budget / Math.max(1, nonSystem.length)),
-  );
+  // system сохраняется целиком, старые сообщения режутся/дропаются первыми.
+  const SUFFIX = "\n... [обрезано]";
+  const MIN_KEEP = 64; // минимальный осмысленный кусок на сообщение
+  let available = maxChars - systemLen;
+  if (available <= SUFFIX.length + MIN_KEEP) {
+    // Некуда поставить даже одно сообщение — оставляем только system.
+    return systemMsg ? [systemMsg] : [];
+  }
+  available -= SUFFIX.length; // резерв под суффиксы обрезки
 
-  const truncated = nonSystem.map((m) => {
+  let msgs = nonSystem;
+  // Приоритет — обрезать старые сообщения: дропаем самых старых, пока каждому
+  // из оставшихся не хватит хотя бы MIN_KEEP символов.
+  while (msgs.length > 1 && msgs.length * MIN_KEEP > available) {
+    msgs = msgs.slice(1);
+  }
+  const perMsg = Math.floor(available / Math.max(1, msgs.length));
+  const truncated = msgs.map((m) => {
     const s = String(m.content || "");
     if (s.length <= perMsg) return m;
     return {
       ...m,
-      content: s.slice(0, perMsg) + "\n... [обрезано]",
+      content: s.slice(0, Math.max(0, perMsg - SUFFIX.length)) + SUFFIX,
     };
   });
   return systemMsg ? [systemMsg, ...truncated] : truncated;

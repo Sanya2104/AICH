@@ -1,7 +1,7 @@
 # HANDOFF — AICH
 
-> Актуально на: 2026-12-21
-> Последняя правка: фикс зацикливания агента на кэше (question-задачи)
+> Актуально на: 2026-12-22
+> Последняя правка: актуализация детектора кэша агента (порог 6, локальный fileReadCount)
 > Ветка: main
 
 ## 1. Что это за проект
@@ -107,20 +107,22 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
   приближение к `done`, а не модификация.
 - **Guard-функции агента** — `agent-run-guards.js`: `checkHardLimits`,
   `guardNoProgress` (детектор зацикливания на кэше: для question-задач
-  при `cachedDuplicateReadsTotal >= 3` → стоп), `guardStepsWithoutWrite`,
+  при `cachedDuplicateReadsTotal >= 6` → стоп; до порога выдаётся пинок
+  «ХВАТИТ ЧИТАТЬ, верни done»), `guardStepsWithoutWrite`,
   `guardTotalReads`, `guardIdleStreak` (для question-задач early-return
-  `"ok"`), `guardRepeatedFragments` (для question-задач порог 3 вместо
-  `MAX_FRAGMENT_READS = 8`), `guardLoopDetection`.
+  `"ok"`), `guardRepeatedFragments` (порог `MAX_FRAGMENT_READS = 8` для
+  всех задач, включая question), `guardLoopDetection`.
   `idleStreak` в `agent-run.js` для `read_file/list_dir/grep` не
   инкрементируется при `isQuestionTask`.
-- **Детектор cached-чтения** — в `agent-run.js` (ok-ветка исполнения):
-  `read_file` + `execMeta.fromCache === true` или текст `ПОВТОРНОЕ
-ЧТЕНИЕ` / `НЕ ЧИТАЙ ЕГО СНОВА` / `из кэша сессии` → инкремент
-  `ctx.cachedDuplicateReadsTotal`; сброс на write-действиях.
-  Причина: сервер на повторное чтение возвращает `ok` + предупреждение
-  (не error), поэтому существующая ветка `isDuplicateReadExec` в
-  error-ветке не срабатывает, а слабые модели (freellmapi) игнорируют
-  предупреждение и читают файл по кругу.
+- **Детектор cached-чтения** — детект повторного чтения в ok-ветке
+  `read_file` (`agent-run.js`): ключ фрагмента `${path}:${offset||0}`;
+  если `ctx.fileReadCount[fragKey] >= 1` → инкремент
+  `ctx.cachedDuplicateReadsTotal`. Не используется `execMeta.fromCache`
+  (он `true` и для свежих фрагментов → ложные срабатывания) и не
+  парсится текст предупреждения. До порога 6 модели выдаётся пинок;
+  сброс счётчика — на write-действиях вместе с `fileReadCount`.
+  Отдельно в error-ветке: `isDuplicateReadExec` по регекпу
+  `/уже (был )?прочитан в этой (сессии|сеансе)/i` → `duplicateReadStreak`.
 
 ## 3. Архитектура (кратко)
 
@@ -140,6 +142,23 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-22] **Актуализация детектора кэша**:
+  - `sources/js/agent-run-guards.js`: порог `guardNoProgress` поднят
+    `cachedDuplicateReadsTotal >= 3` → `>= 6`; до порога выдаётся пинок
+    «ХВАТИТ ЧИТАТЬ, верни done» вместо мгновенного стопа;
+  - `sources/js/agent-run.js`: детект повторного чтения переведён с
+    `execMeta.fromCache` / текста `ПОВТОРНОЕ ЧТЕНИЕ` на локальный
+    счётчик фрагментов `ctx.fileReadCount[`${path}:${offset||0}`]`
+    (`fromCache === true` и для свежих фрагментов → ложные срабатывания);
+    сброс `fileReadCount` вместе с `cachedDuplicateReadsTotal` на
+    write-действиях;
+  - `guardRepeatedFragments` — единый порог `MAX_FRAGMENT_READS = 8` для
+    всех `taskKind` (включая question), а не 3;
+  - регекс `isDuplicateReadExec` расширен до
+    `/уже (был )?прочитан в этой (сессии|сеансе)/i`.
+  Причина: порог 3 и детект по `fromCache` давали стоп на первом же шаге
+  нового сообщения (счётчик восстанавливался из памяти сессии) и агент
+  не успевал дать ответ.
 - [2026-12-21] **Фикс зацикливания агента на кэше (question-задачи)** —
   `sources/js/agent-run.js`: счётчик `cachedDuplicateReadsTotal` в `ctx`;
   детект cached-чтения в ok-ветке (`execMeta.fromCache` или текст

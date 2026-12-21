@@ -1,6 +1,5 @@
 // sources/js/editor-codemirror.js
 // CodeMirror 6. Module-скрипт.
-// Языки — в ./cm-languages.js, темы — в ./cm-theme.js.
 
 import {
   EditorView,
@@ -13,14 +12,14 @@ import {
   rectangularSelection,
   crosshairCursor,
   highlightActiveLine,
-} from "@codemirror/view";
-import { EditorState, Compartment } from "@codemirror/state";
+} from "./vendor/codemirror-bundle.js";
+import { EditorState, Compartment } from "./vendor/codemirror-bundle.js";
 import {
   defaultKeymap,
   history,
   historyKeymap,
   indentWithTab,
-} from "@codemirror/commands";
+} from "./vendor/codemirror-bundle.js";
 import {
   bracketMatching,
   foldGutter,
@@ -28,14 +27,18 @@ import {
   syntaxHighlighting,
   foldKeymap,
   indentUnit,
-} from "@codemirror/language";
+} from "./vendor/codemirror-bundle.js";
+import { StreamLanguage } from "./vendor/codemirror-bundle.js";
 import {
   closeBrackets,
   autocompletion,
   closeBracketsKeymap,
   completionKeymap,
-} from "@codemirror/autocomplete";
-import { searchKeymap, highlightSelectionMatches } from "@codemirror/search";
+} from "./vendor/codemirror-bundle.js";
+import {
+  searchKeymap,
+  highlightSelectionMatches,
+} from "./vendor/codemirror-bundle.js";
 
 import { getLanguageForPath } from "./cm-languages.js";
 import {
@@ -313,6 +316,9 @@ window.cm = {
 
 window.AICH_editor = {
   _languages: new Map(),
+  // Плагин smali-lang получает StreamLanguage отсюда
+  // вместо импорта с CDN esm.sh.
+  StreamLanguage,
 
   registerLanguage({ extensions, getLanguage }) {
     if (!Array.isArray(extensions) || !extensions.length) return;

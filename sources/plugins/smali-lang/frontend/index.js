@@ -289,7 +289,15 @@
 
   async function buildCodeMirrorLanguage() {
     try {
-      const { StreamLanguage } = await import("@codemirror/language");
+      // CodeMirror берём из уже загруженного ядра
+      // (window.AICH_editor), а не с CDN esm.sh. Ядро грузит
+      // sources/js/editor-codemirror.js как module-скрипт и регистрирует
+      // StreamLanguage в window.AICH_editor.
+      const StreamLanguage =
+        window.AICH_editor && window.AICH_editor.StreamLanguage;
+      if (!StreamLanguage) {
+        throw new Error("AICH_editor.StreamLanguage недоступен");
+      }
       const instrSet = new Set(SMALI_INSTR.split(/\s+/).filter(Boolean));
 
       return StreamLanguage.define({

@@ -268,6 +268,39 @@
       return;
     }
 
+    // Показываем точную команду и требуем подтверждение
+    // перед запуском. Сервер выдаёт одноразовый токен, который возвращается
+    // в npm-run-script — без него запуск отклоняется.
+    let confirmInfo = null;
+    try {
+      const cRes = await window.ipcCall("npm-scripts-confirm-run", {
+        root: currentRoot,
+        name,
+      });
+      if (!cRes.ok || !cRes.data?.token) {
+        showAlert(
+          "Не удалось получить подтверждение запуска: " +
+            String(cRes.data?.error || cRes.data || "?"),
+        );
+        return;
+      }
+      confirmInfo = cRes.data;
+      const shellNote = confirmInfo.willUseShell
+        ? "\n\n⚠️ На Windows команда исполняется через shell (требуется для .cmd-файлов)."
+        : "";
+      const ok = await showConfirm(
+        `Запустить скрипт?\n\n` +
+          `Команда: ${confirmInfo.commandLine}\n` +
+          `Менеджер: ${confirmInfo.packageManager}${shellNote}\n\n` +
+          `Скрипты из package.json открытого проекта могут выполнять произвольный код.`,
+        { type: "warning", title: "Запуск npm-скрипта" },
+      );
+      if (!ok) return;
+    } catch (e) {
+      showAlert("Ошибка подтверждения: " + (e.message || e));
+      return;
+    }
+
     const { outEl, stopBtn } = openModal(name);
     const runId = "npm_" + Date.now();
     currentRun = { runId, name };
@@ -293,6 +326,7 @@
       const res = await window.ipcCall("npm-run-script", {
         root: currentRoot,
         name,
+        token: confirmInfo.token,
       });
       if (res.ok) {
         const data = res.data || {};

@@ -923,6 +923,57 @@ function xmlRenderSimpleView(el, short, style, styleHints) {
 
 // ─── Единая точка входа ───
 
+const _XML_DANGEROUS_TAGS = new Set([
+  "script",
+  "iframe",
+  "object",
+  "embed",
+  "form",
+  "input",
+  "button",
+  "link",
+  "meta",
+  "style",
+  "base",
+]);
+
+function xmlSanitizeHtml(html) {
+  try {
+    const doc = new DOMParser().parseFromString(
+      "<body>" + String(html ?? "") + "</body>",
+      "text/html",
+    );
+    const body = doc.body;
+    if (!body) return "";
+    // Удаляем опасные теги целиком.
+    for (const tag of _XML_DANGEROUS_TAGS) {
+      let el;
+      while ((el = body.querySelector(tag))) el.remove();
+    }
+    // Чистим опасные атрибуты (on*, javascript:/data: в href/src).
+    const all = body.querySelectorAll("*");
+    for (const el of all) {
+      for (const attr of [...el.attributes]) {
+        const n = attr.name.toLowerCase();
+        const v = String(attr.value || "")
+          .trim()
+          .toLowerCase();
+        if (n.startsWith("on")) el.removeAttribute(attr.name);
+        else if (
+          (n === "href" || n === "src" || n === "xlink:href") &&
+          (v.startsWith("javascript:") || v.startsWith("data:"))
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+    return body.innerHTML;
+  } catch {
+    // Если sanitization упал — возвращаем исходный html (не ломаем рендер).
+    return String(html ?? "");
+  }
+}
+
 function xmlParseXml(xmlString) {
   let doc;
   try {
@@ -948,5 +999,10 @@ function xmlParseXml(xmlString) {
 
   const l = xmlParseLayout(xmlString);
   if (!l.ok) return l;
-  return { ...l, kind: "layout" };
+  // Прогоняем собранный HTML через sanitizer перед возвратом.
+  return { ...l, kind: "layout", html: xmlSanitizeHtml(l.html) };
 }
+
+// Экспорт для тестов (M6): malformed XML не должен давать markup.
+window.xmlParseXml = xmlParseXml;
+window.xmlSanitizeHtml = xmlSanitizeHtml;

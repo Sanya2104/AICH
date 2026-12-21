@@ -113,7 +113,10 @@ function getChatAttachments() {
 
   for (const path of [...manualChatAttachments]) {
     if (seen.has(path)) continue;
-    const tab = openTabs.find((t) => t.path === path && t.kind !== "image");
+    // Учитываем root при поиске вкладки.
+    const tab = openTabs.find(
+      (t) => t.root === currentRoot && t.path === path && t.kind !== "image",
+    );
     if (!tab) continue;
     let content = tab.content || "";
     if (path === activeFile && typeof getEditorValue === "function") {

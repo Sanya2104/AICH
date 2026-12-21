@@ -24,6 +24,35 @@ function saveSessions(sessions) {
   }
 }
 
+// История сессий и состояние хранятся в localStorage без
+// шифрования. Даём пользователю явную очистку данных.
+async function clearAppData() {
+  const ok = await showConfirm(
+    "Очистить сохранённые данные?\n\n" +
+      "Будут удалены:\n" +
+      "• история всех сессий чата (aich.sessions.v1)\n" +
+      "• сохранённое состояние приложения (aich.state.v1)\n\n" +
+      "Настройки ИИ, тема и пути останутся. Действие необратимо.",
+    { type: "error", title: "Очистка данных" },
+  );
+  if (!ok) return;
+  try {
+    localStorage.removeItem(SESSIONS_KEY);
+    localStorage.removeItem("aich.state.v1");
+  } catch (e) {
+    console.warn("clearAppData:", e);
+  }
+  // Сбрасываем текущее состояние в памяти и перерисовываем UI.
+  chatHistory.length = 0;
+  currentSessionId = "";
+  editingMessageIdx = -1;
+  ensureCurrentSession();
+  renderChat();
+  renderSessionsList();
+  saveState();
+  await showAlert("Данные очищены.");
+}
+
 function createSession(name = "Новый чат") {
   const id = "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6);
   const session = {
@@ -54,10 +83,14 @@ function saveCurrentChat() {
   const s = sessions.find((x) => x.id === currentSessionId);
   if (!s) return;
   s.messages = chatHistory.slice();
+
   // Ограничиваем размер сессии (защита от переполнения localStorage).
-  // Старые сообщения обрезаются, свежие — сохраняются.
   if (s.messages.length > MAX_MESSAGES_PER_SESSION) {
-    s.messages = s.messages.slice(-MAX_MESSAGES_PER_SESSION);
+    let cut = s.messages.length - MAX_MESSAGES_PER_SESSION;
+    while (cut < s.messages.length && s.messages[cut].role !== "user") {
+      cut++;
+    }
+    s.messages = s.messages.slice(cut);
   }
   s.updatedAt = Date.now();
   if (!s.name || s.name === "Новый чат") {
@@ -73,3 +106,5 @@ function loadSessionMessages(id) {
   const s = sessions.find((x) => x.id === id);
   return s ? s.messages : [];
 }
+
+window.clearAppData = clearAppData;

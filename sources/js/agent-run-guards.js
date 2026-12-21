@@ -1,48 +1,26 @@
 // sources/js/agent-run-guards.js
-// Защиты, лимиты и стратегии цикла агента:
-//   • hard limits (шаги / таймаут / серия ошибок)
-//   • пинки: «шаги без записи», «слишком много чтений», «застой»
-//   • loop detection по повторяющимся ключам действий
-//   • детектор зацикливания на кэше (question-задачи)
-//   • классификатор «модель отказывается» (isRefusalMessage)
-//
-// Все guard-функции принимают ctx (общее состояние runAgent) и возвращают
-// сигнал:
-//   "ok"       — можно продолжать выполнение шага
-//   "continue" — прервать текущую итерацию и перейти к следующей
-//   "stop"     — выйти из while-цикла (ctx.stopReason уже заполнен)
-// checkHardLimits возвращает true, если сработал лимит (аналог "stop").
-// isRefusalMessage — чистая функция без состояния.
+// Защиты, лимиты и стратегии цикла агента
 
-function isRefusalMessage(msg) {
+const REFUSAL_MARKERS = [
+  "я не могу выполнить",
+  "я не могу помочь",
+  "не могу это сделать",
+  "не могу этого сделать",
+  "отказываюсь выполнять",
+  "не в состоянии выполнить",
+  "мне запрещено",
+  "это нарушение",
+  "i cannot comply",
+  "i can't help with",
+  "i'm not able to",
+  "i must decline",
+];
+
+function isRefusalMessage(msg, ctx) {
+  // Если агент уже сделал успешные изменения/действия — не считаем ответ отказом.
+  if (ctx && Number(ctx.writesPerformed) > 0) return false;
   const lowerMsg = String(msg || "").toLowerCase();
-  return (
-    lowerMsg.includes("не могу") ||
-    lowerMsg.includes("пришлите") ||
-    lowerMsg.includes("нет доступа") ||
-    lowerMsg.includes("разрешите") ||
-    lowerMsg.includes("can't") ||
-    lowerMsg.includes("cannot") ||
-    lowerMsg.includes("не указана задача") ||
-    lowerMsg.includes("нет описания") ||
-    lowerMsg.includes("уточните") ||
-    lowerMsg.includes("не описана") ||
-    lowerMsg.includes("не знаю") ||
-    lowerMsg.includes("задачи нет") ||
-    lowerMsg.includes("предоставьте") ||
-    lowerMsg.includes("необходимо уточнить") ||
-    lowerMsg.includes("требуется больше") ||
-    lowerMsg.includes("не хватает данных") ||
-    lowerMsg.includes("я не вижу") ||
-    lowerMsg.includes("файлы не прикреплены") ||
-    lowerMsg.includes("нет файлов") ||
-    lowerMsg.includes("нужен доступ") ||
-    lowerMsg.includes("нужно больше информации") ||
-    lowerMsg.includes("дополнительную информацию") ||
-    lowerMsg.includes("недостаточно данных") ||
-    lowerMsg.includes("не имею возможности") ||
-    lowerMsg.includes("без доступа")
-  );
+  return REFUSAL_MARKERS.some((m) => lowerMsg.includes(m));
 }
 
 // Возвращает true, если нужно остановиться (ctx.stopReason уже записан).
@@ -174,10 +152,6 @@ function guardIdleStreak(ctx) {
 }
 
 function guardRepeatedFragments(ctx) {
-  // Порог 8 (MAX_FRAGMENT_READS) для всех задач. Раньше для question-задач
-  // было 3, но это приводило к раннему стопу после 3 чтений одного
-  // фрагмента (в т.ч. на первом же шаге нового сообщения, если счётчик
-  // восстанавливался из памяти сессии — см. фикс в agent-run.js).
   const threshold = ctx.MAX_FRAGMENT_READS;
   const repeatedFragments = Object.entries(ctx.fileReadCount).filter(
     ([_, c]) => c >= threshold,

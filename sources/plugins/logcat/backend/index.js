@@ -83,6 +83,76 @@ function commonAdbCandidates() {
   return list;
 }
 
+// Валидация явного пути к adb.
+// Если путь не прошёл — возвращаем null, и resolveAdbPath падёт с ошибкой.
+const _userSelectedAdbPaths = new Set();
+
+export function registerUserSelectedAdbPath(p) {
+  if (p) _userSelectedAdbPaths.add(path.resolve(String(p)));
+}
+
+async function validateAdbExplicitPath(exp) {
+  const full = path.resolve(exp);
+  const base = path.basename(full).toLowerCase();
+  const expectedName = adbBinaryName().toLowerCase();
+  if (base !== expectedName) {
+    throw new Error(
+      `Недопустимый путь к adb: имя файла должно быть "${expectedName}", получено "${base}".`,
+    );
+  }
+  // Явно выбранный пользователем путь (через диалог) — доверяем.
+  if (_userSelectedAdbPaths.has(full)) {
+    if (await fileExists(full)) return full;
+  }
+  // Доверенные каталоги: Android SDK + PATH.
+  const trustedDirs = [];
+  for (const envName of ["ANDROID_HOME", "ANDROID_SDK_ROOT"]) {
+    const v = process.env[envName];
+    if (v) trustedDirs.push(path.resolve(v));
+  }
+  if (process.platform === "win32") {
+    const localAppData =
+      process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    trustedDirs.push(path.resolve(localAppData, "Android", "Sdk"));
+    trustedDirs.push(
+      path.resolve(os.homedir(), "AppData", "Local", "Android", "Sdk"),
+    );
+    const pf = process.env.ProgramFiles || "C:\\Program Files";
+    const pfx = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+    trustedDirs.push(path.resolve(pf, "Android"));
+    trustedDirs.push(path.resolve(pfx, "Android"));
+  } else if (process.platform === "darwin") {
+    trustedDirs.push(
+      path.resolve(os.homedir(), "Library", "Android", "sdk"),
+      "/usr/local/bin",
+      "/opt/homebrew/bin",
+    );
+  } else {
+    trustedDirs.push(
+      path.resolve(os.homedir(), "Android", "Sdk"),
+      "/usr/local/bin",
+      "/usr/bin",
+      "/opt/android-sdk",
+      "/snap/bin",
+    );
+  }
+  // PATH-каталоги.
+  const pathEnv = process.env.PATH || "";
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (dir) trustedDirs.push(path.resolve(dir));
+  }
+  for (const dir of trustedDirs) {
+    if (full.startsWith(dir + path.sep) || full === dir) {
+      if (await fileExists(full)) return full;
+    }
+  }
+  throw new Error(
+    `Путь к adb вне доверенных каталогов: ${full}\n` +
+      `Разрешены только Android SDK, каталоги из PATH и пути, выбранные через диалог.\n` +
+      `Проверьте «Настройки → Android» (поле «Путь к adb»).`,
+  );
+}
+
 async function resolveAdbPath(explicitPath) {
   const exp = String(explicitPath || "").trim();
 
@@ -93,20 +163,10 @@ async function resolveAdbPath(explicitPath) {
   if (_adbPathCache) return _adbPathCache;
 
   if (exp) {
-    if (await fileExists(exp)) {
-      _adbPathCache = exp;
-      return exp;
-    }
-    if (process.platform === "win32" && !/\.exe$/i.test(exp)) {
-      if (await fileExists(exp + ".exe")) {
-        _adbPathCache = exp + ".exe";
-        return _adbPathCache;
-      }
-    }
-    throw new Error(
-      `Указанный путь к adb не существует: ${exp}\n` +
-        `Проверьте «Настройки → Android» (поле «Путь к adb»).`,
-    );
+    // Валидация явного пути к adb.
+    const validated = await validateAdbExplicitPath(exp);
+    _adbPathCache = validated;
+    return validated;
   }
 
   for (const c of commonAdbCandidates()) {
@@ -377,6 +437,14 @@ export default {
       return await restartAdbServer({
         adbPath: payload && payload.adbPath,
       });
+    },
+    // Регистрация пути к adb, выбранного через диалог.
+    // Вызывается фронтом ТОЛЬКО после успешного pick-file.
+    "logcat-register-adb-path": async (payload) => {
+      const p = String((payload && payload.path) || "").trim();
+      if (!p) throw new Error("Пустой путь");
+      registerUserSelectedAdbPath(p);
+      return { registered: true };
     },
   },
 };

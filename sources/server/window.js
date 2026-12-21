@@ -5,6 +5,7 @@ import { Application, Theme } from "@webviewjs/webview";
 import path from "path";
 import { fileURLToPath } from "url";
 import { readFile } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 
 import { parseIco } from "./icon.js";
@@ -62,6 +63,22 @@ export async function createApp() {
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });
     }
+    // realpath-проверка для app:// протокола.
+    try {
+      const realResolved = await realpath(resolved);
+      const realAppRoot = await realpath(appRoot);
+      if (
+        !realResolved.startsWith(realAppRoot + path.sep) &&
+        realResolved !== realAppRoot
+      ) {
+        return new Response("Forbidden: symlink escape", {
+          status: 403,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
+      }
+    } catch {
+      // Файл не существует — 404 ниже.
+    }
     try {
       let data = await readFile(resolved);
       const ext = path.extname(resolved).toLowerCase();
@@ -106,9 +123,11 @@ export async function createApp() {
     }
   });
 
+  // devtools включаются ТОЛЬКО под env-флагом AICH_DEVTOOLS=1.
+  const devtoolsEnabled = process.env.AICH_DEVTOOLS === "1";
   const webview = win.createWebview({
     url: "about:blank",
-    enableDevtools: true,
+    enableDevtools: devtoolsEnabled,
   });
 
   try {

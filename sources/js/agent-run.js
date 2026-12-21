@@ -263,6 +263,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
     sameContentNudgeUsed: false,
     totalReads: 0,
     duplicateReadStreak: 0,
+    duplicateReadAutoUnblocks: 0,
     cachedDuplicateReadsTotal: 0,
     stepsWithoutWrite: 0,
     retryByKey: {},
@@ -534,7 +535,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
       if (toolAction.action === "done") {
         const emptyMessage = !String(toolAction.message || "").trim();
-        const isRefusal = isRefusalMessage(toolAction.message);
+        const isRefusal = isRefusalMessage(toolAction.message, ctx);
 
         if (
           isRefusal &&
@@ -909,17 +910,34 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               null,
               errText,
             );
-            updateAgentLog(
-              `🔒 Агент ${ctx.duplicateReadStreak} раз(а) хочет перечитать «${targetPath}». Спрашиваю разрешение…`,
-            );
-            const ok = await showConfirm(
-              `Агент уже ${ctx.duplicateReadStreak} раз(а) подряд пытается прочитать файл «${targetPath}», ` +
-                `который ранее был прочитан в этой сессии.\n\n` +
-                `По умолчанию повторное чтение заблокировано, чтобы не тратить лимиты. ` +
-                `Но, вероятно, файл изменился, и модели нужно свежее содержимое.\n\n` +
-                `Разрешить перечитать «${targetPath}» один раз?`,
-              { type: "warning", title: "Повторное чтение" },
-            );
+
+            const autoUnblockLimit = 3;
+            const canAutoUnblock =
+              ctx.autoApprove &&
+              (ctx.duplicateReadAutoUnblocks || 0) < autoUnblockLimit;
+
+            let ok;
+            if (canAutoUnblock) {
+              ctx.duplicateReadAutoUnblocks =
+                (ctx.duplicateReadAutoUnblocks || 0) + 1;
+              ok = true;
+              updateAgentLog(
+                `🔓 Auto-режим: автоснятие блокировки перечитывания «${targetPath}» (${ctx.duplicateReadAutoUnblocks}/${autoUnblockLimit}).`,
+              );
+            } else {
+              updateAgentLog(
+                `🔒 Агент ${ctx.duplicateReadStreak} раз(а) хочет перечитать «${targetPath}». Спрашиваю разрешение…`,
+              );
+              ok = await showConfirm(
+                `Агент уже ${ctx.duplicateReadStreak} раз(а) подряд пытается прочитать файл «${targetPath}», ` +
+                  `который ранее был прочитан в этой сессии.\n\n` +
+                  `По умолчанию повторное чтение заблокировано, чтобы не тратить лимиты. ` +
+                  `Но, вероятно, файл изменился, и модели нужно свежее содержимое.\n\n` +
+                  `Разрешить перечитать «${targetPath}» один раз?`,
+                { type: "warning", title: "Повторное чтение" },
+              );
+            }
+
             if (ok) {
               const prefix = targetPath + ":";
               for (const k of [...ctx.readFragments]) {
@@ -936,9 +954,12 @@ async function runAgent(task, preferredProvider, resumeState = null) {
               );
               ctx.history.push({
                 role: "user",
-                content: `✅ Пользователь разрешил перечитать «${targetPath}». Блокировка снята, выполняй read_file снова.`,
+                content: canAutoUnblock
+                  ? `✅ Auto-режим: блокировка перечитывания «${targetPath}» снята автоматически. Выполняй read_file снова.`
+                  : `✅ Пользователь разрешил перечитать «${targetPath}». Блокировка снята, выполняй read_file снова.`,
               });
-              updateAgentLog(`✅ Пользователь разрешил перечитать.`);
+              if (!canAutoUnblock)
+                updateAgentLog(`✅ Пользователь разрешил перечитать.`);
               if (ctx.step > 0) ctx.step--;
               continue;
             } else {
@@ -1035,7 +1056,10 @@ async function runAgent(task, preferredProvider, resumeState = null) {
       }
 
       if (isWriteAction(toolAction) && toolAction.path) {
-        const tabIdx = openTabs.findIndex((t) => t.path === toolAction.path);
+        // Учитываем root, чтобы не обновить чужую вкладку с тем же именем.
+        const tabIdx = openTabs.findIndex(
+          (t) => t.root === currentRoot && t.path === toolAction.path,
+        );
         if (tabIdx >= 0) {
           const tab = openTabs[tabIdx];
           const wasActive = tabIdx === activeTabIndex;

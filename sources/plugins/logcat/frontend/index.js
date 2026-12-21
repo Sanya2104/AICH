@@ -567,6 +567,14 @@ function renderLogcatSettingsSection(root) {
       input.value = p;
       window.ideSettings.adbPath = p;
       if (typeof saveIdeSettings === "function") saveIdeSettings();
+      // Регистрируем путь, выбранный через диалог,
+      // как доверенный для запуска adb. Backend принимает только пути
+      // из доверенных каталогов или явно выбранные через диалог.
+      try {
+        await window.ipcCall("logcat-register-adb-path", { path: p });
+      } catch (e) {
+        console.warn("[logcat] register adb path:", e);
+      }
     } catch (e) {
       showAlert("Ошибка: " + (e.message || e));
     }

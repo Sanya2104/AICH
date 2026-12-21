@@ -187,7 +187,10 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
       name.className = "name";
       name.textContent = child.name;
       li.appendChild(name);
-      const tab = openTabs.find((t) => t.root && t.path === child.path);
+      // Учитываем root при поиске вкладки.
+      const tab = openTabs.find(
+        (t) => t.root === currentRoot && t.path === child.path,
+      );
       if (tab && tab.isDirty) {
         const dirtyEl = document.createElement("span");
         dirtyEl.className = "dirty-marker";

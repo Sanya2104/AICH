@@ -4,13 +4,15 @@
 
 function renderSessionsList() {
   if (!sessionsListEl) return;
-  const sessions = loadSessions().map(s => {
-    // ensure each session has its own cache object
-    if (!s.cache) {
-      s.cache = {};
-    }
-    return s;
-  }).sort((a, b) => b.updatedAt - a.updatedAt);
+  const sessions = loadSessions()
+    .map((s) => {
+      // ensure each session has its own cache object
+      if (!s.cache) {
+        s.cache = {};
+      }
+      return s;
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt);
   sessionsListEl.innerHTML = "";
   if (!sessions.length) {
     sessionsListEl.innerHTML = '<div class="sessions-empty">Нет сессий</div>';
@@ -104,8 +106,12 @@ async function deleteSession(id) {
 
   if (id === currentSessionId) {
     if (filtered.length > 0) {
-      // Переключаемся на другую существующую сессию
-      currentSessionId = filtered[0].id;
+      // Раньше выбиралась filtered[0] (первая в списке), а не
+      // свежая сессия. Теперь — максимальная по updatedAt.
+      const next = filtered.reduce((best, x) =>
+        (x.updatedAt || 0) > (best.updatedAt || 0) ? x : best,
+      );
+      currentSessionId = next.id;
       const messages = loadSessionMessages(currentSessionId);
       chatHistory.length = 0;
       for (const m of messages) chatHistory.push(m);

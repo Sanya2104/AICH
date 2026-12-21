@@ -1,9 +1,8 @@
 // sources/js/cm-theme.js
 // Темы CodeMirror (VS Code Dark+ и светлая) + функция makeTheme.
 
-import { EditorView } from "@codemirror/view";
-import { HighlightStyle } from "@codemirror/language";
-import { tags as t } from "@lezer/highlight";
+import { EditorView, HighlightStyle } from "./vendor/codemirror-bundle.js";
+import { tags as t } from "./vendor/codemirror-bundle.js";
 
 export const vsCodeHighlight = HighlightStyle.define([
   { tag: t.comment, color: "#7ea86c", fontStyle: "italic" },

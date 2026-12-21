@@ -115,11 +115,11 @@ async function regenerateMessage(idx) {
       return;
     }
     const between = chatHistory.slice(userIdx + 1, idx);
-    const isAgentTurn =
-      between.some((m) => m && m.kind === "agent-action") ||
-      (typeof isAgentEnabled === "function" && isAgentEnabled());
+    // Режим определяется по фактическим действиям в истории,
+    // а НЕ по текущему agentMode (иначе ask-ответы становятся агентскими)
+    const resolvedMode = resolveContextMode(null, between);
     ctx = {
-      mode: isAgentTurn ? "agent" : "ask",
+      mode: resolvedMode,
       prompt: promptText,
       root: currentRoot,
       preferredProvider: null,

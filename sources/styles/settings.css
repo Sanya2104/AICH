@@ -275,6 +275,38 @@
   cursor: not-allowed;
 }
 
+/* Кнопка очистки данных (Приватность). */
+.ide-settings-clear-btn {
+  padding: 8px 14px;
+  background: #3a2020;
+  color: #f0b0b0;
+  border: 1px solid #6a3030;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  font-family: "Segoe UI", sans-serif;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+.ide-settings-clear-btn:hover {
+  background: #5a2828;
+  color: #ffd0d0;
+  border-color: #8a4040;
+}
+
+html[data-theme="light"] .ide-settings-clear-btn {
+  background: #f5e0e0;
+  color: #8a2020;
+  border-color: #d0a0a0;
+}
+html[data-theme="light"] .ide-settings-clear-btn:hover {
+  background: #eccccc;
+  color: #6a1010;
+  border-color: #c08080;
+}
+
 html[data-theme="light"] .ide-settings-inline-btn {
   background: #e8e8e8;
   color: #222;

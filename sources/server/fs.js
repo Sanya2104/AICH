@@ -4,6 +4,7 @@
 // чтение изображений, операции с абсолютными путями (Открыть файл…).
 
 import path from "path";
+import { statSync, realpathSync } from "node:fs";
 import {
   readFile,
   readdir,
@@ -57,7 +58,7 @@ export async function loadAiIgnoreMatcher(root) {
     const hasSlash = p.includes("/");
     const escaped = p.replace(/[.+^${}()|[\]\\]/g, "\\$&");
 
-    // ФИКС №8: корректная обработка **
+    // Корректная обработка **
     const withGlobs = escaped
       .replace(/\*\//g, "(?:[^/]+/)*") // **/ -> любой уровень каталогов
       .replace(/\*\*/g, ".*") // оставшиеся **
@@ -125,7 +126,7 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
         ...(await walkDir(full, root, depth + 1, counter, isIgnored, visited)),
       );
     } else if (entry.isSymbolicLink()) {
-      // ФИКС №10: обработка symlink'ов
+      // Обработка symlink'ов
       const realStat = await stat(full).catch(() => null);
       if (!realStat) continue;
 
@@ -183,11 +184,33 @@ export async function listFiles(root) {
   return list;
 }
 
+// realpath-валидация в resolveInsideRoot.
 export function resolveInsideRoot(root, relPath) {
   const rootResolved = path.resolve(root);
   const full = path.resolve(rootResolved, relPath || ".");
   if (!full.startsWith(rootResolved + path.sep) && full !== rootResolved)
     throw new Error("Путь вне выбранной папки");
+  // realpath-проверка: если путь существует (или его родитель существует),
+  // проверяем, что реальное место не выходит за root.
+  // Для несуществующих путей (создание новых файлов) проверяем родителя.
+  let checkTarget = full;
+  try {
+    statSync(full);
+  } catch {
+    // Путь не существует — проверяем родителя, если он существует.
+    const parent = path.dirname(full);
+    try {
+      statSync(parent);
+      checkTarget = parent;
+    } catch {
+      // Родитель тоже не существует — lexically OK, создадим позже.
+      return full;
+    }
+  }
+  const real = realpathSync(checkTarget);
+  if (!real.startsWith(rootResolved + path.sep) && real !== rootResolved) {
+    throw new Error("Симлинк ведёт за пределы выбранной папки");
+  }
   return full;
 }
 
@@ -209,7 +232,7 @@ export async function readFileInRoot(root, relPath) {
 export async function writeFileInRoot(root, relPath, content) {
   const fullPath = resolveInsideRoot(root, relPath);
   const data = String(content ?? "");
-  // ФИКС №2: проверка размера в байтах, а не в символах.
+  // Проверка размера в байтах, а не в символах.
   const byteLen = Buffer.byteLength(data, "utf-8");
   if (byteLen > MAX_SAVE_BYTES) {
     throw new Error(
@@ -262,20 +285,44 @@ export async function readImageInRoot(root, relPath) {
 }
 
 // ─── Абсолютные пути (Открыть файл…, внешние вкладки) ───
-// ФИКС №1: whitelist абсолютных путей, полученных через pickFile.
+// whitelist абсолютных путей, полученных ТОЛЬКО
+// через реальный диалог выбора файла (pickFile). Публичный IPC
+// register-allowed-path удалён; realpath-валидация симлинков добавлена.
 const allowedAbsolutePaths = new Set();
 
 export function registerAllowedPath(p) {
   if (p) allowedAbsolutePaths.add(path.resolve(p));
 }
 
-export async function readFileAbsolute(absPath) {
+// realpath-валидация для абсолютных путей.
+// Проверка, что путь действительно существует и не является symlink'ом,
+// выходящим за разрешённые границы.
+async function validateAbsolutePath(absPath) {
   const p = String(absPath || "").trim();
   if (!p) throw new Error("Пустой путь");
   const full = path.resolve(p);
   if (!allowedAbsolutePaths.has(full)) {
     throw new Error("Доступ запрещён. Файл не был выбран через диалог.");
   }
+  try {
+    const real = await realpath(full);
+    if (real !== full) {
+      // Путь — симлинк; проверяем, что цель тоже в whitelist.
+      if (!allowedAbsolutePaths.has(real)) {
+        throw new Error("Симлинк ведёт на неразрешённый путь");
+      }
+    }
+  } catch (e) {
+    if (e.code === "ENOENT") {
+      throw new Error("Файл не существует");
+    }
+    throw e;
+  }
+  return full;
+}
+
+export async function readFileAbsolute(absPath) {
+  const full = await validateAbsolutePath(absPath);
   const ext = path.extname(full).toLowerCase();
   if (BINARY_EXTENSIONS.has(ext)) {
     throw new Error(`Файл — бинарный (${ext}), не читается как текст.`);
@@ -288,12 +335,7 @@ export async function readFileAbsolute(absPath) {
 }
 
 export async function readImageAbsolute(absPath) {
-  const p = String(absPath || "").trim();
-  if (!p) throw new Error("Пустой путь");
-  const full = path.resolve(p);
-  if (!allowedAbsolutePaths.has(full)) {
-    throw new Error("Доступ запрещён. Файл не был выбран через диалог.");
-  }
+  const full = await validateAbsolutePath(absPath);
   const ext = path.extname(full).toLowerCase();
   const mime = IMAGE_MIME[ext];
   if (!mime) {
@@ -315,12 +357,7 @@ export async function readImageAbsolute(absPath) {
 }
 
 export async function writeFileAbsolute(absPath, content) {
-  const p = String(absPath || "").trim();
-  if (!p) throw new Error("Пустой путь");
-  const full = path.resolve(p);
-  if (!allowedAbsolutePaths.has(full)) {
-    throw new Error("Доступ запрещён. Файл не был выбран через диалог.");
-  }
+  const full = await validateAbsolutePath(absPath);
   const data = String(content ?? "");
   const byteLen = Buffer.byteLength(data, "utf-8");
   if (byteLen > MAX_SAVE_BYTES) {
@@ -384,7 +421,7 @@ export async function fsCreateFileInRoot(root, relPath, content = "") {
   await assertNotRoot(root, full);
   await assertParentExists(full);
   await assertNotExists(full, "Файл");
-  // ФИКС №9: атомарное создание через flag: 'wx' (защита от TOCTOU).
+  // Атомарное создание через flag: 'wx' (защита от TOCTOU).
   try {
     await writeFile(full, String(content ?? ""), {
       encoding: "utf-8",

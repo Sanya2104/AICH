@@ -6,7 +6,7 @@
 
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readdir, readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat, realpath } from "node:fs/promises";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PLUGINS_DIR = path.resolve(__dirname, "..", "plugins");
@@ -119,6 +119,16 @@ export async function readPluginFile(relPath) {
   const full = path.resolve(PLUGINS_DIR, relPath);
   if (!full.startsWith(PLUGINS_DIR + path.sep) && full !== PLUGINS_DIR) {
     throw new Error("Path outside plugins directory");
+  }
+  // realpath-проверка. Лексический prefix-check НЕ защищает
+  // от симлинков внутри PLUGINS_DIR, ведущих наружу (чужой код/файлы).
+  const realFull = await realpath(full);
+  const realPluginsDir = await realpath(PLUGINS_DIR);
+  if (
+    !realFull.startsWith(realPluginsDir + path.sep) &&
+    realFull !== realPluginsDir
+  ) {
+    throw new Error("Symlink escape from plugins directory");
   }
   const s = await stat(full);
   if (!s.isFile()) throw new Error("Not a file");

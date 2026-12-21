@@ -191,26 +191,16 @@ async function restoreSession() {
 
   const cursorMap = new Map();
   for (const t of wantedTabs) {
+    // Ключ курсора — root + "::" + path.
     if (t && t.path && typeof t.cursor === "number") {
-      cursorMap.set(t.path, t.cursor);
+      cursorMap.set((t.root || "") + "::" + t.path, t.cursor);
     }
   }
 
   for (const t of wantedTabs) {
     if (!t || !t.path) continue;
     if (t.root === null) {
-      try {
-        if (typeof openExternalFile === "function") {
-          try {
-            await window.ipcCall("register-allowed-path", { path: t.path });
-          } catch (e) {
-            console.warn("register-allowed-path:", e);
-          }
-          await openExternalFile(t.path);
-        }
-      } catch (e) {
-        console.warn("Restore external tab:", e);
-      }
+      // Внешние файлы НЕ восстанавливаются автоматически.
       continue;
     }
     if (!saved.currentRoot) continue;
@@ -222,11 +212,15 @@ async function restoreSession() {
   }
 
   for (const tab of openTabs) {
-    if (cursorMap.has(tab.path)) tab.cursor = cursorMap.get(tab.path);
+    const ck = (tab.root || "") + "::" + tab.path;
+    if (cursorMap.has(ck)) tab.cursor = cursorMap.get(ck);
   }
 
   if (saved.activeFile) {
-    const idx = openTabs.findIndex((x) => x.path === saved.activeFile);
+    // Учитываем root при поиске вкладки.
+    const idx = openTabs.findIndex(
+      (x) => x.root === saved.currentRoot && x.path === saved.activeFile,
+    );
     if (idx >= 0) {
       activeTabIndex = idx;
       restoreTabState(idx);
