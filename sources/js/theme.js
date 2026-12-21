@@ -1,41 +1,70 @@
 // sources/js/theme.js
 // Управление темой оформления: dark / light / system.
 
-const WINDOW_BG = {
-  dark: { r: 30, g: 30, b: 30, a: 255 },
-  light: { r: 255, g: 255, b: 255, a: 255 },
-};
-
-const TITLEBAR_COLOR = {
-  dark: { r: 37, g: 37, b: 38, br: 26, bg: 26, bb: 26, dark: true },
-  light: { r: 243, g: 243, b: 243, br: 208, bg: 208, bb: 208, dark: false },
-};
+function _parseCssColor(str) {
+  if (!str) return null;
+  const m = str.match(/rgba?\(([^)]+)\)/);
+  if (!m) return null;
+  const parts = m[1].split(",").map((s) => parseFloat(s.trim()));
+  if (parts.length < 3) return null;
+  return {
+    r: parts[0],
+    g: parts[1],
+    b: parts[2],
+    a: parts.length > 3 ? parts[3] : 1,
+  };
+}
 
 function _syncWindowChrome(effective) {
-  const bg = WINDOW_BG[effective] || WINDOW_BG.dark;
-  const tb = TITLEBAR_COLOR[effective] || TITLEBAR_COLOR.dark;
-  const fn =
-    typeof window !== "undefined" && typeof window.ipcCall === "function"
-      ? window.ipcCall
-      : null;
-  if (!fn) return;
+  try {
+    const fn =
+      typeof window !== "undefined" && typeof window.ipcCall === "function"
+        ? window.ipcCall
+        : null;
+    if (!fn) return;
 
-  const call = (action, payload) => {
-    try {
-      const p = fn(action, payload);
-      if (p && typeof p.then === "function") {
-        p.then((res) => {
-          if (res && res.ok === false)
-            console.warn(`[theme] ${action}:`, res.data);
-        }).catch((e) => console.warn(`[theme] ${action}:`, e));
-      }
-    } catch (e) {
-      console.warn(`[theme] ${action}:`, e);
+    const bodyStyle = getComputedStyle(document.body);
+    const topbar = document.querySelector(".topbar");
+    const topStyle = topbar ? getComputedStyle(topbar) : bodyStyle;
+
+    const bg =
+      _parseCssColor(bodyStyle.backgroundColor) ||
+      (effective === "light"
+        ? { r: 255, g: 255, b: 255, a: 1 }
+        : { r: 30, g: 30, b: 30, a: 1 });
+    const tbBg = _parseCssColor(topStyle.backgroundColor) || bg;
+    const tbBorder = _parseCssColor(topStyle.borderBottomColor) || tbBg;
+
+    const payload = {
+      bg: {
+        r: Math.round(bg.r),
+        g: Math.round(bg.g),
+        b: Math.round(bg.b),
+        a: Math.round((bg.a ?? 1) * 255),
+      },
+      titlebar: {
+        r: Math.round(tbBg.r),
+        g: Math.round(tbBg.g),
+        b: Math.round(tbBg.b),
+        br: Math.round(tbBorder.r),
+        bg: Math.round(tbBorder.g),
+        bb: Math.round(tbBorder.b),
+        dark: effective === "dark",
+      },
+      theme: effective,
+    };
+
+    const p = fn("set-window-chrome", payload);
+    if (p && typeof p.then === "function") {
+      p.then((res) => {
+        if (res && res.ok === false) {
+          console.warn("[theme] set-window-chrome:", res.data);
+        }
+      }).catch((e) => console.warn("[theme] set-window-chrome:", e));
     }
-  };
-
-  call("set-window-bg", bg);
-  call("set-window-titlebar-color", tb);
+  } catch (e) {
+    console.warn("[theme] set-window-chrome:", e);
+  }
 }
 
 function _themeMedia() {

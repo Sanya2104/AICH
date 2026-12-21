@@ -14,6 +14,7 @@ import {
   RUN_SHELL_BLOCKED_RE,
 } from "./config.js";
 import { AI_MODELS } from "../ai-models/index.js";
+import { CORE_ACTIONS } from "./ipc.js";
 import {
   listFiles,
   resolveInsideRoot,
@@ -628,44 +629,6 @@ async function checkPlugins(r) {
     missing.slice(0, 5).join(", "),
   );
 
-  const CORE_ACTIONS = new Set([
-    "pick-folder",
-    "pick-file",
-    "close-app",
-    "set-window-bg",
-    "set-window-titlebar-color",
-    "register-allowed-path",
-    "list-files",
-    "read-file",
-    "read-image",
-    "read-absolute-file",
-    "read-absolute-image",
-    "save-absolute-file",
-    "save-file",
-    "fs-mkdir",
-    "fs-create-file",
-    "fs-rename",
-    "fs-delete",
-    "fs-copy",
-    "watch-project",
-    "unwatch-project",
-    "summarize-chat",
-    "is-self-edit",
-    "restart-app",
-    "ask-ai",
-    "analyze-project",
-    "analyze-project-full",
-    "cancel-analysis",
-    "agent-step",
-    "agent-execute",
-    "selftest",
-    "providers-status",
-    "providers-ping",
-    "ai-logs-get",
-    "ai-logs-clear",
-    "plugins-list",
-    "plugin-file",
-  ]);
   const collisions = [];
   for (const m of manifests) {
     for (const act of m.ipcActions || []) {

@@ -1,0 +1,94 @@
+/* sources/styles/splash.css
+   Splash-экран и плавный переход splash → app.
+   Подключается последним в <head> (после themes.css), чтобы правила
+   для .app гарантированно выигрывали каскад у main.css/layout.css. */
+
+/* --- Splash --- */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  font-family: "Segoe UI", sans-serif;
+  background: #1e1e1e;
+  color: #eee;
+  opacity: 1;
+  transition: opacity 0.26s ease;
+  will-change: opacity;
+}
+html[data-theme="light"] #splash {
+  background: #ffffff;
+  color: #1f2328;
+}
+#splash.splash-hide {
+  opacity: 0;
+  pointer-events: none;
+}
+
+#splash .splash-logo {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  display: block;
+  animation: splash-pulse 1.6s ease-in-out infinite;
+}
+#splash .splash-title {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: #ccc;
+}
+html[data-theme="light"] #splash .splash-title {
+  color: #333;
+}
+#splash .splash-spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid #333;
+  border-top-color: #0e639c;
+  border-radius: 50%;
+  animation: splash-spin 0.8s linear infinite;
+}
+html[data-theme="light"] #splash .splash-spinner {
+  border-color: #d0d0d0;
+  border-top-color: #0969da;
+}
+
+@keyframes splash-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes splash-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.85;
+  }
+}
+
+/* --- Плавный переход splash → app ---
+   body.splash-active ставится в HTML при парсинге, поэтому на первой
+   отрисовке .app уже чуть приглушён — без вспышки. boot.js снимает
+   класс, .app плавно «проявляется» синхронно с уходом splash. */
+.app {
+  transition: opacity 0.26s ease;
+}
+body.splash-active > .app {
+  opacity: 0.88;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #splash,
+  .app {
+    transition: none !important;
+  }
+}

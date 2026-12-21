@@ -14,6 +14,7 @@
     <link rel="stylesheet" href="sources/styles/modals.css?v=9" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=5" />
     <link rel="stylesheet" href="sources/styles/themes.css?v=19" />
+    <link rel="stylesheet" href="sources/styles/splash.css?v=1" />
 
     <script type="importmap">
       {
@@ -30,10 +31,10 @@
           "@codemirror/lang-css": "https://esm.sh/@codemirror/lang-css@6.3.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
           "@codemirror/lang-json": "https://esm.sh/@codemirror/lang-json@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
           "@codemirror/lang-python": "https://esm.sh/@codemirror/lang-python@6.1.6?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
-          "@codemirror/lang-java": "https://esm.sh/@codemirror/lang-java@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
-          "@codemirror/lang-cpp": "https://esm.sh/@codemirror/lang-cpp@6.0.2?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
-          "@codemirror/lang-rust": "https://esm.sh/@codemirror/lang-rust@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
-          "@codemirror/lang-go": "https://esm.sh/@codemirror/lang-go@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-java": "https://esm.sh/@codemirror/lang-java@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-cpp": "https://esm.sh/@codemirror/lang-cpp@6.0.2?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-rust": "https://esm.sh/@codemirror/lang-rust@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
+          "@codemirror/lang-go": "https://esm.sh/@codemirror/lang-go@6.0.1?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
           "@codemirror/lang-xml": "https://esm.sh/@codemirror/lang-xml@6.1.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
           "@codemirror/lang-markdown": "https://esm.sh/@codemirror/lang-markdown@6.3.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
           "@codemirror/lang-sql": "https://esm.sh/@codemirror/lang-sql@6.8.0?external=@codemirror/state,@codemirror/view,@codemirror/language,@codemirror/autocomplete,@lezer/common,@lezer/highlight",
@@ -45,7 +46,12 @@
       }
     </script>
   </head>
-  <body>
+  <body class="splash-active">
+    <div id="splash" role="status" aria-label="Загрузка приложения">
+      <img class="splash-logo" src="sources/images/icon.ico" alt="" />
+      <div class="splash-title">AICH</div>
+      <div class="splash-spinner" aria-hidden="true"></div>
+    </div>
     <div class="app">
       <header class="topbar">
         <div class="topbar-menus">
@@ -714,8 +720,8 @@
     <script src="sources/js/layout.js?v=11"></script>
     <script src="sources/js/ide-settings-core.js?v=3"></script>
     <script src="sources/js/ide-settings-ui.js?v=3"></script>
-    <script src="sources/js/theme.js?v=6"></script>
-    <script src="sources/js/boot.js?v=17"></script>
+    <script src="sources/js/theme.js?v=7"></script>
+    <script src="sources/js/boot.js?v=20"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=13"></script>
   </body>
 </html>

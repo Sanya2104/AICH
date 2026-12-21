@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 
 import { MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import { AI_MODELS } from "../ai-models/index.js";
-import { setTitleBarColor } from "./window.js";
+import { setTitleBarColor } from "./dwm.js";
 import { saveThemePreference } from "./theme-store.js";
 import {
   askAI,
@@ -239,14 +239,26 @@ function makePluginCtx(id, progress, appRoot) {
   };
 }
 
-// ═══════════════════════════════════════════════════════════════
-// Реестр встроенных IPC-действий
-// ═══════════════════════════════════════════════════════════════
-
 const ipcHandlers = new Map();
 
 function registerIpc(action, fn) {
   ipcHandlers.set(action, fn);
+}
+
+// Серверный reasoning-gate: при thinking=false не пересылаем reasoningDelta клиенту.
+function makeStreamOnDelta(progress, thinking) {
+  return (delta) => {
+    if (!delta) return;
+    if (
+      !thinking &&
+      Object.prototype.hasOwnProperty.call(delta, "reasoningDelta")
+    ) {
+      if (delta.contentDelta === undefined) return;
+      progress("stream", { contentDelta: delta.contentDelta });
+      return;
+    }
+    progress("stream", delta);
+  };
 }
 
 registerIpc("plugins-list", async () => {
@@ -271,40 +283,43 @@ registerIpc("close-app", async (_payload, ctx) => {
   return { __replied: true };
 });
 
-registerIpc("set-window-bg", async (payload, ctx) => {
+registerIpc("set-window-chrome", async (payload, ctx) => {
   const clamp = (v) => {
     const n = Math.round(Number(v));
     if (!Number.isFinite(n)) return 0;
     return Math.max(0, Math.min(255, n));
   };
-  const r = clamp(payload && payload.r);
-  const g = clamp(payload && payload.g);
-  const b = clamp(payload && payload.b);
-  const a = payload && payload.a != null ? clamp(payload.a) : 255;
-  const webview = ctx && ctx.webview;
-  if (!webview || typeof webview.setBackgroundColor !== "function") {
-    throw new Error("setBackgroundColor недоступен");
-  }
-  webview.setBackgroundColor(r, g, b, a);
-  return { ok: true, color: [r, g, b, a] };
-});
+  const bg = payload && payload.bg ? payload.bg : {};
+  const tb = payload && payload.titlebar ? payload.titlebar : {};
+  const r = clamp(bg.r);
+  const g = clamp(bg.g);
+  const b = clamp(bg.b);
+  const a = bg.a != null ? clamp(bg.a) : 255;
+  const dark = !!tb.dark;
+  const theme =
+    payload && payload.theme === "light"
+      ? "light"
+      : payload && payload.theme === "dark"
+        ? "dark"
+        : dark
+          ? "dark"
+          : "light";
 
-registerIpc("set-window-titlebar-color", async (payload, ctx) => {
-  const clamp = (v) => {
-    const n = Math.round(Number(v));
-    if (!Number.isFinite(n)) return 0;
-    return Math.max(0, Math.min(255, n));
-  };
-  const r = clamp(payload && payload.r);
-  const g = clamp(payload && payload.g);
-  const b = clamp(payload && payload.b);
-  const br = payload && payload.br != null ? clamp(payload.br) : r;
-  const bg = payload && payload.bg != null ? clamp(payload.bg) : g;
-  const bb = payload && payload.bb != null ? clamp(payload.bb) : b;
-  const dark = !!payload.dark;
-  await saveThemePreference(ctx.appRoot, dark ? "dark" : "light");
-  const info = await setTitleBarColor(r, g, b, br, bg, bb, dark);
-  return { ok: true, color: [r, g, b], border: [br, bg, bb], dark, info };
+  const webview = ctx && ctx.webview;
+  if (webview && typeof webview.setBackgroundColor === "function") {
+    webview.setBackgroundColor(r, g, b, a);
+  }
+  await saveThemePreference(ctx.appRoot, theme);
+  const info = await setTitleBarColor(
+    clamp(tb.r),
+    clamp(tb.g),
+    clamp(tb.b),
+    clamp(tb.br),
+    clamp(tb.bg),
+    clamp(tb.bb),
+    dark,
+  );
+  return { ok: true, bg: [r, g, b, a], titlebar: info, theme };
 });
 
 registerIpc("register-allowed-path", async (payload) => {
@@ -457,7 +472,9 @@ registerIpc("ask-ai", async (payload, ctx) => {
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
         stream,
-        onDelta: stream ? (delta) => ctx.progress("stream", delta) : null,
+        onDelta: stream
+          ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
+          : null,
         files: Array.isArray(payload.files) ? payload.files : null,
       },
     );
@@ -482,7 +499,9 @@ registerIpc("analyze-project", async (payload, ctx) => {
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
         stream,
-        onDelta: stream ? (delta) => ctx.progress("stream", delta) : null,
+        onDelta: stream
+          ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
+          : null,
       },
     );
   } finally {
@@ -506,7 +525,9 @@ registerIpc("analyze-project-full", async (payload, ctx) => {
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
         stream,
-        onDelta: stream ? (delta) => ctx.progress("stream", delta) : null,
+        onDelta: stream
+          ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
+          : null,
       },
     );
   } finally {
@@ -605,10 +626,6 @@ registerIpc("ai-logs-clear", async () => {
   return { cleared: true };
 });
 
-// ═══════════════════════════════════════════════════════════════
-// Диспетчер
-// ═══════════════════════════════════════════════════════════════
-
 async function processIpcMessage(req, webview, appRoot) {
   const { id, action, payload } = req;
 
@@ -693,3 +710,5 @@ export function registerIpcHandlers(webview, appRoot) {
     });
   });
 }
+
+export const CORE_ACTIONS = new Set(ipcHandlers.keys());
