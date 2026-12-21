@@ -1,7 +1,7 @@
 # HANDOFF — AICH
 
-> Актуально на: 2026-12-20
-> Последняя правка: фикс самопроверки (AI_MODELS вместо AI_PROVIDERS)
+> Актуально на: 2026-12-21
+> Последняя правка: тема/splash/DWM, центрирование окна, терминал (копирование + история)
 > Ветка: main
 
 ## 1. Что это за проект
@@ -63,22 +63,85 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 - **Самопроверка (`selftest.js`)** — реестр моделей берёт как
   `AI_MODELS` из `../ai-models/index.js` (не `AI_PROVIDERS` из
   `config.js`). `CORE_ACTIONS` в `checkPlugins` должен совпадать с
-  `ipc.js` (включая `register-allowed-path`).
+  `ipc.js` (включая `register-allowed-path`, `set-window-bg`,
+  `set-window-titlebar-color`).
+- **Тема между запусками** — `sources/server/theme-store.js`:
+  `readSavedTheme(appRoot)`, `saveThemePreference(appRoot, theme)`,
+  `injectThemeIntoHtml(html, themeName)`. Хранится в `.data/ui-theme.json`
+  (`{ theme: "dark" | "light" }`). `index.html` отдаётся протоколом
+  `app://` с инжектом `data-theme` в `<html>` до первой отрисовки —
+  вспышки темы нет; inline-скрипта в `index.html` нет.
+- **Сплэш и старт окна** — `window.js`: окно создаётся `visible:false`,
+  `win.setTheme(Theme.Dark/Light)`; webview — `url:"about:blank"`, сразу
+  `setBackgroundColor` и `setTheme`; затем `loadHtml(splash)` → `win.show()`
+  → через 200 мс `loadUrl("app://localhost/index.html?t=…")`.
+  `win.center()` до показа. Splash-цвета — `SPLASH_COLORS` (dark/light),
+  логотип — `icon.ico` как data-URL (fallback 🤖).
+- **`createApp()`** возвращает `{ app, webview, appRoot }` (без `win`);
+  `registerIpcHandlers(webview, appRoot)` — без `win`.
+- **Заголовок/рамка Windows (DWM)** — `window.js`: долгоживущий
+  PowerShell-воркер (`startPsWorker`, `WinDwmHelper`), HWND ищется по PID
+  через `EnumWindows` (кэшируется), команды через stdin; экспорт
+  `setTitleBarColor(r,g,b,br,bg,bb,dark)`. Атрибуты: 35 (`CAPTION_COLOR`),
+  34 (`BORDER_COLOR`), 20/19 (`USE_IMMERSIVE_DARK_MODE`). `#252526` на
+  Windows 11; на Windows 10 применится только системный тёмный/светлый.
+- **Синхронизация окна с темой** — `theme.js`: `WINDOW_BG` /
+  `TITLEBAR_COLOR` + `_syncWindowChrome(effective)` в `applyTheme()`;
+  шлёт IPC `set-window-bg` и `set-window-titlebar-color` (ошибки —
+  `console.warn`). `set-window-titlebar-color` дополнительно пишет
+  `saveThemePreference` (тема для следующего splash).
+- **Иконка** — `parseIco` в `window.js` поддерживает PNG-embedded ICO
+  (через `zlib.inflateSync` + `decodePngToRgba`) и BMP 32bpp; высота BMP
+  в ICO (`biHeight = 2 × высота`) определяется корректно.
+- **Терминал (плагин)** — `sources/plugins/terminal/frontend/{section.html,index.js,terminal.css}`;
+  `terminal.css` автономен (тёмная/светлая внутри). Кнопки в
+  `.terminal-actions`: История (`#terminalHistoryBtn`), Копировать
+  (`#terminalCopyBtn`), Очистить (`#terminalClearBtn`). Панель истории
+  `#terminalHistoryPanel` / `#terminalHistoryList`; клик по команде
+  вставляет в поле, `✕` удаляет, «Очистить всё» — всю историю; закрытие
+  по клику вне и Esc. История — `localStorage` `aich.terminalHistory.v1`
+  (до 100).
 
 ## 3. Архитектура (кратко)
 
 - `sources/server/` — backend: `fs.js`, `ai.js`, `ai-providers.js`,
   `ai-compat.js`, `agent.js`, `agent-tools.js`, `analysis.js`, `ipc.js`,
-  `selftest.js`, `window.js`.
+  `selftest.js`, `window.js`, `theme-store.js`.
 - `sources/ai-models/` — реестр: 14 файлов + `index.js`.
 - `sources/js/` — frontend (vanilla): `core-*`, `editor*`, `chat*`,
-  `agent*`, `sidebar`, `layout`, `shortcuts`, `ide-settings-*`.
-- `sources/plugins/` — плагины.
+  `agent*`, `sidebar`, `layout`, `shortcuts`, `ide-settings-*`, `theme.js`.
+- `sources/plugins/` — плагины (в т.ч. `terminal`).
 - IPC: `window.ipcCall(action, payload, opts)` ↔ `ipc.js`.
 - Агент: `agent-run.js` → `agent-ui.js` → `agent.js` → `agent-tools.js`.
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-21] **Терминал: копирование вывода и история команд** —
+  `sources/plugins/terminal/frontend/section.html` (кнопки
+  `#terminalCopyBtn`, `#terminalHistoryBtn`; панель `#terminalHistoryPanel`),
+  `frontend/index.js` (`copyTextToClipboard`, `copyTerminalOutput`,
+  `renderTerminalHistory`, `deleteTerminalHistoryItem`,
+  `clearAllTerminalHistory`, `toggleTerminalHistory`; закрытие по клику
+  вне/Esc), `frontend/terminal.css` (стили панели истории, светлая/тёмная).
+- [2026-12-21] **Центрирование окна** — `sources/server/window.js`
+  (`win.center()` перед `win.show()`).
+- [2026-12-21] **Сплэш-экран в теме + без вспышки темы при старте** —
+  `sources/server/theme-store.js` (новый), `sources/server/window.js`
+  (`SPLASH_COLORS`, `makeSplashHtml` с `icon.ico` data-URL;
+  `visible:false` → `loadHtml` → `show` → 200 мс → `loadUrl`; инъекция
+  `data-theme` в `index.html` в протоколе `app://`), `sources/server/ipc.js`
+  (`saveThemePreference`), `index.html` (inline-скрипт темы убран,
+  `theme.js?v=6`).
+- [2026-12-21] **Цвет заголовка/рамки окна под тему (DWM) и фон WebView2** —
+  `sources/server/window.js` (постоянный PowerShell-воркер `startPsWorker`,
+  экспорт `setTitleBarColor`), `sources/server/ipc.js` (`set-window-bg`,
+  `set-window-titlebar-color`), `sources/js/theme.js` (`_syncWindowChrome`,
+  `WINDOW_BG`, `TITLEBAR_COLOR`), `sources/server/selftest.js`
+  (`CORE_ACTIONS`), `index.js` (`registerIpcHandlers(webview, appRoot)` —
+  без `win`).
+- [2026-12-21] **Иконка окна** — `sources/server/window.js` (`parseIco`:
+  PNG-embedded ICO через `decodePngToRgba`/`zlib.inflateSync`, корректная
+  высота BMP 32bpp).
 - [2026-12-20] **Фикс самопроверки** — `selftest.js`: импорт
   `AI_MODELS` из `../ai-models/index.js` (было `AI_PROVIDERS` из
   `config.js` — после рефакторинга моделей такого экспорта нет,
@@ -152,24 +215,28 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 6. Индекс файлов
 
-| Путь                             | Описание                                                          | Примечание                                                                                              |
-| -------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `index.html`                     | Каркас приложения                                                 | `chat.css?v=31`, `themes.css?v=19`, `chat-render?v=12`, `chat-actions?v=10`, `send?v=16`                |
-| `sources/server/ai-compat.js`    | OpenAI-адаптер + `defineOpenAIModel` + stream                     |                                                                                                         |
-| `sources/server/ai-providers.js` | Провайдеры, `requestUrlStream`                                    |                                                                                                         |
-| `sources/server/ai.js`           | Fallback-цикл, `tryProviderStream`                                | стриминг только при `!thinking`; `reasoningDelta` эмитится всегда                                       |
-| `sources/server/analysis.js`     | Анализ проекта                                                    | финальный `callAI` — stream                                                                             |
-| `sources/server/ipc.js`          | IPC-роутер                                                        | `stream:true` → `progress("stream", delta)`                                                             |
-| `sources/server/selftest.js`     | Самопроверка (headless)                                           | `AI_MODELS` из реестра; `CORE_ACTIONS` синхронно с `ipc.js`                                             |
-| `sources/js/core-ipc.js`         | `ipcCall(action, payload, { onProgress })`                        |                                                                                                         |
-| `sources/js/send.js`             | `runChatRequest` + стриминг                                       | «печатающий» тик, reasoning-gate по `thinking`, `_revealedLen`                                          |
-| `sources/js/chat-render.js`      | `_renderPendingBlock`, `_makeStreamingCursor`, `_revealedContent` | `STREAM_RENDER_INTERVAL_MS=40`, `STREAM_REVEAL_CHARS=3`, курсор `\|`, без hljs в полёте, scroll `<pre>` |
-| `sources/js/chat-actions.js`     | regenerate (streaming), continue                                  | «печатающий» тик, reasoning-gate, DOM через `updatePendingLog`                                          |
-| `sources/js/agent-run.js`        | Оркестратор агента                                                | агент не стримится                                                                                      |
-| `sources/styles/chat.css`        | `.streaming-cursor`                                               |                                                                                                         |
-| `sources/styles/themes.css`      | `.streaming-cursor` (light)                                       |                                                                                                         |
-| `sources/ai-models/*.js`         | 14 моделей + `index.js`                                           |                                                                                                         |
-| `sources/server/tests.test.js`   | Тесты `node --test`                                               |                                                                                                         |
+| Путь                                  | Описание                                                          | Примечание                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `index.html`                          | Каркас приложения                                                 | `chat.css?v=34`, `themes.css?v=19`, `chat-render?v=13`, `chat-actions?v=11`, `send?v=18`, `theme.js?v=6` |
+| `sources/server/window.js`            | Окно, протокол `app://`, WebView2, splash, DWM-воркер             | `createApp()`, `setTitleBarColor`, `SPLASH_COLORS`, `parseIco` (PNG+BMP)                                 |
+| `sources/server/theme-store.js`       | Хранилище темы (`.data/ui-theme.json`)                            | `readSavedTheme`, `saveThemePreference`, `injectThemeIntoHtml`                                           |
+| `sources/server/ai-compat.js`         | OpenAI-адаптер + `defineOpenAIModel` + stream                     |                                                                                                          |
+| `sources/server/ai-providers.js`      | Провайдеры, `requestUrlStream`                                    |                                                                                                          |
+| `sources/server/ai.js`                | Fallback-цикл, `tryProviderStream`                                | стриминг только при `!thinking`; `reasoningDelta` эмитится всегда                                        |
+| `sources/server/analysis.js`          | Анализ проекта                                                    | финальный `callAI` — stream                                                                              |
+| `sources/server/ipc.js`               | IPC-роутер                                                        | `stream:true` → `progress("stream", delta)`; `set-window-bg`, `set-window-titlebar-color`                |
+| `sources/server/selftest.js`          | Самопроверка (headless)                                           | `AI_MODELS` из реестра; `CORE_ACTIONS` синхронно с `ipc.js`                                              |
+| `sources/js/core-ipc.js`              | `ipcCall(action, payload, { onProgress })`                        |                                                                                                          |
+| `sources/js/theme.js`                 | Тема оформления                                                   | `applyTheme` + `_syncWindowChrome` (IPC `set-window-bg`, `set-window-titlebar-color`)                    |
+| `sources/js/send.js`                  | `runChatRequest` + стриминг                                       | «печатающий» тик, reasoning-gate по `thinking`, `_revealedLen`                                           |
+| `sources/js/chat-render.js`           | `_renderPendingBlock`, `_makeStreamingCursor`, `_revealedContent` | `STREAM_RENDER_INTERVAL_MS=40`, `STREAM_REVEAL_CHARS=3`, курсор `\|`, без hljs в полёте, scroll `<pre>`  |
+| `sources/js/chat-actions.js`          | regenerate (streaming), continue                                  | «печатающий» тик, reasoning-gate, DOM через `updatePendingLog`                                           |
+| `sources/js/agent-run.js`             | Оркестратор агента                                                | агент не стримится                                                                                       |
+| `sources/styles/chat.css`             | `.streaming-cursor`                                               |                                                                                                          |
+| `sources/styles/themes.css`           | `.streaming-cursor` (light)                                       |                                                                                                          |
+| `sources/plugins/terminal/frontend/*` | Терминал: секция, логика, стили                                   | копирование вывода, история команд (удаление/очистка), `terminal.css` автономен                          |
+| `sources/ai-models/*.js`              | 14 моделей + `index.js`                                           |                                                                                                          |
+| `sources/server/tests.test.js`        | Тесты `node --test`                                               |                                                                                                          |
 
 ## 7. Что не присылать без необходимости
 

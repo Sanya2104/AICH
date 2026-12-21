@@ -3,11 +3,40 @@
     <div class="terminal-header">
       <span class="terminal-cwd" id="terminalCwd">—</span>
       <div class="terminal-actions">
+        <button
+          id="terminalHistoryBtn"
+          type="button"
+          title="История введённых команд"
+        >
+          📜 История
+        </button>
+        <button id="terminalCopyBtn" type="button" title="Копировать вывод">
+          📋 Копировать
+        </button>
         <button id="terminalClearBtn" type="button" title="Очистить вывод">
           🗑️ Очистить
         </button>
       </div>
     </div>
+
+    <div
+      class="terminal-history-panel"
+      id="terminalHistoryPanel"
+      style="display: none"
+    >
+      <div class="terminal-history-header">
+        <span class="terminal-history-title">История команд</span>
+        <button
+          id="terminalHistoryClearAll"
+          type="button"
+          title="Очистить всю историю"
+        >
+          Очистить всё
+        </button>
+      </div>
+      <div class="terminal-history-list" id="terminalHistoryList"></div>
+    </div>
+
     <div class="terminal-output" id="terminalOutput">
       <div class="terminal-empty">
         Введите команду ниже. ↑/↓ — история команд. Enter — выполнить.

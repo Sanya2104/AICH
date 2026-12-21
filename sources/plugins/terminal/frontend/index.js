@@ -14,6 +14,7 @@ let terminalHistory = [];
 let terminalHistoryIndex = -1;
 let terminalInputBuffer = "";
 let terminalBytes = 0;
+let terminalDocListenersAttached = false;
 
 function loadTerminalHistory() {
   try {
@@ -97,6 +98,169 @@ function clearTerminalOutput() {
   terminalBytes = 0;
 }
 
+async function copyTextToClipboard(text) {
+  if (
+    navigator.clipboard &&
+    typeof navigator.clipboard.writeText === "function"
+  ) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+async function copyTerminalOutput() {
+  const out = document.getElementById("terminalOutput");
+  if (!out || terminalBytes <= 0) return;
+  const text = out.textContent || "";
+  if (!text) return;
+
+  const btn = document.getElementById("terminalCopyBtn");
+  const ok = await copyTextToClipboard(text);
+  if (btn) {
+    const orig = btn.dataset.origLabel || btn.textContent;
+    btn.dataset.origLabel = orig;
+    btn.textContent = ok ? "✅ Скопировано" : "⚠️ Ошибка";
+    btn.disabled = true;
+    setTimeout(() => {
+      btn.textContent = orig;
+      btn.disabled = false;
+    }, 1500);
+  }
+}
+
+// ─── История команд (панель) ────────────────────────────────────
+
+function renderTerminalHistory() {
+  const list = document.getElementById("terminalHistoryList");
+  if (!list) return;
+  list.textContent = "";
+
+  if (!terminalHistory.length) {
+    const empty = document.createElement("div");
+    empty.className = "terminal-history-empty";
+    empty.textContent = "История пуста";
+    list.appendChild(empty);
+    return;
+  }
+
+  // Показываем последние сверху
+  for (let i = terminalHistory.length - 1; i >= 0; i--) {
+    const cmd = terminalHistory[i];
+    const row = document.createElement("div");
+    row.className = "terminal-history-item";
+
+    const cmdBtn = document.createElement("button");
+    cmdBtn.type = "button";
+    cmdBtn.className = "terminal-history-cmd";
+    cmdBtn.textContent = cmd;
+    cmdBtn.title = "Вставить в поле ввода";
+    cmdBtn.addEventListener("click", () => {
+      const input = document.getElementById("terminalInput");
+      if (input) {
+        input.value = cmd;
+        try {
+          input.focus();
+          input.setSelectionRange(cmd.length, cmd.length);
+        } catch {}
+      }
+      closeTerminalHistory();
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "terminal-history-del";
+    delBtn.title = "Удалить команду из истории";
+    delBtn.textContent = "✕";
+    delBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      deleteTerminalHistoryItem(i);
+    });
+
+    row.appendChild(cmdBtn);
+    row.appendChild(delBtn);
+    list.appendChild(row);
+  }
+}
+
+function deleteTerminalHistoryItem(index) {
+  if (index < 0 || index >= terminalHistory.length) return;
+  terminalHistory.splice(index, 1);
+  terminalHistoryIndex = -1;
+  saveTerminalHistory();
+  renderTerminalHistory();
+}
+
+function clearAllTerminalHistory() {
+  terminalHistory = [];
+  terminalHistoryIndex = -1;
+  saveTerminalHistory();
+  renderTerminalHistory();
+}
+
+function openTerminalHistory() {
+  const panel = document.getElementById("terminalHistoryPanel");
+  if (!panel) return;
+  renderTerminalHistory();
+  panel.style.display = "";
+}
+
+function closeTerminalHistory() {
+  const panel = document.getElementById("terminalHistoryPanel");
+  if (panel) panel.style.display = "none";
+}
+
+function toggleTerminalHistory() {
+  const panel = document.getElementById("terminalHistoryPanel");
+  if (!panel) return;
+  if (panel.style.display === "none") openTerminalHistory();
+  else closeTerminalHistory();
+}
+
+function refreshHistoryIfOpen() {
+  const panel = document.getElementById("terminalHistoryPanel");
+  if (panel && panel.style.display !== "none") renderTerminalHistory();
+}
+
+function attachTerminalDocListeners() {
+  if (terminalDocListenersAttached) return;
+  terminalDocListenersAttached = true;
+
+  document.addEventListener("click", (e) => {
+    const panel = document.getElementById("terminalHistoryPanel");
+    if (!panel || panel.style.display === "none") return;
+    if (panel.contains(e.target)) return;
+    const btn = document.getElementById("terminalHistoryBtn");
+    if (btn && (btn === e.target || btn.contains(e.target))) return;
+    closeTerminalHistory();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const panel = document.getElementById("terminalHistoryPanel");
+    if (panel && panel.style.display !== "none") closeTerminalHistory();
+  });
+}
+
+// ─── Выполнение команды ─────────────────────────────────────────
+
 async function runTerminalCommand() {
   if (!currentRoot) {
     showAlert("Сначала откройте проект.");
@@ -118,6 +282,7 @@ async function runTerminalCommand() {
   saveTerminalHistory();
   terminalHistoryIndex = -1;
   terminalInputBuffer = "";
+  refreshHistoryIfOpen();
   input.value = "";
 
   appendTerminalOutput("$ " + cmd + "\n", "terminal-cmd-echo");
@@ -233,8 +398,20 @@ function initTerminal() {
   const stopBtn = document.getElementById("terminalStopBtn");
   if (stopBtn) stopBtn.addEventListener("click", stopTerminalCommand);
 
+  const copyBtn = document.getElementById("terminalCopyBtn");
+  if (copyBtn) copyBtn.addEventListener("click", copyTerminalOutput);
+
   const clearBtn = document.getElementById("terminalClearBtn");
   if (clearBtn) clearBtn.addEventListener("click", clearTerminalOutput);
+
+  const historyBtn = document.getElementById("terminalHistoryBtn");
+  if (historyBtn) historyBtn.addEventListener("click", toggleTerminalHistory);
+
+  const historyClearAll = document.getElementById("terminalHistoryClearAll");
+  if (historyClearAll)
+    historyClearAll.addEventListener("click", clearAllTerminalHistory);
+
+  attachTerminalDocListeners();
 
   updateTerminalCwd();
 
