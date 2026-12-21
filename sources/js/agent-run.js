@@ -426,7 +426,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         const isInvalidJson = /Модель вернула текст вместо JSON-действия/.test(
           errMsg,
         );
-        const isDuplicateRead = /уже прочитан в этом сеансе/i.test(errMsg);
+        const isDuplicateRead =
+          /уже (был )?прочитан в этой (сессии|сеансе)/i.test(errMsg);
         const isProvidersDown =
           /Все AI-провайдеры недоступны|таймаут|402|429|413|503|502/i.test(
             errMsg,
@@ -765,6 +766,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         const resultText =
           "РЕЗУЛЬТАТ " + toolAction.action + ":\n" + execText.slice(0, 20000);
 
+        let dupNudge = null;
+
         ctx.duplicateReadStreak = 0;
 
         if (
@@ -811,24 +814,40 @@ async function runAgent(task, preferredProvider, resumeState = null) {
 
         if (toolAction.action === "read_file" && toolAction.path) {
           const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
+          const wasAlreadyRead = (ctx.fileReadCount[fragKey] || 0) >= 1;
           ctx.fileReadCount[fragKey] = (ctx.fileReadCount[fragKey] || 0) + 1;
           ctx.totalReads++;
           ctx.readFragments.add(fragKey);
-        }
 
-        // Детектор зацикливания на кэше (для question-задач):
-        // сервер отдаёт повторное чтение как success + предупреждение
-        // ("ПОВТОРНОЕ ЧТЕНИЕ ... из кэша"), модель его игнорирует и читает
-        // снова. Считаем такие чтения — guardNoProgress остановит.
-        const isCachedRead =
-          toolAction.action === "read_file" &&
-          (execMeta.fromCache === true ||
-            /ПОВТОРНОЕ ЧТЕНИЕ|НЕ ЧИТАЙ ЕГО СНОВА|из кэша сессии/i.test(
-              execText,
-            ));
-        if (isCachedRead) {
-          ctx.cachedDuplicateReadsTotal =
-            (ctx.cachedDuplicateReadsTotal || 0) + 1;
+          // Детектор зацикливания на повторных чтениях (для question-задач).
+          // Повторным считаем только реальный дубль того же фрагмента
+          // (path:offset уже читался в этой сессии). execMeta.fromCache —
+          // это про серверный файловый кэш (I/O), а не про дубль в контексте:
+          // прогрессивное чтение файла по фрагментам (offset 0 → 12000 → 24000)
+          // возвращает fromCache=true для свежих фрагментов, и раньше это
+          // ложно считалось зацикливанием.
+          if (wasAlreadyRead) {
+            ctx.cachedDuplicateReadsTotal =
+              (ctx.cachedDuplicateReadsTotal || 0) + 1;
+            // Перед стопом (порог 3) даём модели шанс одуматься: на 1-м
+            // и 2-м дубле — пинок «ХВАТИТ ЧИТАТЬ, верни done». Если
+            // проигнорирует — guardNoProgress остановит на 3-м.
+            if (
+              ctx.cachedDuplicateReadsTotal < 3 &&
+              ctx.nudgeCount < ctx.effectiveMaxNudges
+            ) {
+              ctx.nudgeCount++;
+              ctx.updateLog(
+                `⚠️ Попытка перечитать уже прочитанное (${ctx.cachedDuplicateReadsTotal}/3). Пинок ${ctx.nudgeCount}/${ctx.effectiveMaxNudges}.`,
+              );
+              dupNudge =
+                `🚨 Ты пытаешься ПЕРЕЧИТАТЬ уже прочитанный фрагмент ` +
+                `«${toolAction.path}:${toolAction.offset || 0}». ` +
+                `У тебя уже ${ctx.readFragments.size} фрагментов в контексте. ` +
+                `ХВАТИТ ЧИТАТЬ. СЕЙЧАС ЖЕ верни done с ` +
+                `${ctx.isPlanTask ? "планом" : "ответом"} на вопрос: "${ctx.task}"`;
+            }
+          }
         }
 
         if (toolAction.action === "grep") {
@@ -860,6 +879,7 @@ async function runAgent(task, preferredProvider, resumeState = null) {
             "⚠️ Изменён " + toolAction.path + " — требуется перезапуск (🔄)";
         }
         ctx.history.push({ role: "user", content: resultText });
+        if (dupNudge) ctx.history.push({ role: "user", content: dupNudge });
         ctx.consecutiveErrors = 0;
         const retryKey = `${toolAction.action}:${toolAction.path || ""}`;
         ctx.retryByKey[retryKey] = 0;
@@ -869,7 +889,8 @@ async function runAgent(task, preferredProvider, resumeState = null) {
         ctx.retryByKey[retryKey] = (ctx.retryByKey[retryKey] || 0) + 1;
         ctx.consecutiveErrors++;
 
-        const isDuplicateReadExec = /уже прочитан в этом сеансе/i.test(errText);
+        const isDuplicateReadExec =
+          /уже (был )?прочитан в этой (сессии|сеансе)/i.test(errText);
         if (isDuplicateReadExec) {
           ctx.duplicateReadStreak++;
           if (ctx.duplicateReadStreak >= ctx.DUPLICATE_READ_PROMPT_AT) {
