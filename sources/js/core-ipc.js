@@ -6,31 +6,49 @@
 window.ipcCall = (action, payload = {}, opts = {}) =>
   new Promise((resolve) => {
     const id = ++msgId;
+    const rawTimeout = opts && opts.timeout;
+    const timeoutMs =
+      Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 120000;
 
-    const timeout = setTimeout(() => {
-      if (pending.has(id)) {
-        pending.delete(id);
-        resolve({
-          ok: false,
-          data: "Таймаут ответа сервера (1 час). Провайдер завис или не отвечает.",
-        });
+    let timerId = null;
+    const cleanup = () => {
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
       }
-    }, IPC_TIMEOUT_MS);
+      pending.delete(id);
+    };
 
-    pending.set(id, {
-      resolve,
-      timeout,
-      onProgress:
-        typeof opts.onProgress === "function" ? opts.onProgress : null,
-    });
-    window.ipc.postMessage(JSON.stringify({ id, action, payload }));
+    // Центральная обработка ошибок для всех IPC вызовов
+    try {
+      timerId = setTimeout(() => {
+        cleanup();
+        resolve({ ok: false, data: `IPC тайм-аут (${timeoutMs}мс)` });
+      }, timeoutMs);
+      pending.set(id, {
+        resolve,
+        timeout: timerId,
+        cleanup,
+        onProgress:
+          typeof opts.onProgress === "function" ? opts.onProgress : null,
+      });
+      window.ipc.postMessage(JSON.stringify({ id, action, payload }));
+    } catch (e) {
+      console.error("[ipcCall] unhandled error:", e);
+      cleanup();
+      resolve({ ok: false, data: `IPC ошибка: ${e.message}` });
+    }
   });
 
 window.onIpcResponse = (id, ok, data) => {
   const item = pending.get(id);
   if (item) {
-    clearTimeout(item.timeout);
-    pending.delete(id);
+    if (typeof item.cleanup === "function") {
+      item.cleanup();
+    } else {
+      clearTimeout(item.timeout);
+      pending.delete(id);
+    }
     item.resolve({ ok, data });
   }
 };
