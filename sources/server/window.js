@@ -1,7 +1,7 @@
 // sources/server/window.js
 // Создание Application, окна, протокола "app://" и WebView2.
 
-import { Application } from "@webviewjs/webview";
+import { Application, Theme } from "@webviewjs/webview";
 import path from "path";
 import { fileURLToPath } from "url";
 import { readFile } from "node:fs/promises";
@@ -9,9 +9,104 @@ import { mkdirSync, rmSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { inflateSync } from "node:zlib";
 
+import { readSavedTheme, injectThemeIntoHtml } from "./theme-store.js";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// ── PNG → RGBA (для ICO с PNG-записями) ──────────────────────────────────────
+const SPLASH_COLORS = {
+  dark: {
+    bg: "#1e1e1e",
+    text: "#eee",
+    title: "#ccc",
+    spinnerTrack: "#333",
+    spinnerTop: "#0e639c",
+  },
+  light: {
+    bg: "#ffffff",
+    text: "#1f2328",
+    title: "#333",
+    spinnerTrack: "#d0d0d0",
+    spinnerTop: "#0969da",
+  },
+};
+
+function makeSplashHtml(themeName, icoBuf) {
+  const c = SPLASH_COLORS[themeName === "light" ? "light" : "dark"];
+  let logoHtml;
+  if (icoBuf && icoBuf.length > 0) {
+    const dataUrl = `data:image/x-icon;base64,${icoBuf.toString("base64")}`;
+    logoHtml = `<img class="logo" src="${dataUrl}" alt="" />`;
+  } else {
+    logoHtml = `<div class="logo logo-emoji">🤖</div>`;
+  }
+  return `<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: ${c.bg};
+    color: ${c.text};
+    font-family: "Segoe UI", sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .splash {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+  .logo {
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  img.logo {
+    width: 64px;
+    height: 64px;
+    object-fit: contain;
+    display: block;
+  }
+  .logo-emoji {
+    font-size: 56px;
+    line-height: 1;
+  }
+  .title {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: ${c.title};
+  }
+  .spinner {
+    width: 28px;
+    height: 28px;
+    border: 3px solid ${c.spinnerTrack};
+    border-top-color: ${c.spinnerTop};
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(1.08); opacity: 0.85; }
+  }
+</style>
+</head>
+<body>
+  <div class="splash">
+    ${logoHtml}
+    <div class="title">AICH</div>
+    <div class="spinner"></div>
+  </div>
+</body>
+</html>`;
+}
 
 function decodePngToRgba(buf) {
   if (buf.length < 8 || buf[0] !== 0x89 || buf[1] !== 0x50)
@@ -370,12 +465,25 @@ export async function createApp() {
   mkdirSync(userDataPath, { recursive: true });
   process.env["WEBVIEW2_USER_DATA_FOLDER"] = userDataPath;
 
+  const savedTheme = await readSavedTheme(appRoot);
+  const isDark = savedTheme !== "light";
+  const winTheme = isDark ? Theme.Dark : Theme.Light;
+  const bgR = isDark ? 30 : 255;
+  const bgG = isDark ? 30 : 255;
+  const bgB = isDark ? 30 : 255;
+
   const app = new Application();
   const win = app.createBrowserWindow({
-    title: "AI Code Helper",
+    title: "AICH — AI Code Helper",
     width: 1200,
     height: 780,
+    visible: false,
   });
+  try {
+    win.setTheme(winTheme);
+  } catch (e) {
+    console.warn("[window] win.setTheme:", e.message);
+  }
 
   win.registerProtocol("app", async (request) => {
     const url = new URL(request.url);
@@ -388,8 +496,16 @@ export async function createApp() {
       });
     }
     try {
-      const data = await readFile(resolved);
+      let data = await readFile(resolved);
       const ext = path.extname(resolved).toLowerCase();
+
+      if (decodedPath === "index.html") {
+        const saved = await readSavedTheme(appRoot);
+        const html = data.toString("utf-8");
+        const patched = injectThemeIntoHtml(html, saved);
+        if (patched !== html) data = Buffer.from(patched, "utf-8");
+      }
+
       const mimeTypes = {
         ".html": "text/html; charset=utf-8",
         ".js": "application/javascript; charset=utf-8",
@@ -424,12 +540,20 @@ export async function createApp() {
   });
 
   const webview = win.createWebview({
-    url: "app://localhost/index.html?t=" + Date.now(),
+    url: "about:blank",
     enableDevtools: true,
   });
 
   try {
-    const icoBuf = await readFile(
+    webview.setBackgroundColor(bgR, bgG, bgB, 255);
+    webview.setTheme(winTheme);
+  } catch (e) {
+    console.warn("[window] webview theme:", e.message);
+  }
+
+  let icoBuf = null;
+  try {
+    icoBuf = await readFile(
       path.join(appRoot, "sources", "images", "icon.ico"),
     );
     const { rgba, width: iw, height: ih } = parseIco(icoBuf);
@@ -438,11 +562,33 @@ export async function createApp() {
     console.warn("[window] Иконка не установлена:", e.message);
   }
 
+  // Центрируем окно на текущем мониторе до показа
   try {
-    webview.setBackgroundColor(30, 30, 30, 255);
+    win.center();
   } catch (e) {
-    console.warn("[window] Цвет фона не установлен:", e.message);
+    console.warn("[window] center:", e.message);
   }
 
-  return { app, win, webview, appRoot };
+  // Показываем окно со splash-экраном в цветах сохранённой темы
+  try {
+    webview.loadHtml(makeSplashHtml(savedTheme, icoBuf));
+  } catch (e) {
+    console.warn("[window] loadHtml:", e.message);
+  }
+  try {
+    win.show();
+  } catch (e) {
+    console.warn("[window] show:", e.message);
+  }
+
+  // Загружаем основное приложение после отрисовки splash-экрана
+  setTimeout(() => {
+    try {
+      webview.loadUrl("app://localhost/index.html?t=" + Date.now());
+    } catch (e) {
+      console.warn("[window] loadUrl:", e.message);
+    }
+  }, 200);
+
+  return { app, webview, appRoot };
 }

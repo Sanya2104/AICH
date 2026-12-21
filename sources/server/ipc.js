@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import { AI_MODELS } from "../ai-models/index.js";
 import { setTitleBarColor } from "./window.js";
+import { saveThemePreference } from "./theme-store.js";
 import {
   askAI,
   summarizeChat,
@@ -288,7 +289,7 @@ registerIpc("set-window-bg", async (payload, ctx) => {
   return { ok: true, color: [r, g, b, a] };
 });
 
-registerIpc("set-window-titlebar-color", async (payload) => {
+registerIpc("set-window-titlebar-color", async (payload, ctx) => {
   const clamp = (v) => {
     const n = Math.round(Number(v));
     if (!Number.isFinite(n)) return 0;
@@ -301,6 +302,7 @@ registerIpc("set-window-titlebar-color", async (payload) => {
   const bg = payload && payload.bg != null ? clamp(payload.bg) : g;
   const bb = payload && payload.bb != null ? clamp(payload.bb) : b;
   const dark = !!payload.dark;
+  await saveThemePreference(ctx.appRoot, dark ? "dark" : "light");
   const info = await setTitleBarColor(r, g, b, br, bg, bb, dark);
   return { ok: true, color: [r, g, b], border: [br, bg, bb], dark, info };
 });
