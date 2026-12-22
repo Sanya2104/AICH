@@ -56,27 +56,45 @@
   color: #ccc;
 }
 .btn-search {
-  padding: 6px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 16px;
   background: #0e639c;
   color: #fff;
   border: none;
-  border-radius: 3px;
+  border-radius: 5px;
   cursor: pointer;
   font-size: 12px;
+  font-family: "Segoe UI", sans-serif;
+  line-height: 1;
   flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 0.12s ease;
 }
 .btn-search:hover:not(:disabled) {
   background: #1177bb;
 }
 .btn-replace-all {
-  padding: 6px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 16px;
   background: #8b1a1a;
   color: #fff;
   border: none;
-  border-radius: 3px;
+  border-radius: 5px;
   cursor: pointer;
   font-size: 12px;
+  font-family: "Segoe UI", sans-serif;
+  line-height: 1;
   flex-shrink: 0;
+  white-space: nowrap;
+  transition: background 0.12s ease;
 }
 .btn-replace-all:hover:not(:disabled) {
   background: #b02525;

@@ -288,7 +288,7 @@ body.resizing {
 .tree-context-menu-item {
   display: block;
   width: 100%;
-  padding: 6px 14px;
+  padding: 7px 14px;
   background: transparent;
   color: #ccc;
   border: none;
@@ -299,6 +299,9 @@ body.resizing {
   text-overflow: ellipsis;
   font-family: inherit;
   font-size: inherit;
+  transition:
+    background 0.1s ease,
+    color 0.1s ease;
 }
 .tree-context-menu-item:hover {
   background: #094771;

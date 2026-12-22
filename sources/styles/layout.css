@@ -82,6 +82,9 @@
   font-size: 12px;
   font-family: "Segoe UI", sans-serif;
   white-space: nowrap;
+  transition:
+    background 0.1s ease,
+    color 0.1s ease;
 }
 .menu-item:hover {
   background: #094771;
@@ -307,19 +310,31 @@
   font-size: 13px;
 }
 
-/* ============ Кнопка перезапуска ============ */
-.btn-selftest {
-  padding: 4px 10px;
-  background: #252526;
-  color: #9db8d9;
-  border: 1px solid #2f435c;
+/* ============ Кнопки топбара (единый стиль) ============ */
+.btn-selftest,
+.btn-restart {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
   border-radius: 6px;
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
+  font-family: "Segoe UI", sans-serif;
+  line-height: 1;
+  white-space: nowrap;
   transition:
     background 0.12s ease,
-    border-color 0.12s ease;
+    border-color 0.12s ease,
+    color 0.12s ease;
+}
+.btn-selftest {
+  background: #252526;
+  color: #9db8d9;
+  border: 1px solid #2f435c;
 }
 .btn-selftest:hover:not(:disabled) {
   background: #2f435c;
@@ -338,17 +353,10 @@
   color: #e8a0a0;
   border-color: #5a3030;
 }
-
 .btn-restart {
-  padding: 4px 10px;
   background: #5a3a9c;
   color: #fff;
   border: 1px solid #5a3a9c;
-  border-radius: 3px;
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 600;
-  transition: background 0.12s ease;
 }
 .btn-restart:hover:not(:disabled) {
   background: #7148c2;
@@ -360,18 +368,25 @@
 }
 
 /* ============ Индикатор self-edit ============ */
+/* Тот же размер и форма, что у кнопок топбара (.btn-selftest/.btn-restart),
+   чтобы бейдж не выбивался по высоте. Сохраняет фиолетовый акцент. */
 .self-edit-indicator {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
   background: #3a2a5c;
   color: #d4c0f5;
   border: 1px solid #5a3a9c;
-  border-radius: 3px;
-  font-size: 10px;
+  border-radius: 6px;
+  font-size: 11px;
   font-weight: 600;
+  font-family: "Segoe UI", sans-serif;
   letter-spacing: 0.3px;
   text-transform: uppercase;
+  line-height: 1;
+  white-space: nowrap;
   cursor: help;
 }

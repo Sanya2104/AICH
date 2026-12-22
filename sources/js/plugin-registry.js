@@ -64,7 +64,7 @@ window.AICH.plugins = {
       for (const s of m.styles) {
         const link = document.createElement("link");
         link.rel = "stylesheet";
-        link.href = `sources/plugins/${m.id}/${s}`;
+        link.href = `sources/plugins/${m.id}/${s}?v=${Date.now()}`;
         link.dataset.pluginId = m.id;
         document.head.appendChild(link);
       }

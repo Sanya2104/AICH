@@ -38,14 +38,23 @@
   white-space: nowrap;
 }
 .git-refresh {
-  padding: 2px 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   font-size: 14px;
   line-height: 1;
   background: transparent;
   color: #aaa;
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .git-refresh:hover {
   background: #2a2d2e;
@@ -347,15 +356,23 @@
   text-overflow: ellipsis;
 }
 .git-diff-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   background: transparent;
   border: none;
   color: #888;
   font-size: 16px;
   line-height: 1;
   cursor: pointer;
-  padding: 0 4px;
-  border-radius: 3px;
+  padding: 0;
+  border-radius: 4px;
   flex-shrink: 0;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 .git-diff-close:hover {
   color: #fff;
@@ -463,19 +480,25 @@
   letter-spacing: 0.3px;
 }
 .git-commit-select-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
   background: transparent;
   border: 1px solid #444;
   color: #aaa;
   font-size: 10px;
-  padding: 2px 8px;
-  border-radius: 3px;
+  border-radius: 4px;
   cursor: pointer;
   font-family: "Segoe UI", sans-serif;
+  line-height: 1;
   text-transform: none;
   letter-spacing: 0;
   transition:
     background 0.12s ease,
-    color 0.12s ease;
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .git-commit-select-all:hover {
   background: #333;
@@ -511,15 +534,22 @@
   flex-wrap: wrap;
 }
 .git-commit-btn {
-  padding: 5px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 14px;
   background: #0e639c;
   color: #fff;
   border: 1px solid #0e639c;
-  border-radius: 4px;
+  border-radius: 5px;
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
   font-family: "Segoe UI", sans-serif;
+  line-height: 1;
+  white-space: nowrap;
   transition:
     background 0.12s ease,
     border-color 0.12s ease;
@@ -545,15 +575,22 @@
   flex-direction: column;
 }
 .git-sync-btn {
-  padding: 6px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 14px;
   background: #2a4a7a;
   color: #fff;
   border: 1px solid #2a4a7a;
-  border-radius: 4px;
+  border-radius: 5px;
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
   font-family: "Segoe UI", sans-serif;
+  line-height: 1;
+  white-space: nowrap;
   transition:
     background 0.12s ease,
     border-color 0.12s ease;
