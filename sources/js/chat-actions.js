@@ -168,6 +168,10 @@ async function regenerateMessage(idx) {
   replaceMessageAt(idx, msg);
   setBusy(true);
   projectProgressEl.textContent = ctx.thinking ? "Размышляю…" : "";
+  // Статус-бар: режим регенерации (ask / analyze).
+  if (typeof setStatusBarRequest === "function") {
+    setStatusBarRequest(ctx.mode === "ask" ? "ask" : "analyze");
+  }
 
   let pendingUpdate = null;
   const scheduleUpdate = () => {
@@ -298,6 +302,7 @@ async function regenerateMessage(idx) {
     msg.isPending = false;
     msg._streaming = false;
     setBusy(false);
+    if (typeof setStatusBarRequest === "function") setStatusBarRequest("");
     projectProgressEl.textContent = "";
     replaceMessageAt(idx, msg);
     saveState();
@@ -370,6 +375,8 @@ async function summarizeHistory() {
   if (!ok) return;
   setBusy(true);
   projectProgressEl.textContent = "Сжимаю…";
+  // Статус-бар: режим сжатия истории.
+  if (typeof setStatusBarRequest === "function") setStatusBarRequest("summarize");
   try {
     const res = await window.ipcCall(
       "summarize-chat",
@@ -405,6 +412,7 @@ async function summarizeHistory() {
     showAlert("Ошибка: " + (e.message || e));
   } finally {
     setBusy(false);
+    if (typeof setStatusBarRequest === "function") setStatusBarRequest("");
     projectProgressEl.textContent = "";
     playNotificationSound();
 

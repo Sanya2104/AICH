@@ -41,51 +41,115 @@ function getPreferredProvider() {
   return v;
 }
 
+// ═══ Уровень размышления (как «Средний ▾» в KodaCode) ═══
+// low / medium / high — определяет, насколько модель «думает» перед
+// действием. Маппится на thinking-флаг и (опц.) на параметры модели.
+const REASONING_LEVELS = ["low", "medium", "high"];
+const REASONING_LABELS = { low: "Низкий", medium: "Средний", high: "Высокий" };
+
+function getReasoningLevel() {
+  return reasoningLevel;
+}
+function setReasoningLevel(level) {
+  if (!REASONING_LEVELS.includes(level)) return;
+  reasoningLevel = level;
+  // thinkingEnabled — производный от уровня (low = выключено).
+  thinkingEnabled = level !== "low";
+  if (typeof updateReasoningUI === "function") updateReasoningUI();
+}
+
 function getThinking() {
   return thinkingEnabled;
 }
-function getAgentMode() {
-  return agentMode;
+
+// ═══ Модель доступа (как в DSH/KodaCode) ═══
+// Защита области (path validation) и blocklist команд — на бэкенде
+// (agent-tools.js), не в UI. Здесь только UI-переключатели.
+//   accessMode: "full" | "sandbox" | "read" — полный / рабочая среда / чтение.
+//   autoApproveEnabled — «Без подтверждений» (не спрашивать write/shell).
+//     Задаётся один раз при выборе режима доступа (диалог в UI), а не
+//     отдельной кнопкой в тулбаре.
+function getAccessMode() {
+  return accessMode;
+}
+// Смена режима доступа. Для «Полный доступ» / «В рабочей среде» UI
+// должен спросить «с подтверждением или авто» (см. обработчик дропдауна
+// в shortcuts.js — там показывается showConfirm). Здесь только применяем.
+function setAccessMode(mode, autoApprove) {
+  if (mode !== "full" && mode !== "sandbox" && mode !== "read") return;
+  accessMode = mode;
+  // Для read/auto-режимов подтверждение не спрашиваем (read — не меняет,
+  // full/sandbox — спрашиваем в UI через showConfirm до вызова этой функции).
+  if (typeof autoApprove === "boolean") {
+    autoApproveEnabled = autoApprove;
+  }
+  if (typeof updateAccessUI === "function") updateAccessUI();
+}
+function getReadOnly() {
+  return accessMode === "read";
 }
 function getAutoApprove() {
-  return agentMode === "auto";
+  return !!autoApproveEnabled;
+}
+function setAutoApprove(on) {
+  autoApproveEnabled = !!on;
 }
 function isAgentReadOnly() {
-  return agentMode === "read";
+  return accessMode === "read";
 }
+// «В рабочей среде» (sandbox): агент работает только внутри открытого
+// проекта (currentRoot), не трогает внешние файлы.
+function isAgentSandbox() {
+  return accessMode === "sandbox";
+}
+// Агент всегда «включён» (режим «выключен» убран как legacy).
 function isAgentEnabled() {
-  return agentMode !== "off";
+  return true;
 }
-
+// Обратная совместимость: старый getAgentMode()/setAgentMode().
+function getAgentMode() {
+  return accessMode;
+}
 function setAgentMode(mode) {
-  if (!["off", "read", "ask", "auto"].includes(mode)) return;
-  agentMode = mode;
-  if (typeof updateAgentModeUI === "function") updateAgentModeUI();
-  if (typeof updateChatAttachChip === "function") updateChatAttachChip();
+  if (mode === "read") accessMode = "read";
+  else if (mode === "sandbox") accessMode = "sandbox";
+  else accessMode = "full";
+  if (typeof updateAccessUI === "function") updateAccessUI();
 }
 
-const AGENT_MODE_LABELS = {
-  off: "🤖 Агент выключен",
-  read: "👓 Только чтение",
-  ask: "✅ Запрашивать",
-  auto: "⚡ Без подтверждений",
-};
-
-function updateAgentModeUI() {
-  if (agentModeSelectEl) {
-    agentModeSelectEl.dataset.mode = agentMode;
-    const label = agentModeSelectEl.querySelector(".dd-label");
-    if (label) label.textContent = AGENT_MODE_LABELS[agentMode] || agentMode;
-    agentModeSelectEl.querySelectorAll(".dd-item").forEach((item) => {
-      item.classList.toggle("selected", item.dataset.value === agentMode);
+// UI: дропдаун «Доступ» (accessSelect) + дропдаун «Размышление»
+// (reasoningSelect). Флаг «Без подтверждений» задаётся при выборе режима
+// доступа (диалог в UI), отдельной кнопки в тулбаре нет.
+function updateAccessUI() {
+  const sel = document.getElementById("accessSelect");
+  if (sel) {
+    sel.dataset.mode = accessMode;
+    const icon =
+      accessMode === "read" ? "👓" : accessMode === "sandbox" ? "📁" : "🛡";
+    const text =
+      accessMode === "read"
+        ? "Только чтение"
+        : accessMode === "sandbox"
+          ? "В рабочей среде"
+          : "Полный доступ";
+    const iconEl = sel.querySelector(".dd-icon");
+    if (iconEl) iconEl.textContent = icon;
+    const label = sel.querySelector(".dd-label");
+    if (label) label.textContent = text;
+    sel.querySelectorAll(".dd-item").forEach((item) => {
+      item.classList.toggle("selected", item.dataset.value === accessMode);
     });
   }
-  if (thinkToggleBtn) {
-    thinkToggleBtn.classList.toggle("active", thinkingEnabled);
-    thinkToggleBtn.setAttribute(
-      "aria-pressed",
-      thinkingEnabled ? "true" : "false",
-    );
+}
+function updateReasoningUI() {
+  const sel = document.getElementById("reasoningSelect");
+  if (sel) {
+    sel.dataset.level = reasoningLevel;
+    const label = sel.querySelector(".dd-label");
+    if (label) label.textContent = REASONING_LABELS[reasoningLevel] || "Средний";
+    sel.querySelectorAll(".dd-item").forEach((item) => {
+      item.classList.toggle("selected", item.dataset.value === reasoningLevel);
+    });
   }
 }
 
@@ -232,3 +296,20 @@ function playNotificationSound() {
     setTimeout(() => ctx.close().catch(() => {}), 500);
   } catch {}
 }
+
+// ─── Экспорты ───
+window.getThinking = getThinking;
+window.getReasoningLevel = getReasoningLevel;
+window.setReasoningLevel = setReasoningLevel;
+window.updateReasoningUI = updateReasoningUI;
+window.getAccessMode = getAccessMode;
+window.setAccessMode = setAccessMode;
+window.getReadOnly = getReadOnly;
+window.isAgentSandbox = isAgentSandbox;
+window.updateAccessUI = updateAccessUI;
+window.getAgentMode = getAgentMode;
+window.getAutoApprove = getAutoApprove;
+window.setAutoApprove = setAutoApprove;
+window.isAgentReadOnly = isAgentReadOnly;
+window.isAgentEnabled = isAgentEnabled;
+window.setAgentMode = setAgentMode;

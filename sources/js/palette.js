@@ -82,25 +82,45 @@ function buildPaletteItems() {
       : "🧠 Включить размышление",
     action: () => {
       thinkingEnabled = !thinkingEnabled;
-      updateAgentModeUI();
+      if (typeof updateReasoningUI === "function") updateReasoningUI();
       saveState();
     },
   });
 
   {
-    const modeLabels = {
-      off: "🤖 Включить агента",
-      read: "👓 Режим: Только чтение",
-      ask: "✅ Режим: Запрашивать",
-      auto: "⚡ Режим: Без подтверждений",
+    // Уровень размышления (Низкий/Средний/Высокий).
+    const levelLabels = {
+      low: "Низкий",
+      medium: "Средний",
+      high: "Высокий",
     };
-    for (const m of ["off", "read", "ask", "auto"]) {
+    for (const lvl of ["low", "medium", "high"]) {
       items.push({
         type: "command",
-        label: modeLabels[m] + (agentMode === m ? " (текущий)" : ""),
-        disabled: agentMode === m,
+        label: `🧠 Размышление: ${levelLabels[lvl]}` + (reasoningLevel === lvl ? " (текущий)" : ""),
+        disabled: reasoningLevel === lvl,
         action: () => {
-          setAgentMode(m);
+          setReasoningLevel(lvl);
+          saveState();
+        },
+      });
+    }
+  }
+
+  {
+    // Доступ: Полный / Только чтение + Без подтверждений.
+    const accessItems = [
+      { label: "🛡 Доступ: Полный", active: accessMode === "full", action: () => setAccessMode("full") },
+      { label: "👓 Доступ: Только чтение", active: accessMode === "read", action: () => setAccessMode("read") },
+      { label: autoApproveEnabled ? "⚡ Подтверждения: выкл" : "✅ Подтверждения: вкл", active: false, action: () => setAutoApprove(!autoApproveEnabled) },
+    ];
+    for (const it of accessItems) {
+      items.push({
+        type: "command",
+        label: it.label + (it.active ? " (текущий)" : ""),
+        disabled: it.active,
+        action: () => {
+          it.action();
           saveState();
         },
       });

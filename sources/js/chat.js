@@ -13,8 +13,12 @@ function setBusy(isBusy) {
   const allowInput = !isBusy || agentRunning;
   sendBtn.disabled = !allowInput;
   chatInputEl.disabled = !allowInput;
-  if (agentModeSelectEl) {
-    const ddBtn = agentModeSelectEl.querySelector(".dd-btn");
+  if (accessSelectEl) {
+    const ddBtn = accessSelectEl.querySelector(".dd-btn");
+    if (ddBtn) ddBtn.disabled = isBusy;
+  }
+  if (reasoningSelectEl) {
+    const ddBtn = reasoningSelectEl.querySelector(".dd-btn");
     if (ddBtn) ddBtn.disabled = isBusy;
   }
   const ms = getModelSelect();
@@ -22,9 +26,10 @@ function setBusy(isBusy) {
     const ddBtn = ms.querySelector(".dd-btn");
     if (ddBtn) ddBtn.disabled = isBusy;
   }
-  if (thinkToggleBtn) thinkToggleBtn.disabled = isBusy;
   quickBtn.disabled = isBusy;
   fullBtn.disabled = isBusy;
+  // Кнопка «Отправить» ↔ «Отмена» на месте (справа в toolbar).
+  if (sendBtn) sendBtn.style.display = isBusy ? "none" : "";
   cancelBtn.style.display = isBusy ? "" : "none";
   if (!isBusy) cancelBtn.disabled = false;
   updateSelectionButton();
@@ -115,9 +120,6 @@ function updateChatAttachChip() {
 
   const agentOn = isAgentEnabled();
 
-  const attachBtn = document.getElementById("attachFilesBtn");
-  if (attachBtn) attachBtn.style.display = agentOn ? "none" : "";
-
   if (agentOn) {
     chip.innerHTML = "";
     chip.style.display = "none";
@@ -182,10 +184,15 @@ function toggleAttachFilesPopover() {
   else openAttachFilesPopover();
 }
 
+// Алиас для кнопки «+» в новом тулбаре.
+function openAttachPopover() {
+  openAttachFilesPopover();
+}
+
 function openAttachFilesPopover() {
   closeAttachFilesPopover();
 
-  const btn = document.getElementById("attachFilesBtn");
+  const btn = document.getElementById("attachBtn");
   if (!btn) return;
 
   const textTabs = openTabs.filter((t) => t.kind !== "image");
@@ -200,12 +207,48 @@ function openAttachFilesPopover() {
   header.textContent = "Прикрепить файлы";
   pop.appendChild(header);
 
-  if (!textTabs.length) {
-    const empty = document.createElement("div");
-    empty.className = "chat-attach-popover-empty";
-    empty.textContent = "Нет открытых текстовых файлов";
-    pop.appendChild(empty);
-  } else {
+  // ─── Секция: быстрые действия ───
+  const actions = document.createElement("div");
+  actions.className = "chat-attach-popover-actions";
+
+  // Кнопка «Внешние файлы…» (диалог выбора).
+  const externalBtn = document.createElement("button");
+  externalBtn.type = "button";
+  externalBtn.className = "chat-attach-action";
+  externalBtn.textContent = "📂 Внешние файлы…";
+  externalBtn.title = "Выбрать файлы вне проекта";
+  externalBtn.onclick = () => {
+    closeAttachFilesPopover();
+    if (typeof pickFile === "function") pickFile();
+  };
+  actions.appendChild(externalBtn);
+
+  // Кнопка «Активный файл» (если открыт).
+  if (activeFile) {
+    const activeBtn = document.createElement("button");
+    activeBtn.type = "button";
+    activeBtn.className = "chat-attach-action";
+    const isAttached = !isFileDetachedFromChat(activeFile);
+    activeBtn.textContent = isAttached
+      ? "📄 Активный файл (откреплён)"
+      : "📄 Активный файл (прикреплён)";
+    activeBtn.title = activeFile;
+    activeBtn.onclick = () => {
+      if (isFileDetachedFromChat(activeFile)) attachFileToChat(activeFile);
+      else detachFileFromChat(activeFile);
+      closeAttachFilesPopover();
+    };
+    actions.appendChild(activeBtn);
+  }
+  pop.appendChild(actions);
+
+  // ─── Секция: файлы проекта (открытые вкладки) ───
+  if (textTabs.length) {
+    const listHeader = document.createElement("div");
+    listHeader.className = "chat-attach-popover-section";
+    listHeader.textContent = "Открытые вкладки";
+    pop.appendChild(listHeader);
+
     const list = document.createElement("div");
     list.className = "chat-attach-popover-list";
 
@@ -251,6 +294,11 @@ function openAttachFilesPopover() {
       list.appendChild(item);
     }
     pop.appendChild(list);
+  } else if (!currentRoot) {
+    const empty = document.createElement("div");
+    empty.className = "chat-attach-popover-empty";
+    empty.textContent = "Проект не открыт — доступны только внешние файлы";
+    pop.appendChild(empty);
   }
 
   pop.style.visibility = "hidden";
@@ -277,7 +325,7 @@ function openAttachFilesPopover() {
 function _attachPopoverOutside(e) {
   if (!_attachPopoverEl) return;
   if (_attachPopoverEl.contains(e.target)) return;
-  const btn = document.getElementById("attachFilesBtn");
+  const btn = document.getElementById("attachBtn");
   if (btn && btn.contains(e.target)) return;
   closeAttachFilesPopover();
 }

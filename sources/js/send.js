@@ -68,6 +68,10 @@ async function runChatRequest(opts) {
   });
   setBusy(true);
   startProgressTimer(thinking ? "🧠 Думаю…" : "Запрос…");
+  // Статус-бар: режим запроса (ask / analyze).
+  if (typeof setStatusBarRequest === "function") {
+    setStatusBarRequest(mode === "ask" ? "ask" : "analyze");
+  }
 
   let res;
   let savedContext;
@@ -215,6 +219,7 @@ async function runChatRequest(opts) {
     stopProgressTimer();
     // Стабильность: всегда сбрасываем busy после завершения
     setBusy(false);
+    if (typeof setStatusBarRequest === "function") setStatusBarRequest("");
     projectProgressEl.textContent = "";
     if (pendingUpdate) {
       clearTimeout(pendingUpdate);

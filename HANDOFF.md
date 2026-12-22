@@ -142,6 +142,36 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-22] **Полная переделка агента «как часы» (v2)**:
+  - `sources/js/agent-run.js`: переписан ядро цикла на чистый
+    resilient-цикл без guard-стопов. Добавлены: события через
+    `onEvent` (step/action/plan/progress/done/stopped/error/checkpoint),
+    режим плана (`opts.planMode` → агент сначала строит план, ждёт
+    подтверждения), чекпоинты после каждого шага (резюме/продолжение),
+    пауза/стоп/продолжение (`pauseAgent`/`stopAgent`/`resumePausedAgent`).
+    Убраны: `guardNoProgress`, `guardStepsWithoutWrite`,
+    `guardTotalReads`, `guardIdleStreak`, `guardRepeatedFragments`,
+    `guardLoopDetection`, пинки «ХВАТИТ ЧИТАТЬ» и т.п.
+  - `sources/js/agent-run-guards.js`: очищен — оставлены только
+    `checkHardLimits` (мягкий потолок шагов + таймаут + подряд ошибок)
+    и `isRefusalMessage` (детект отказа для мягкого напоминания).
+  - `sources/js/agent-ui.js`: добавлена панель управления агентом
+    (прогресс «Шаг N/M · Прочитано X · Изменено Y · мм:сс», кнопки
+    Пауза/Стоп/Продолжить, переключатель «Режим плана»), рендер плана,
+    обработчик событий `handleAgentEvent`, обёртка
+    `withAgentPanelEvents`. Все существующие функции сохранены.
+  - `index.html`: добавлена `#agentControlPanel` между чатом и input,
+    версии подняты (`chat.css?v=36`, `themes.css?v=21`,
+    `agent-ui.js?v=14`).
+  - `sources/styles/chat.css` / `themes.css`: стили панели прогресса,
+    кнопок, плана (тёмная + светлая тема).
+  - `sources/server/config.js`: обновлён `AGENT_SYSTEM_PROMPT` —
+    добавлен режим D (PLAN) и действие `plan`, смягчены лимиты
+    ANALYSIS («4–6 файлов» → «сколько нужно»), заменены «АБСОЛЮТНЫЕ
+    ЗАПРЕТЫ» на «ВАЖНЫЕ ПРАВИЛА» (убраны жёсткие запреты на
+    перечитывание/циклы).
+  - Причина: старые guard-механики душили агента пинками и стопами на
+    «кажущихся» зацикливаниях, не давая работать «как часы».
 - [2026-12-22] **Актуализация детектора кэша**:
   - `sources/js/agent-run-guards.js`: порог `guardNoProgress` поднят
     `cachedDuplicateReadsTotal >= 3` → `>= 6`; до порога выдаётся пинок

@@ -1046,6 +1046,20 @@ html[data-theme="light"] .tool-btn.active {
   background: #5a4d9c;
   border-color: #7a6cd4;
 }
+html[data-theme="light"] .plan-toggle-btn.active {
+  background: #0969da;
+  border-color: #0969da;
+  color: #fff;
+}
+html[data-theme="light"] .chat-input-toolbar .btn-cancel-round {
+  background: #cf222e;
+  border-color: #cf222e;
+  color: #fff;
+}
+html[data-theme="light"] .chat-input-toolbar .btn-cancel-round:hover:not(:disabled) {
+  background: #b31d28;
+  border-color: #b31d28;
+}
 html[data-theme="light"] .dd-btn {
   background: #ffffff;
   color: #333;
@@ -1543,4 +1557,176 @@ html[data-theme="light"] .rail-btn.agent-running::after {
 /* ============ Курсор стриминга (светлая тема) ============ */
 html[data-theme="light"] .streaming-cursor {
   color: #0969da;
+}
+
+/* ============ Панель управления агентом (светлая тема) ============ */
+html[data-theme="light"] .agent-control-panel {
+  background: #f5f6f8;
+  border-top-color: #d0d7de;
+}
+html[data-theme="light"] .agent-panel-dot {
+  background: #0969da;
+  box-shadow: 0 0 0 0 rgba(9, 105, 218, 0.5);
+  animation-name: agent-panel-pulse-light;
+}
+html[data-theme="light"] .agent-panel-dot.paused {
+  background: #d4a72c;
+  animation: none;
+  box-shadow: none;
+}
+html[data-theme="light"] .agent-panel-dot.stopped {
+  background: #cf222e;
+  animation: none;
+  box-shadow: none;
+}
+html[data-theme="light"] .agent-panel-dot.error {
+  background: #cf222e;
+  animation: none;
+  box-shadow: none;
+}
+@keyframes agent-panel-pulse-light {
+  0% {
+    box-shadow: 0 0 0 0 rgba(9, 105, 218, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(9, 105, 218, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(9, 105, 218, 0);
+  }
+}
+html[data-theme="light"] .agent-progress-text {
+  color: #57606a;
+}
+html[data-theme="light"] .agent-panel-btn {
+  background: #eaeef2;
+  color: #24292f;
+  border-color: #d0d7de;
+}
+html[data-theme="light"] .agent-panel-btn:hover:not(:disabled) {
+  background: #e2e6ea;
+  border-color: #c5ccd4;
+  color: #000;
+}
+html[data-theme="light"] .agent-panel-btn.resume {
+  background: #1a7f37;
+  border-color: #1a7f37;
+  color: #fff;
+}
+html[data-theme="light"] .agent-panel-btn.resume:hover:not(:disabled) {
+  background: #156f2f;
+  border-color: #156f2f;
+}
+html[data-theme="light"] .agent-panel-btn.stop {
+  background: #cf222e;
+  border-color: #cf222e;
+  color: #fff;
+}
+html[data-theme="light"] .agent-panel-btn.stop:hover:not(:disabled) {
+  background: #b31d28;
+  border-color: #b31d28;
+}
+html[data-theme="light"] .agent-plan-toggle {
+  background: #ffffff;
+  border-color: #d0d7de;
+  color: #454c54;
+}
+html[data-theme="light"] .agent-plan-toggle:hover {
+  background: #f3f4f6;
+  border-color: #c5ccd4;
+  color: #24292f;
+}
+html[data-theme="light"] .agent-plan-toggle input[type="checkbox"] {
+  accent-color: #0969da;
+}
+
+/* ─── Блок плана в панели (светлая тема) ─── */
+html[data-theme="light"] .agent-plan-block {
+  background: #ffffff;
+  border-color: #d0d7de;
+}
+html[data-theme="light"] .agent-plan-head {
+  color: #6e7781;
+}
+html[data-theme="light"] .plan-step {
+  color: #454c54;
+}
+html[data-theme="light"] .plan-step-icon {
+  color: #8c959f;
+}
+html[data-theme="light"] .plan-step.plan-done {
+  color: #1a7f37;
+}
+html[data-theme="light"] .plan-step.plan-done .plan-step-icon {
+  color: #1a7f37;
+}
+html[data-theme="light"] .plan-step.plan-running,
+html[data-theme="light"] .plan-step.plan-auto,
+html[data-theme="light"] .plan-step.plan-in_progress {
+  color: #0550ae;
+}
+html[data-theme="light"] .plan-step.plan-running .plan-step-icon,
+html[data-theme="light"] .plan-step.plan-auto .plan-step-icon,
+html[data-theme="light"] .plan-step.plan-in_progress .plan-step-icon {
+  color: #0969da;
+}
+html[data-theme="light"] .plan-step.plan-error,
+html[data-theme="light"] .plan-step.plan-failed {
+  color: #b31d28;
+}
+html[data-theme="light"] .plan-step.plan-error .plan-step-icon,
+html[data-theme="light"] .plan-step.plan-failed .plan-step-icon {
+  color: #cf222e;
+}
+
+/* ─── Кнопки подтверждения плана (светлая тема) ─── */
+html[data-theme="light"] .agent-plan-actions {
+  border-top-color: #d0d7de;
+}
+html[data-theme="light"] .agent-plan-accept,
+html[data-theme="light"] .agent-plan-reject {
+  background: #f6f8fa;
+  border-color: #d0d7de;
+  color: #24292f;
+}
+html[data-theme="light"] .agent-plan-accept:hover {
+  background: #1a7f37;
+  border-color: #1a7f37;
+  color: #fff;
+}
+html[data-theme="light"] .agent-plan-reject:hover {
+  background: #cf222e;
+  border-color: #cf222e;
+  color: #fff;
+}
+
+/* ─── Статус-бар агента (светлая тема) ─── */
+html[data-theme="light"] .agent-status-bar {
+  background: transparent;
+  color: #6e7781;
+}
+html[data-theme="light"] .asb-dot {
+  background: #d0d7de;
+}
+html[data-theme="light"] .asb-dot.active {
+  background: #1a7f37;
+  box-shadow: 0 0 0 0 rgba(26, 127, 55, 0.5);
+}
+html[data-theme="light"] .asb-dot.error {
+  background: #cf222e;
+}
+
+/* ─── Поповер прикрепления (светлая тема) ─── */
+html[data-theme="light"] .chat-attach-action {
+  background: #f6f8fa;
+  border-color: #d0d7de;
+  color: #24292f;
+}
+html[data-theme="light"] .chat-attach-action:hover {
+  background: #eaeef2;
+  border-color: #d0d7de;
+}
+html[data-theme="light"] .chat-attach-popover-section {
+  color: #6e7781;
+  border-top-color: #d0d7de;
 }

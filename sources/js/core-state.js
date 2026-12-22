@@ -10,11 +10,17 @@ let expandedFolders = new Set();
 let busy = false;
 let agentRunning = false;
 
-// Режим агента: "off" | "read" | "ask" | "auto"
-let agentMode = "off";
+// Модель доступа (как в DSH): «Полный доступ» / «Только чтение».
+let accessMode = "full";
 
-// Размышление модели
-let thinkingEnabled = false;
+// Флаг «Без подтверждений» (не спрашивать на write/shell).
+let autoApproveEnabled = false;
+
+// Уровень размышления: "low" | "medium" | "high" (как «Средний ▾» в KodaCode).
+let reasoningLevel = "medium";
+
+// Размышление модели (производный от reasoningLevel).
+let thinkingEnabled = true;
 let selfEdit = false;
 let currentSessionId = "";
 

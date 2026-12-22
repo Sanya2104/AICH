@@ -84,8 +84,27 @@ function initToolbarDropdown(rootId, onSelect) {
     // Enter / Space обрабатывается браузером → click на .dd-item.
   });
 }
-initToolbarDropdown("agentModeSelect", (value) => {
-  setAgentMode(value);
+initToolbarDropdown("accessSelect", async (value) => {
+  // Для «Полный доступ» / «В рабочей среде» — спросить: с подтверждением
+  // или авто. Для «Только чтение» — не спрашиваем (агент не меняет файлы).
+  if (value === "full" || value === "sandbox") {
+    const withConfirm = await showConfirm(
+      "Режим «" +
+        (value === "full" ? "Полный доступ" : "В рабочей среде") +
+        "».\n\n" +
+        "Как агент выполняет действия (изменение файлов, shell)?\n\n" +
+        "• OK — с подтверждением каждого действия\n" +
+        "• Отмена — автоматически, без подтверждений",
+      { type: "question", title: "Подтверждение действий" },
+    );
+    setAccessMode(value, !withConfirm);
+  } else {
+    setAccessMode(value);
+  }
+  saveState();
+});
+initToolbarDropdown("reasoningSelect", (value) => {
+  setReasoningLevel(value);
   saveState();
 });
 initToolbarDropdown("modelSelect", (value) => {
@@ -98,14 +117,15 @@ document.addEventListener("click", () => {
     if (btn) btn.setAttribute("aria-expanded", "false");
   });
 });
-if (thinkToggleBtn) {
-  thinkToggleBtn.addEventListener("click", () => {
-    thinkingEnabled = !thinkingEnabled;
-    updateAgentModeUI();
-    saveState();
+// Кнопка «+» (прикрепить файлы) — поповер с выбором источника.
+const _attachBtn = document.getElementById("attachBtn");
+if (_attachBtn) {
+  _attachBtn.addEventListener("click", () => {
+    if (typeof openAttachPopover === "function") openAttachPopover();
   });
 }
-updateAgentModeUI();
+updateAccessUI();
+updateReasoningUI();
 
 document.addEventListener("change", (e) => {
   if (e.target && e.target.id === "agentMaxSteps") saveState();

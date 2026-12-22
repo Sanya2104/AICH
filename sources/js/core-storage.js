@@ -22,7 +22,9 @@ function _saveStateRaw() {
         root: typeof t.root === "string" && t.root ? t.root : null,
       })),
       model: getModel(),
-      agentMode,
+      accessMode,
+      reasoningLevel,
+      autoApprove: autoApproveEnabled,
       thinkMode: thinkingEnabled,
       agentMaxSteps: getAgentHardLimit(),
       currentSessionId,
@@ -165,14 +167,24 @@ async function restoreSession() {
     const el = document.getElementById("agentMaxSteps");
     if (el) el.value = String(saved.agentMaxSteps);
   }
-  if (["off", "read", "ask", "auto"].includes(saved.agentMode)) {
-    setAgentMode(saved.agentMode);
-  } else if (saved.agentMode === true) {
-    setAgentMode(saved.autoApprove ? "auto" : "ask");
+  if (["read", "sandbox", "full"].includes(saved.accessMode)) {
+    setAccessMode(saved.accessMode);
+  } else if (["read", "sandbox", "full"].includes(saved.agentMode)) {
+    // Legacy: agentMode → accessMode.
+    setAccessMode(saved.agentMode === "read" ? "read" : saved.agentMode === "sandbox" ? "sandbox" : "full");
+  } else if (["off", "ask"].includes(saved.agentMode) || saved.agentMode === true) {
+    setAccessMode("full");
+  }
+  if (typeof saved.reasoningLevel === "string") {
+    setReasoningLevel(saved.reasoningLevel);
+  }
+  // Флаг «Без подтверждений» (задаётся при выборе режима доступа).
+  if (typeof saved.autoApprove === "boolean") {
+    autoApproveEnabled = saved.autoApprove;
   }
   if (saved.thinkMode) {
     thinkingEnabled = true;
-    if (typeof updateAgentModeUI === "function") updateAgentModeUI();
+    if (typeof updateReasoningUI === "function") updateReasoningUI();
   }
 
   if (saved.currentRoot) {

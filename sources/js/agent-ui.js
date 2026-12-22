@@ -885,3 +885,421 @@ function updateCardStatus(
   }
   saveState();
 }
+
+// ═══════════════════════════════════════════════════════════════════
+//  Панель управления агентом (прогресс / пауза / стоп / режим плана)
+//  Работает поверх ядра agent-run.js через opts.onEvent.
+//  События ядра:
+//    {type:'step', step, total}
+//    {type:'action', action, status}  — 'pending'|'auto'|'done'|'denied'|'error'
+//    {type:'plan', steps:[{id,text,status}]}
+//    {type:'progress', read, written, elapsedMs}
+//    {type:'done', message}
+//    {type:'stopped', reason}
+//    {type:'error', message}
+//    {type:'checkpoint', step}
+// ═══════════════════════════════════════════════════════════════════
+
+const AGENT_PANEL_STATE = {
+  active: false, // агент выполняется
+  paused: false, // агент на паузе
+  lastStopped: false, // была остановка (для индикатора)
+  step: 0,
+  total: 0,
+  read: 0,
+  written: 0,
+  elapsedMs: 0,
+  planSteps: [],
+  lastActionText: "",
+  errorCount: 0, // подряд ошибок (для индикатора)
+  requestMode: "", // режим любого запроса: "agent" | "ask" | "analyze" | ""
+  requestElapsedMs: 0, // время любого запроса (ask/analyze/agent)
+};
+
+function _agentPanelEl() {
+  // Блок плана (единственный оставшийся элемент панели агента).
+  return document.getElementById("agentPlanBlock");
+}
+
+// ─── Отображение панели ───
+
+function _formatAgentClock(ms) {
+  const s = Math.max(0, Math.floor((ms || 0) / 1000));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+}
+
+function _renderAgentPlan() {
+  const block = _agentPanelEl();
+  if (!block) return;
+  const steps = AGENT_PANEL_STATE.planSteps;
+  if (!steps.length) {
+    block.style.display = "none";
+    block.innerHTML = "";
+    return;
+  }
+  block.style.display = "block";
+  block.innerHTML = "";
+
+  const head = document.createElement("div");
+  head.className = "agent-plan-head";
+  head.textContent = "📋 План";
+  block.appendChild(head);
+
+  const list = document.createElement("ol");
+  list.className = "agent-plan-list";
+  block.appendChild(list);
+
+  // Кнопки подтверждения плана (видны только когда агент ждёт).
+  const actions = document.createElement("div");
+  actions.className = "agent-plan-actions";
+  const acceptBtn = document.createElement("button");
+  acceptBtn.type = "button";
+  acceptBtn.className = "agent-plan-accept";
+  acceptBtn.textContent = "✅ Принять план";
+  acceptBtn.title = "Агент начнёт выполнять план";
+  acceptBtn.onclick = () => {
+    try {
+      if (typeof window.approveAgentPlan === "function") {
+        window.approveAgentPlan();
+      }
+    } catch (e) {
+      console.warn("[agent-ui] approveAgentPlan:", e);
+    }
+  };
+  const rejectBtn = document.createElement("button");
+  rejectBtn.type = "button";
+  rejectBtn.className = "agent-plan-reject";
+  rejectBtn.textContent = "❌ Отклонить";
+  rejectBtn.title = "Остановить агента";
+  rejectBtn.onclick = () => {
+    try {
+      if (typeof window.stopAgent === "function") window.stopAgent();
+    } catch (e) {
+      console.warn("[agent-ui] stopAgent:", e);
+    }
+  };
+  actions.appendChild(acceptBtn);
+  actions.appendChild(rejectBtn);
+  block.appendChild(actions);
+
+  for (const s of steps) {
+    const li = document.createElement("li");
+    li.dataset.planId = String(s.id ?? "");
+    li.className = "plan-step plan-" + (s.status || "pending");
+    const icon =
+      s.status === "done"
+        ? "✓"
+        : s.status === "error" || s.status === "failed"
+          ? "✗"
+          : s.status === "running" || s.status === "auto" || s.status === "in_progress"
+            ? "▶"
+            : "○";
+    const iconEl = document.createElement("span");
+    iconEl.className = "plan-step-icon";
+    iconEl.textContent = icon;
+    const textEl = document.createElement("span");
+    textEl.className = "plan-step-text";
+    textEl.textContent = String(s.text ?? "");
+    li.appendChild(iconEl);
+    li.appendChild(textEl);
+    list.appendChild(li);
+  }
+}
+
+// ─── Обработчик событий ядра (opts.onEvent) ───
+
+function handleAgentEvent(ev) {
+  if (!ev || !ev.type) return;
+  try {
+    switch (ev.type) {
+      case "step": {
+        AGENT_PANEL_STATE.active = true;
+        AGENT_PANEL_STATE.paused = false;
+        AGENT_PANEL_STATE.lastStopped = false;
+        AGENT_PANEL_STATE.errorCount = 0; // сброс при новом шаге
+        AGENT_PANEL_STATE.step = Number(ev.step) || AGENT_PANEL_STATE.step;
+        AGENT_PANEL_STATE.total = Number(ev.total) || AGENT_PANEL_STATE.total;
+        _startAgentPanelTimer();
+        _renderAgentStatusBar();
+        break;
+      }
+      case "action": {
+        const a = ev.action || {};
+        const desc = a._compact
+          ? a._compact
+          : a.message || a.path || a.command || a.pattern || "";
+        AGENT_PANEL_STATE.lastActionText = String(desc).slice(0, 80);
+        _renderAgentStatusBar();
+        break;
+      }
+      case "plan": {
+        AGENT_PANEL_STATE.planSteps = Array.isArray(ev.steps)
+          ? ev.steps.slice()
+          : [];
+        _renderAgentPlan();
+        break;
+      }
+      case "plan_approved": {
+        // План подтверждён — скрываем блок плана, статус-бар показывает выполнение.
+        const block = _agentPanelEl();
+        if (block) {
+          block.style.display = "none";
+          block.innerHTML = "";
+        }
+        AGENT_PANEL_STATE.planSteps = [];
+        _renderAgentStatusBar();
+        break;
+      }
+      case "progress": {
+        AGENT_PANEL_STATE.read = Number(ev.read) || 0;
+        AGENT_PANEL_STATE.written = Number(ev.written) || 0;
+        if (Number.isFinite(ev.elapsedMs))
+          AGENT_PANEL_STATE.elapsedMs = ev.elapsedMs;
+        _renderAgentStatusBar();
+        break;
+      }
+      case "done": {
+        AGENT_PANEL_STATE.active = false;
+        AGENT_PANEL_STATE.paused = false;
+        AGENT_PANEL_STATE.errorCount = 0;
+        AGENT_PANEL_STATE.lastStopped = false;
+        _renderAgentStatusBar();
+        _stopAgentPanelTimer();
+        setTimeout(() => {
+          if (!AGENT_PANEL_STATE.active) {
+            const block = _agentPanelEl();
+            if (block) {
+              block.style.display = "none";
+              block.innerHTML = "";
+            }
+            AGENT_PANEL_STATE.planSteps = [];
+          }
+        }, 4000);
+        break;
+      }
+      case "stopped": {
+        AGENT_PANEL_STATE.active = false;
+        AGENT_PANEL_STATE.paused = false;
+        AGENT_PANEL_STATE.lastStopped = true;
+        _stopAgentPanelTimer();
+        _renderAgentStatusBar();
+        setTimeout(() => {
+          if (!AGENT_PANEL_STATE.active) {
+            AGENT_PANEL_STATE.lastStopped = false;
+            _renderAgentStatusBar();
+          }
+        }, 4000);
+        break;
+      }
+      case "error": {
+        AGENT_PANEL_STATE.errorCount++;
+        AGENT_PANEL_STATE.lastActionText = "⚠ Ошибка";
+        _renderAgentStatusBar();
+        break;
+      }
+      case "checkpoint": {
+        AGENT_PANEL_STATE.step = Number(ev.step) || AGENT_PANEL_STATE.step;
+        _renderAgentStatusBar();
+        break;
+      }
+      default:
+        break;
+    }
+  } catch (e) {
+    console.warn("[agent-ui] handleAgentEvent error:", e);
+  }
+}
+
+// ─── Статус-бар (как в DSH): ходы/шаги/ток-с/кэш/прогресс ───
+
+function _renderAgentStatusBar() {
+  const bar = document.getElementById("agentStatusBar");
+  if (!bar) return;
+  const st = AGENT_PANEL_STATE;
+  // Статус-бар виден ВСЕГДА (как в DSH): показывает режим и время
+  // любого запроса (agent/ask/analyze), а для агента — плюс ходы/токены.
+  bar.style.display = "flex";
+
+  const fmtTime = (ms) => {
+    if (!ms || ms <= 0) return "0:00";
+    const s = Math.floor(ms / 1000);
+    const m = Math.floor(s / 60);
+    return `${m}:${String(s % 60).padStart(2, "0")}`;
+  };
+
+  // Индикатор-точка (пульс при работе, красный при стоп/ошибке).
+  const busy = st.active || !!st.requestMode;
+  const dot = document.getElementById("asbDot");
+  if (dot) {
+    dot.classList.toggle("active", busy && !st.paused);
+    dot.classList.toggle("paused", st.active && st.paused);
+    dot.classList.toggle("error", st.errorCount > 0);
+    dot.classList.toggle("stopped", !busy && st.lastStopped);
+  }
+
+  const stepsEl = document.getElementById("asbSteps");
+  if (stepsEl) {
+    if (st.active) {
+      const total = st.total || 0;
+      stepsEl.textContent = `🔄 Ходов: ${st.step}${total > 0 ? " / " + total : ""}`;
+    } else if (st.requestMode === "ask") {
+      stepsEl.textContent = "💬 Запрос";
+    } else if (st.requestMode === "analyze") {
+      stepsEl.textContent = "🔬 Анализ";
+    } else if (st.requestMode === "summarize") {
+      stepsEl.textContent = "📦 Сжатие";
+    } else {
+      stepsEl.textContent = "🔄 Ходов: 0";
+    }
+  }
+
+  const readEl = document.getElementById("asbRead");
+  if (readEl) readEl.textContent = st.active ? `📖 ${st.read}` : "";
+
+  const writtenEl = document.getElementById("asbWritten");
+  if (writtenEl) writtenEl.textContent = st.active ? `✏️ ${st.written}` : "";
+
+  const actionEl = document.getElementById("asbAction");
+  if (actionEl) {
+    actionEl.textContent =
+      st.active && st.lastActionText ? st.lastActionText : "";
+  }
+
+  const tokensEl = document.getElementById("asbTokens");
+  if (tokensEl) {
+    // Оценка токенов на основе прочитанного/записанного (сервер не
+    // отдаёт реальный usage). Помечаем «~» — это оценка, не точные данные.
+    if (st.active) {
+      const tokens = st.read * 800 + st.written * 500;
+      tokensEl.textContent = `🗄 ~${tokens}`;
+    } else {
+      tokensEl.textContent = "";
+    }
+  }
+
+  const progressEl = document.getElementById("asbProgress");
+  if (progressEl) {
+    if (st.active) {
+      const total = st.total || 0;
+      const pct = total > 0 ? Math.round((st.step / total) * 100) : 0;
+      progressEl.textContent = `🕐 ${fmtTime(st.elapsedMs)} · ${pct}%`;
+    } else if (st.requestMode) {
+      progressEl.textContent = `🕐 ${fmtTime(st.requestElapsedMs)}`;
+    } else {
+      progressEl.textContent = "🕐 0:00";
+    }
+  }
+}
+
+// ─── Кнопки панели ───
+
+// Обёртка для opts ядра: runAgent(task, provider, resume, withAgentPanelEvents(opts))
+// Вернёт opts с onEvent, который обновляет панель и прокидывает события
+// в пользовательский opts.onEvent (если задан).
+function withAgentPanelEvents(opts = {}) {
+  const userOnEvent = opts.onEvent;
+  return Object.assign({}, opts, {
+    onEvent: (ev) => {
+      handleAgentEvent(ev);
+      if (typeof userOnEvent === "function") userOnEvent(ev);
+    },
+  });
+}
+
+// ─── Переключатель режима плана ───
+
+function initAgentPlanModeToggle() {
+  const btn = document.getElementById("agentPlanModeToggle");
+  if (!btn) return;
+  const PLAN_MODE_KEY = "aich.agentPlanMode.v1";
+  // Восстановить сохранённое состояние.
+  let on = false;
+  try {
+    const saved = localStorage.getItem(PLAN_MODE_KEY);
+    if (saved != null) on = saved === "1";
+  } catch {}
+  window.agentPlanModeEnabled = on;
+  _renderPlanToggle(btn, on);
+  btn.addEventListener("click", () => {
+    on = !on;
+    window.agentPlanModeEnabled = on;
+    _renderPlanToggle(btn, on);
+    try {
+      localStorage.setItem(PLAN_MODE_KEY, on ? "1" : "0");
+    } catch {}
+  });
+}
+
+function _renderPlanToggle(btn, on) {
+  btn.classList.toggle("active", on);
+  btn.setAttribute("aria-pressed", on ? "true" : "false");
+}
+
+// ─── Тикер таймера ───
+// Обновляет мм:сс, пока агент работает.
+
+let _agentPanelTimer = null;
+
+function _startAgentPanelTimer() {
+  if (_agentPanelTimer) return;
+  _agentPanelTimer = setInterval(() => {
+    if (!AGENT_PANEL_STATE.active || AGENT_PANEL_STATE.paused) return;
+    AGENT_PANEL_STATE.elapsedMs += 1000;
+    _renderAgentStatusBar();
+  }, 1000);
+}
+
+function _stopAgentPanelTimer() {
+  if (_agentPanelTimer) {
+    clearInterval(_agentPanelTimer);
+    _agentPanelTimer = null;
+  }
+}
+
+// ─── Общий таймер + режим для ЛЮБОГО запроса (ask/analyze/agent) ───
+// Статус-бар показывает время и режим любого запроса, не только агента.
+// Вызывается из setBusy (chat.js) и send.js/chat-actions.js.
+
+let _requestTimer = null;
+
+function setStatusBarRequest(mode) {
+  // mode: "agent" | "ask" | "analyze" | "summarize" | "" (сброс)
+  AGENT_PANEL_STATE.requestMode = mode || "";
+  if (mode) {
+    AGENT_PANEL_STATE.requestElapsedMs = 0;
+    if (!_requestTimer) {
+      _requestTimer = setInterval(() => {
+        AGENT_PANEL_STATE.requestElapsedMs += 1000;
+        _renderAgentStatusBar();
+      }, 1000);
+    }
+  } else {
+    AGENT_PANEL_STATE.requestElapsedMs = 0;
+    if (_requestTimer) {
+      clearInterval(_requestTimer);
+      _requestTimer = null;
+    }
+  }
+  _renderAgentStatusBar();
+}
+
+// Инициализация при загрузке: кнопка «План» + статус-бар.
+function initAgentControlPanel() {
+  initAgentPlanModeToggle();
+  _renderAgentStatusBar();
+}
+
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initAgentControlPanel);
+} else {
+  initAgentControlPanel();
+}
+
+// ─── Экспорт в window (классический скрипт → глобально) ───
+// Ядро агента (agent-run.js) вызывает window.handleAgentEvent для
+// событий статус-бара и плана.
+window.handleAgentEvent = handleAgentEvent;
+window.withAgentPanelEvents = withAgentPanelEvents;
+window.setStatusBarRequest = setStatusBarRequest;
