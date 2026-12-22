@@ -77,6 +77,7 @@ function clearGitView() {
   const filesEl = document.getElementById("gitFiles");
   const diffTitleEl = document.getElementById("gitDiffTitle");
   const diffContentEl = document.getElementById("gitDiffContent");
+  const diffCloseBtn = document.getElementById("gitDiffClose");
   const historyListEl = document.getElementById("gitHistoryList");
 
   if (branchEl) branchEl.textContent = "🌿 —";
@@ -86,6 +87,7 @@ function clearGitView() {
     diffContentEl.innerHTML =
       '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
   }
+  if (diffCloseBtn) diffCloseBtn.style.display = "none";
   if (historyListEl) {
     historyListEl.innerHTML = '<div class="git-empty">История пуста</div>';
   }
@@ -279,6 +281,7 @@ async function refreshGit() {
   const filesEl = document.getElementById("gitFiles");
   const diffContentEl = document.getElementById("gitDiffContent");
   const diffTitleEl = document.getElementById("gitDiffTitle");
+  const diffCloseBtn = document.getElementById("gitDiffClose");
   const historyListEl = document.getElementById("gitHistoryList");
 
   if (!filesEl) return;
@@ -293,6 +296,7 @@ async function refreshGit() {
     filesEl.innerHTML = '<div class="git-empty">Проект не открыт.</div>';
     if (diffContentEl) diffContentEl.innerHTML = "";
     if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+    if (diffCloseBtn) diffCloseBtn.style.display = "none";
     if (historyListEl) historyListEl.innerHTML = "";
     renderGitCommitSection();
     updateGitBadge();
@@ -314,6 +318,7 @@ async function refreshGit() {
       gitStatusCache = null;
       gitSelectedPath = null;
       gitSelectedFiles = new Set();
+      if (diffCloseBtn) diffCloseBtn.style.display = "none";
       renderGitCommitSection();
       updateGitBadge();
       return;
@@ -339,6 +344,7 @@ async function refreshGit() {
         '<div class="git-empty">Git не установлен в системе.</div>';
       if (diffContentEl) diffContentEl.innerHTML = "";
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (diffCloseBtn) diffCloseBtn.style.display = "none";
       if (historyListEl)
         historyListEl.innerHTML = '<div class="git-empty">Git недоступен</div>';
       renderGitCommitSection();
@@ -351,6 +357,7 @@ async function refreshGit() {
         '<div class="git-empty">Проект не является git-репозиторием.</div>';
       if (diffContentEl) diffContentEl.innerHTML = "";
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (diffCloseBtn) diffCloseBtn.style.display = "none";
       if (historyListEl)
         historyListEl.innerHTML = '<div class="git-empty">Нет коммитов</div>';
       renderGitCommitSection();
@@ -367,6 +374,7 @@ async function refreshGit() {
     ) {
       gitSelectedPath = null;
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (diffCloseBtn) diffCloseBtn.style.display = "none";
       if (diffContentEl) {
         diffContentEl.innerHTML =
           '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
@@ -607,7 +615,9 @@ async function discardGitFile(path, status) {
       gitSelectedPath = null;
       const diffTitleEl = document.getElementById("gitDiffTitle");
       const diffContentEl = document.getElementById("gitDiffContent");
+      const diffCloseBtn = document.getElementById("gitDiffClose");
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (diffCloseBtn) diffCloseBtn.style.display = "none";
       if (diffContentEl) {
         diffContentEl.innerHTML =
           '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
@@ -639,7 +649,9 @@ async function selectGitFile(path) {
 
   const diffTitleEl = document.getElementById("gitDiffTitle");
   const diffContentEl = document.getElementById("gitDiffContent");
+  const diffCloseBtn = document.getElementById("gitDiffClose");
   if (diffTitleEl) diffTitleEl.textContent = path;
+  if (diffCloseBtn) diffCloseBtn.style.display = "";
   if (diffContentEl) {
     diffContentEl.innerHTML = '<div class="git-empty">Загрузка diff…</div>';
   }
@@ -781,6 +793,24 @@ function renderGitDiff(container, diffText) {
   const selectAllBtn = document.getElementById("gitCommitSelectAll");
   if (selectAllBtn)
     selectAllBtn.addEventListener("click", toggleSelectAllGitFiles);
+
+  const diffCloseBtn = document.getElementById("gitDiffClose");
+  if (diffCloseBtn)
+    diffCloseBtn.addEventListener("click", () => {
+      gitSelectedPath = null;
+      const diffTitleEl = document.getElementById("gitDiffTitle");
+      const diffContentEl = document.getElementById("gitDiffContent");
+      const closeBtn = document.getElementById("gitDiffClose");
+      if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
+      if (diffContentEl) {
+        diffContentEl.innerHTML =
+          '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
+      }
+      if (closeBtn) closeBtn.style.display = "none";
+      document.querySelectorAll(".git-file-item").forEach((el) => {
+        el.classList.remove("selected");
+      });
+    });
 })();
 
 function _setupGitSidebarResizer() {

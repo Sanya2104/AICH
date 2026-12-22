@@ -54,13 +54,13 @@ function buildPaletteItems() {
 
   items.push({
     type: "command",
-    label: "🚀 Быстрый анализ",
+    label: "🚀 Быстрый анализ проекта",
     action: () => runProjectAnalysis("quick"),
     disabled: !currentRoot,
   });
   items.push({
     type: "command",
-    label: "🔬 Полный анализ",
+    label: "🔬 Полный анализ проекта",
     action: () => runProjectAnalysis("full"),
     disabled: !currentRoot,
   });

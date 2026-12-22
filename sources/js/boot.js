@@ -12,12 +12,6 @@ if (typeof loadIdeSettings === "function") loadIdeSettings();
 if (typeof initTheme === "function") initTheme();
 else if (typeof applyTheme === "function") applyTheme();
 
-if (typeof selftestBtn !== "undefined" && selftestBtn) {
-  selftestBtn.addEventListener("click", () => {
-    if (typeof runSelftestFromUI === "function") runSelftestFromUI();
-  });
-}
-
 // Скрывает splash: снимает .splash-active (app проявляется),
 // вешает .splash-hide (splash уходит в 0), через SPLASH_FADE_MS + 60 мс
 // удаляет узел (60 мс — небольшой запас, чтобы transition гарантированно

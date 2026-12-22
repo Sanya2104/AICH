@@ -15,7 +15,6 @@ const thinkToggleBtn = document.getElementById("thinkToggleBtn");
 const tokenCounterEl = document.getElementById("tokenCounter");
 const selfEditIndicator = document.getElementById("selfEditIndicator");
 const restartBtn = document.getElementById("restartBtn");
-const selftestBtn = document.getElementById("selftestBtn");
 const sessionNameEl = document.getElementById("sessionName");
 const sessionsListEl = document.getElementById("sessionsList");
 const newChatBtn = document.getElementById("newChatBtn");

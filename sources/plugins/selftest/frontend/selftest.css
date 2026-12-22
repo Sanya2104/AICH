@@ -1,0 +1,115 @@
+/* sources/plugins/selftest/frontend/selftest.css
+   Стили модального окна самопроверки AICH. */
+
+.st-modal .st-content {
+  width: min(760px, 92vw);
+  max-height: 82vh;
+}
+
+.st-header .st-summary {
+  font-size: 12px;
+  font-family: "Consolas", monospace;
+  color: #aaa;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.st-header .st-summary.st-ok {
+  color: #6ad46a;
+}
+.st-header .st-summary.st-bad {
+  color: #f88;
+}
+
+.st-body {
+  font-family: "Consolas", "Segoe UI", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.st-running,
+.st-empty {
+  padding: 20px;
+  text-align: center;
+  color: #888;
+  font-style: italic;
+}
+
+.st-error {
+  padding: 16px;
+  color: #f88;
+  background: #2d1818;
+  border: 1px solid #5a1a1a;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.st-group {
+  margin-bottom: 14px;
+}
+
+.st-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: rgba(128, 128, 128, 0.08);
+  border-radius: 4px;
+  margin-bottom: 4px;
+}
+
+.st-group-name {
+  font-weight: 600;
+  color: #ddd;
+  flex: 1;
+}
+
+.st-group-counts {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.st-c-ok {
+  color: #6ad46a;
+}
+.st-c-bad {
+  color: #f88;
+}
+.st-c-skip {
+  color: #888;
+}
+
+.st-checks {
+  padding-left: 8px;
+}
+
+.st-check {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.st-mark {
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+}
+.st-check-ok .st-mark {
+  color: #6ad46a;
+}
+.st-check-bad .st-mark {
+  color: #f88;
+}
+.st-check-skip .st-mark {
+  color: #888;
+}
+
+.st-check-text {
+  word-break: break-word;
+}
+.st-check-bad .st-check-text {
+  color: #f88;
+}
+.st-check-skip .st-check-text {
+  color: #888;
+}

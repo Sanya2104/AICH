@@ -336,6 +336,30 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.git-diff-header #gitDiffTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.git-diff-close {
+  background: transparent;
+  border: none;
+  color: #888;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.git-diff-close:hover {
+  color: #fff;
+  background: #333;
 }
 .git-diff-content {
   flex: 1;
@@ -710,6 +734,13 @@ html[data-theme="light"] .git-diff-header {
   background: #f3f3f3;
   color: #333;
   border-bottom-color: #d0d0d0;
+}
+html[data-theme="light"] .git-diff-close {
+  color: #666;
+}
+html[data-theme="light"] .git-diff-close:hover {
+  color: #1f2328;
+  background: #e5e5e5;
 }
 html[data-theme="light"] .git-diff-content {
   background: #fafafa;

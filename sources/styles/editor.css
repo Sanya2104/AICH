@@ -339,6 +339,25 @@
   color: #fff;
   background: #333;
 }
+.plugin-preview-fullwidth-btn {
+  background: transparent;
+  border: none;
+  color: #888;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+.plugin-preview-fullwidth-btn:hover {
+  color: #fff;
+  background: #333;
+}
+.plugin-preview-fullwidth-btn.active {
+  color: #fff;
+  background: #333;
+}
 .plugin-preview-body {
   flex: 1;
   min-height: 0;

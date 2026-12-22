@@ -14,20 +14,26 @@ export async function readSavedTheme(appRoot) {
       "utf-8",
     );
     const parsed = JSON.parse(raw);
-    if (parsed && (parsed.theme === "dark" || parsed.theme === "light")) {
+    if (
+      parsed &&
+      (parsed.theme === "dark" ||
+        parsed.theme === "light" ||
+        parsed.theme === "system")
+    ) {
       return parsed.theme;
     }
   } catch {}
-  return "dark";
+  // По умолчанию — наследуем оформление ОС.
+  return "system";
 }
 
-export async function saveThemePreference(appRoot, theme) {
-  if (theme !== "dark" && theme !== "light") return;
+export async function saveThemePreference(appRoot, pref) {
+  if (pref !== "dark" && pref !== "light" && pref !== "system") return;
   try {
     await mkdir(path.join(appRoot, ".data"), { recursive: true });
     await writeFile(
       path.join(appRoot, ".data", THEME_FILE_NAME),
-      JSON.stringify({ theme }),
+      JSON.stringify({ theme: pref }),
       "utf-8",
     );
   } catch {}

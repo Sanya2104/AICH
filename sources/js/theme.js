@@ -1,5 +1,9 @@
 // sources/js/theme.js
 // Управление темой оформления: dark / light / system.
+// Для "system" источник истины — серверный детектор темы ОС
+// (реестр Windows), а не matchMedia WebView2 (ненадёжен).
+
+let _osTheme = null; // "dark" | "light" | null
 
 function _parseCssColor(str) {
   if (!str) return null;
@@ -35,6 +39,8 @@ function _syncWindowChrome(effective) {
     const tbBg = _parseCssColor(topStyle.backgroundColor) || bg;
     const tbBorder = _parseCssColor(topStyle.borderBottomColor) || tbBg;
 
+    const pref =
+      (window.ideSettings && window.ideSettings.theme) || "system";
     const payload = {
       bg: {
         r: Math.round(bg.r),
@@ -51,7 +57,10 @@ function _syncWindowChrome(effective) {
         bb: Math.round(tbBorder.b),
         dark: effective === "dark",
       },
-      theme: effective,
+      theme:
+        pref === "light" || pref === "dark" || pref === "system"
+          ? pref
+          : effective,
     };
 
     const p = fn("set-window-chrome", payload);
@@ -76,9 +85,12 @@ function _themeMedia() {
 }
 
 function getEffectiveTheme() {
-  const pref = (window.ideSettings && window.ideSettings.theme) || "dark";
+  const pref = (window.ideSettings && window.ideSettings.theme) || "system";
   if (pref === "light") return "light";
   if (pref === "dark") return "dark";
+  // "system" — сначала серверный детектор (реестр Windows),
+  // если недоступен — matchMedia как fallback.
+  if (_osTheme === "dark" || _osTheme === "light") return _osTheme;
   const mq = _themeMedia();
   return mq && mq.matches ? "dark" : "light";
 }
@@ -104,12 +116,37 @@ function applyTheme() {
   _syncWindowChrome(effective);
 }
 
+// Push-обработчик: сервер пушит смену темы ОС через evaluateScript.
+window.onOsThemeChanged = (theme) => {
+  if (theme !== "dark" && theme !== "light") return;
+  _osTheme = theme;
+  const pref = (window.ideSettings && window.ideSettings.theme) || "system";
+  if (pref === "system") applyTheme();
+};
+
 function initTheme() {
   applyTheme();
+
+  // Запрос темы ОС с сервера (асинхронно, не блокирует).
+  if (typeof window.ipcCall === "function") {
+    window
+      .ipcCall("get-os-theme", {})
+      .then((res) => {
+        if (res && res.ok && (res.data === "dark" || res.data === "light")) {
+          _osTheme = res.data;
+          const pref =
+            (window.ideSettings && window.ideSettings.theme) || "system";
+          if (pref === "system") applyTheme();
+        }
+      })
+      .catch(() => {});
+  }
+
+  // Fallback: matchMedia change listener (на случай если сервер недоступен).
   const mq = _themeMedia();
   if (mq) {
     const handler = () => {
-      const pref = (window.ideSettings && window.ideSettings.theme) || "dark";
+      const pref = (window.ideSettings && window.ideSettings.theme) || "system";
       if (pref === "system") applyTheme();
     };
     if (typeof mq.addEventListener === "function") {

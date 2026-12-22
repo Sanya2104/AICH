@@ -312,6 +312,12 @@ window.AICH.plugins = {
       }
     }
 
+    // Кнопка в топбаре (статическая в HTML, управляется манифестом).
+    if (m.topbarButton) {
+      const btn = document.getElementById(m.topbarButton);
+      if (btn) btn.style.display = enabled ? "" : "none";
+    }
+
     for (const [pid, ctrl] of this._panelControllers.entries()) {
       if (ctrl._plugin === m.id) {
         if (!enabled) {
@@ -613,15 +619,28 @@ window.AICH.plugins = {
 
     const header = document.createElement("div");
     header.className = "plugin-preview-header";
+
     const titleSpan = document.createElement("span");
     titleSpan.className = "plugin-preview-title";
     titleSpan.textContent = title || id;
+
+    const fullBtn = document.createElement("button");
+    fullBtn.type = "button";
+    fullBtn.id = "plugin-panel-fullbtn-" + id;
+    fullBtn.dataset.pluginId = _plugin || "";
+    fullBtn.className = "plugin-preview-fullwidth-btn";
+    fullBtn.innerHTML = `<span>⛶</span>`;
+    fullBtn.title = "Открыть предпросмотр на всю ширину";
+    fullBtn.style.display = "none";
+
     const closeBtn = document.createElement("button");
     closeBtn.className = "plugin-preview-close";
     closeBtn.type = "button";
     closeBtn.title = "Закрыть предпросмотр";
     closeBtn.textContent = "×";
+
     header.appendChild(titleSpan);
+    header.appendChild(fullBtn);
     header.appendChild(closeBtn);
 
     const bodyEl = document.createElement("div");
@@ -642,7 +661,6 @@ window.AICH.plugins = {
 
     const toolbar = document.getElementById("editorToolbar");
     let btn = null;
-    let fullBtn = null;
     if (toolbar) {
       const editorTitle = document.getElementById("editorTitle");
       const analyzeBtn = document.getElementById("selectionAnalyzeBtn");
@@ -667,16 +685,6 @@ window.AICH.plugins = {
       btn.style.display = "none";
       if (insertBeforeEl) toolbar.insertBefore(btn, insertBeforeEl);
       else toolbar.appendChild(btn);
-
-      fullBtn = document.createElement("button");
-      fullBtn.type = "button";
-      fullBtn.id = "plugin-panel-fullbtn-" + id;
-      fullBtn.dataset.pluginId = _plugin || "";
-      fullBtn.innerHTML = `<span>⛶</span>`;
-      fullBtn.title = "Открыть предпросмотр на всю ширину";
-      fullBtn.style.display = "none";
-      if (insertBeforeEl) toolbar.insertBefore(fullBtn, insertBeforeEl);
-      else toolbar.appendChild(fullBtn);
     }
 
     let _savedWidth = null;
@@ -698,6 +706,17 @@ window.AICH.plugins = {
         panel.style.display = "";
         if (resizer) resizer.style.display = "";
         if (btn) btn.classList.add("active");
+        // Кнопка «на всю ширину» видна сразу при открытии панели,
+        // если предпросмотр доступен для текущего файла.
+        if (fullBtn) {
+          const avail =
+            typeof isAvailable === "function"
+              ? !!isAvailable(
+                  typeof getActiveFile === "function" ? getActiveFile() : "",
+                )
+              : true;
+          fullBtn.style.display = avail ? "" : "none";
+        }
         if (!ctrl._isFullWidth && ctrl._width) {
           panel.style.width = ctrl._width + "px";
         }
@@ -708,6 +727,7 @@ window.AICH.plugins = {
         panel.style.display = "none";
         if (resizer) resizer.style.display = "none";
         if (btn) btn.classList.remove("active");
+        if (fullBtn) fullBtn.style.display = "none";
       },
       toggle() {
         if (ctrl.isOpen()) ctrl.close();
@@ -794,7 +814,10 @@ window.AICH.plugins = {
         const avail =
           typeof isAvailable === "function" ? !!isAvailable(path) : true;
         if (btn) btn.style.display = avail ? "" : "none";
-        if (fullBtn) fullBtn.style.display = avail ? "" : "none";
+        // Кнопка «на всю ширину» живёт в шапке панели и видна только когда
+        // панель открыта и предпросмотр доступен.
+        if (fullBtn)
+          fullBtn.style.display = avail && ctrl.isOpen() ? "" : "none";
         if (!avail && ctrl.isOpen()) ctrl.close();
         else if (avail && ctrl.isOpen()) ctrl.render();
       },

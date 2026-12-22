@@ -71,14 +71,14 @@ function _initialDark() {
     if (ds === "light") return false;
     if (ds === "dark") return true;
   } catch {}
-  const pref = (window.ideSettings && window.ideSettings.theme) || "dark";
+  const pref = (window.ideSettings && window.ideSettings.theme) || "system";
   if (pref === "light") return false;
   if (pref === "dark") return true;
   try {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    return mq ? mq.matches : true;
+    return mq ? mq.matches : false;
   } catch {
-    return true;
+    return false;
   }
 }
 

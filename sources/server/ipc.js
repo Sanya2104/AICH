@@ -12,6 +12,7 @@ import { MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import { AI_MODELS } from "../ai-models/index.js";
 import { setTitleBarColor } from "./dwm.js";
 import { saveThemePreference } from "./theme-store.js";
+import { getOsTheme } from "./os-theme.js";
 import {
   askAI,
   summarizeChat,
@@ -296,20 +297,24 @@ registerIpc("set-window-chrome", async (payload, ctx) => {
   const b = clamp(bg.b);
   const a = bg.a != null ? clamp(bg.a) : 255;
   const dark = !!tb.dark;
-  const theme =
-    payload && payload.theme === "light"
-      ? "light"
-      : payload && payload.theme === "dark"
+  // Сохраняем именно ПРЕДПОЧТЕНИЕ пользователя (dark/light/system),
+  // а не эффективную тему — иначе при выборе «Система» preference
+  // затирался бы на фактическую тему ОС и сбрасывался после перезапуска.
+  const pref =
+    payload &&
+    (payload.theme === "light" ||
+      payload.theme === "dark" ||
+      payload.theme === "system")
+      ? payload.theme
+      : dark
         ? "dark"
-        : dark
-          ? "dark"
-          : "light";
+        : "light";
 
   const webview = ctx && ctx.webview;
   if (webview && typeof webview.setBackgroundColor === "function") {
     webview.setBackgroundColor(r, g, b, a);
   }
-  await saveThemePreference(ctx.appRoot, theme);
+  await saveThemePreference(ctx.appRoot, pref);
   const info = await setTitleBarColor(
     clamp(tb.r),
     clamp(tb.g),
@@ -319,7 +324,7 @@ registerIpc("set-window-chrome", async (payload, ctx) => {
     clamp(tb.bb),
     dark,
   );
-  return { ok: true, bg: [r, g, b, a], titlebar: info, theme };
+  return { ok: true, bg: [r, g, b, a], titlebar: info, theme: pref };
 });
 
 // Публичный IPC register-allowed-path УДАЛЁН.
@@ -578,12 +583,15 @@ registerIpc("agent-execute", async (payload, ctx) => {
   }
 });
 
-registerIpc("selftest", async (payload) => {
-  const { runSelftest, formatSelftest } = await import("./selftest.js");
-  const report = await runSelftest({
-    only: payload && payload.only ? String(payload.only) : null,
-  });
-  return { ...report, text: formatSelftest(report) };
+// Действие "selftest" перенесено в плагин sources/plugins/selftest/
+// (backend регистрирует IPC-хендлер "selftest"). Ядро больше не владеет
+// им: результат самопроверки выводит плагин в модальное окно, не в чат.
+
+// Тема ОС: реестр Windows (AppsUseLightTheme) — источник истины
+// для режима "system". Фронтенд запрашивает её при старте и
+// получает пуш-обновления через window.onOsThemeChanged.
+registerIpc("get-os-theme", async () => {
+  return await getOsTheme();
 });
 
 registerIpc("providers-list", async () => {

@@ -1,0 +1,13 @@
+{
+  "id": "selftest",
+  "name": "Самопроверка AICH",
+  "label": "AICH Тест",
+  "icon": "🧪",
+  "order": 90,
+  "description": "Встроенная самопроверка редактора: синтаксис, ресурсы, DOM, CSS, конфиг, fs, поиск, npm, git, агент, плагины, boot.",
+  "topbarButton": "selftestBtn",
+  "styles": ["frontend/selftest.css"],
+  "entry": "frontend/index.js",
+  "backend": "backend/index.js",
+  "ipcActions": ["selftest"]
+}

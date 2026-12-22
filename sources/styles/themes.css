@@ -424,6 +424,14 @@ html[data-theme="light"] .plugin-preview-close:hover {
   background: #e8e8e8;
   color: #000;
 }
+html[data-theme="light"] .plugin-preview-fullwidth-btn {
+  color: #777;
+}
+html[data-theme="light"] .plugin-preview-fullwidth-btn:hover,
+html[data-theme="light"] .plugin-preview-fullwidth-btn.active {
+  background: #e8e8e8;
+  color: #000;
+}
 
 /* ============ Чат / ИИ ============ */
 html[data-theme="light"] .agent-sessions {

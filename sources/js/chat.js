@@ -329,53 +329,9 @@ async function restartApp() {
   }
 }
 
-// ============ Самопроверка AICH ============
-async function runSelftestFromUI(only = null) {
-  const btn = document.getElementById("selftestBtn");
-  if (busy) return;
-  try {
-    if (btn) {
-      btn.disabled = true;
-      btn.classList.remove("ok", "fail");
-      btn.textContent = "⏳ Проверка…";
-    }
-    const res = await window.ipcCall("selftest", { only });
-    if (btn) {
-      btn.textContent = "🔬 Проверить";
-      btn.classList.add(res.ok ? "ok" : "fail");
-      setTimeout(() => btn.classList.remove("ok", "fail"), 6000);
-      btn.disabled = false;
-    }
-    if (!res.ok) {
-      const text = res.data?.text || "Самопроверка не вернула отчёт";
-      addMessage("assistant", "🔬 " + text, { isError: true });
-      showAlert(text, { title: "Самопроверка AICH — ошибка", type: "error" });
-      return;
-    }
-    const d = res.data || {};
-    const groups = (d.groups || []).map((g) => g.name).join(", ");
-    const summary =
-      `🔬 Самопроверка пройдена — ${d.passed} проверок, ${d.skipped || 0} пропущено.\n\n` +
-      `Группы: ${groups}`;
-    addMessage(
-      "assistant",
-      `🔬 **Самопроверка пройдена** — ${d.passed} проверок, ${d.skipped || 0} пропущено.\n\n` +
-        "Группы: " +
-        groups +
-        "\n\nПолный отчёт доступен агенту действием `selftest`.",
-    );
-    showAlert(summary, { title: "Самопроверка AICH", type: "success" });
-  } catch (e) {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = "🔬 Проверить";
-    }
-    showAlert("Самопроверка не запустилась: " + (e.message || e), {
-      title: "Самопроверка AICH",
-      type: "error",
-    });
-  }
-}
+// ============ Selftest moved to plugin sources/plugins/selftest/ ============
+// UI-вызов самопроверки теперь в плагине selftest (кнопка #selftestBtn,
+// модалка отчёта). Ядро больше не выводит результат в чат.
 
 // ============ Selection analyze ============
 

@@ -11,6 +11,7 @@ import { mkdirSync } from "node:fs";
 import { parseIco } from "./icon.js";
 import { setTargetHwnd } from "./dwm.js";
 import { readSavedTheme, injectThemeIntoHtml } from "./theme-store.js";
+import { getOsTheme, attachThemeWatcher } from "./os-theme.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -22,7 +23,10 @@ export async function createApp() {
   process.env["WEBVIEW2_USER_DATA_FOLDER"] = userDataPath;
 
   const savedTheme = await readSavedTheme(appRoot);
-  const isDark = savedTheme !== "light";
+  // Для "system" — реальная тема ОС из реестра (надёжнее matchMedia).
+  let effectiveTheme = savedTheme === "system" ? await getOsTheme() : savedTheme;
+  if (!effectiveTheme) effectiveTheme = "dark"; // fallback
+  const isDark = effectiveTheme !== "light";
   const winTheme = isDark ? Theme.Dark : Theme.Light;
   const bgR = isDark ? 30 : 255;
   const bgG = isDark ? 30 : 255;
@@ -36,7 +40,9 @@ export async function createApp() {
     visible: false,
   });
   try {
-    win.setTheme(winTheme);
+    // Для "system" — Theme.System, чтобы окно следовало за ОС
+    // и событие theme-changed срабатывало при смене темы.
+    win.setTheme(savedTheme === "system" ? Theme.System : winTheme);
   } catch (e) {
     console.warn("[window] win.setTheme:", e.message);
   }
@@ -84,9 +90,12 @@ export async function createApp() {
       const ext = path.extname(resolved).toLowerCase();
 
       if (decodedPath === "index.html") {
+        // Инъекция data-theme: для "system" — реальная тема ОС из реестра.
         const saved = await readSavedTheme(appRoot);
+        const osTheme = saved === "system" ? await getOsTheme() : null;
+        const effectiveForHtml = osTheme || saved || "dark";
         const html = data.toString("utf-8");
-        const patched = injectThemeIntoHtml(html, saved);
+        const patched = injectThemeIntoHtml(html, effectiveForHtml);
         if (patched !== html) data = Buffer.from(patched, "utf-8");
       }
 
@@ -132,10 +141,21 @@ export async function createApp() {
 
   try {
     webview.setBackgroundColor(bgR, bgG, bgB, 255);
-    webview.setTheme(winTheme);
+    // Для "system" — Theme.System: WebView2 следует за темой ОС.
+    // Серверный детектор (os-theme.js) — надёжный fallback,
+    // если WebView2 не транслирует смену темы в prefers-color-scheme.
+    const webviewTheme = savedTheme === "system" ? Theme.System : winTheme;
+    webview.setTheme(webviewTheme);
   } catch (e) {
     console.warn("[window] webview theme:", e.message);
   }
+
+  // Подписка на нативное событие смены темы ОС (после создания webview).
+  attachThemeWatcher(win, (theme) => {
+    try {
+      webview.evaluateScript(`window.onOsThemeChanged && window.onOsThemeChanged("${theme}")`);
+    } catch {}
+  });
 
   let icoBuf = null;
   try {

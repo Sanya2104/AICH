@@ -6,7 +6,7 @@
 const IDE_SETTINGS_KEY = "aich.ideSettings.v1";
 
 const DEFAULT_IDE_SETTINGS = {
-  theme: "dark",
+  theme: "system",
   soundEnabled: true,
   soundVolume: 0.08,
   autosaveOnBlur: false,
@@ -80,7 +80,7 @@ function loadIdeSettings() {
   window.ideSettings.showReasoning = true;
   const validThemes = ["dark", "light", "system"];
   if (!validThemes.includes(window.ideSettings.theme)) {
-    window.ideSettings.theme = "dark";
+    window.ideSettings.theme = "system";
   }
   if (typeof window.ideSettings.adbPath !== "string") {
     window.ideSettings.adbPath = "";
