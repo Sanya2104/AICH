@@ -1,8 +1,7 @@
 /* ============================================================
-   layout.css — каркас приложения:
+   layout.css — каркас приложения (дизайн-система «острова», v2):
    верхняя панель, меню, левый рельс, рабочая область, секции,
-   переключатель раскладки, настройки IDE.
-   Вертикальная раскладка (vsplit) удалена.
+   переключатель раскладки. Вертикальная раскладка удалена.
    ============================================================ */
 
 /* ============ Корневой контейнер ============ */
@@ -11,19 +10,41 @@
   flex-direction: column;
   height: 100vh;
   overflow: hidden;
+  background:
+    radial-gradient(
+      1200px 700px at 8% -12%,
+      var(--glow-1),
+      transparent 60%
+    ),
+    radial-gradient(
+      1000px 750px at 110% 10%,
+      var(--glow-2),
+      transparent 55%
+    ),
+    radial-gradient(
+      900px 650px at 50% 120%,
+      var(--glow-3),
+      transparent 60%
+    ),
+    var(--bg-app);
 }
 
-/* ============ Верхняя панель ============ */
+/* ============ Верхняя панель (стеклянный остров) ============ */
 .topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 40px;
+  gap: var(--sp-3);
+  height: var(--topbar-h);
   flex-shrink: 0;
-  padding: 0 12px;
-  background: #252526;
-  border-bottom: 1px solid #1a1a1a;
+  padding: 0 var(--sp-3);
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border-bottom: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge);
   user-select: none;
+  position: relative;
+  z-index: 10;
 }
 
 .topbar-menus {
@@ -37,58 +58,64 @@
   position: relative;
 }
 .menu-trigger {
-  padding: 6px 12px;
+  padding: var(--sp-2) var(--sp-4);
   background: transparent;
-  color: #ccc;
+  color: var(--text-soft);
   border: none;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   cursor: pointer;
   font-size: 12px;
-  font-family: "Segoe UI", sans-serif;
-  transition: background 0.1s ease;
+  font-family: var(--font-ui);
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 .menu-trigger:hover,
 .menu.open .menu-trigger {
-  background: #333;
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text-strong);
 }
 
 .menu-dropdown {
   display: none;
   position: absolute;
-  top: 100%;
+  top: calc(100% + 6px);
   left: 0;
   min-width: 240px;
-  margin-top: 2px;
-  padding: 4px 0;
-  background: #2d2d2d;
-  border: 1px solid #444;
-  border-radius: 4px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  padding: var(--sp-1);
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
   z-index: 200;
 }
 .menu.open .menu-dropdown {
   display: block;
 }
 .menu-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   width: 100%;
-  padding: 7px 14px;
+  padding: var(--sp-2) var(--sp-4);
   background: transparent;
-  color: #ccc;
+  color: var(--text-main);
   border: none;
+  border-radius: var(--r-sm);
   text-align: left;
   cursor: pointer;
   font-size: 12px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   white-space: nowrap;
   transition:
     background 0.1s ease,
     color 0.1s ease;
 }
 .menu-item:hover {
-  background: #094771;
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .menu-item:disabled {
   opacity: 0.5;
@@ -96,17 +123,17 @@
 }
 .menu-separator {
   height: 1px;
-  background: #3a3a3a;
-  margin: 4px 0;
+  background: var(--border);
+  margin: var(--sp-1) var(--sp-2);
 }
 
 /* Центральный заголовок */
 .topbar-title {
   flex: 1;
   text-align: center;
-  color: #888;
+  color: var(--text-faint);
   font-size: 12px;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -116,40 +143,40 @@
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-shrink: 0;
 }
 
 /* Переключатель раскладки */
 .layout-switcher {
   display: flex;
-  gap: 1px;
-  padding: 2px;
-  background: #1e1e1e;
-  border: 1px solid #333;
-  border-radius: 4px;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
 }
 .layout-btn {
-  padding: 3px 8px;
+  padding: 3px var(--sp-3);
   background: transparent;
-  color: #888;
+  color: var(--text-faint);
   border: none;
-  border-radius: 2px;
+  border-radius: var(--r-full);
   cursor: pointer;
   font-size: 11px;
   line-height: 1.4;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   transition:
-    background 0.1s ease,
-    color 0.1s ease;
+    background 0.12s ease,
+    color 0.12s ease;
 }
 .layout-btn:hover {
-  background: #2a2a2a;
-  color: #ccc;
+  background: var(--bg-hover);
+  color: var(--text-main);
 }
 .layout-btn.active {
-  background: #0e639c;
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-contrast);
 }
 
 /* ============ Тело приложения ============ */
@@ -159,15 +186,18 @@
   min-height: 0;
 }
 
-/* ============ Левый рельс ============ */
+/* ============ Левый рельс (стеклянный остров) ============ */
 .rail {
   display: flex;
   flex-direction: column;
-  width: 64px;
+  width: var(--rail-w);
   flex-shrink: 0;
-  background: #1e1e1e;
-  border-right: 1px solid #1a1a1a;
-  padding: 6px 0;
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border-right: 1px solid var(--glass-border);
+  box-shadow: var(--glass-edge);
+  padding: var(--sp-2);
   gap: 2px;
 }
 .rail-btn {
@@ -176,37 +206,45 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  padding: 8px 4px;
+  gap: 3px;
+  width: 100%;
+  padding: var(--sp-3) 2px;
   background: transparent;
-  color: #888;
+  color: var(--text-faint);
   border: none;
-  border-left: 2px solid transparent;
+  border-radius: var(--r-lg);
   cursor: pointer;
   transition:
-    background 0.1s ease,
-    color 0.1s ease;
-  font-family: "Segoe UI", sans-serif;
+    background 0.13s ease,
+    color 0.13s ease;
+  font-family: var(--font-ui);
+  overflow: hidden;
 }
 .rail-btn:hover {
-  background: #252526;
-  color: #ccc;
+  background: var(--bg-hover);
+  color: var(--text-main);
 }
 .rail-btn.active {
-  background: #252526;
-  color: #fff;
-  border-left-color: #0e639c;
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--border-accent);
 }
 .rail-icon {
-  font-size: 18px;
+  font-size: 19px;
   line-height: 1;
 }
 .rail-label {
-  font-size: 9px;
-  letter-spacing: 0.2px;
+  max-width: 100%;
+  font-size: 8.5px;
+  line-height: 1.15;
+  letter-spacing: 0;
   text-transform: uppercase;
   color: inherit;
-  margin-top: 5px;
+  margin-top: 3px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rail-spacer {
   flex: 1;
@@ -215,29 +253,33 @@
 .rail-badge {
   position: absolute;
   top: 2px;
-  right: 3px;
+  right: 4px;
   min-width: 16px;
   height: 16px;
-  padding: 0 4px;
-  background: #5a5a5a;
-  color: #e8e8e8;
-  border-radius: 8px;
+  padding: 0 var(--sp-1);
+  background: var(--accent-red-strong);
+  color: #fff;
+  border-radius: var(--r-full);
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
   text-align: center;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   box-sizing: border-box;
   pointer-events: none;
-  box-shadow: 0 0 0 1px #1e1e1e;
+  box-shadow: 0 0 0 2px var(--bg-sidebar);
 }
 
 /* ============ Рабочая область ============ */
+/* Ambient-свечения живут на .app (см. выше) — единый световой
+   фон за всеми стеклянными островами. Здесь он не дублируется. */
 .workspace {
   flex: 1;
   position: relative;
   min-width: 0;
   display: flex;
+  padding: var(--sp-3);
+  gap: var(--sp-3);
 }
 
 .section {
@@ -292,19 +334,19 @@
 /* ============ Настройки IDE (заглушка) ============ */
 .ide-settings-panel {
   flex: 1;
-  padding: 32px 40px;
+  padding: var(--sp-8) 40px;
   max-width: 720px;
-  color: #ccc;
-  font-family: "Segoe UI", sans-serif;
+  color: var(--text-main);
+  font-family: var(--font-ui);
   overflow-y: auto;
 }
 .ide-settings-panel h2 {
-  margin: 0 0 16px 0;
+  margin: 0 0 var(--sp-4) 0;
   font-size: 20px;
-  color: #fff;
+  color: var(--text-strong);
 }
 .ide-settings-placeholder {
-  color: #888;
+  color: var(--text-faint);
   font-style: italic;
   line-height: 1.6;
   font-size: 13px;
@@ -318,49 +360,49 @@
   justify-content: center;
   gap: 5px;
   height: 28px;
-  padding: 0 12px;
-  border-radius: 6px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--r-full);
   cursor: pointer;
   font-size: 11px;
   font-weight: 600;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   line-height: 1;
   white-space: nowrap;
   transition:
-    background 0.12s ease,
-    border-color 0.12s ease,
-    color 0.12s ease;
+    background 0.13s ease,
+    border-color 0.13s ease,
+    color 0.13s ease;
 }
 .btn-selftest {
-  background: #252526;
-  color: #9db8d9;
-  border: 1px solid #2f435c;
+  background: var(--bg-raised);
+  color: var(--text-soft);
+  border: 1px solid var(--border);
 }
 .btn-selftest:hover:not(:disabled) {
-  background: #2f435c;
-  border-color: #0e639c;
-  color: #cfe3f7;
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
+  color: var(--accent);
 }
 .btn-selftest:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 .btn-selftest.ok {
-  color: #4a7;
-  border-color: #2f5c44;
+  color: var(--accent-green);
+  border-color: rgba(74, 222, 128, 0.35);
 }
 .btn-selftest.fail {
-  color: #e8a0a0;
-  border-color: #5a3030;
+  color: var(--accent-red);
+  border-color: rgba(248, 113, 113, 0.35);
 }
 .btn-restart {
-  background: #5a3a9c;
+  background: var(--accent-purple-strong);
   color: #fff;
-  border: 1px solid #5a3a9c;
+  border: 1px solid var(--accent-purple-strong);
 }
 .btn-restart:hover:not(:disabled) {
-  background: #7148c2;
-  border-color: #7148c2;
+  background: var(--accent-purple);
+  border-color: var(--accent-purple);
 }
 .btn-restart:disabled {
   opacity: 0.5;
@@ -368,22 +410,20 @@
 }
 
 /* ============ Индикатор self-edit ============ */
-/* Тот же размер и форма, что у кнопок топбара (.btn-selftest/.btn-restart),
-   чтобы бейдж не выбивался по высоте. Сохраняет фиолетовый акцент. */
 .self-edit-indicator {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
   height: 28px;
-  padding: 0 12px;
-  background: #3a2a5c;
-  color: #d4c0f5;
-  border: 1px solid #5a3a9c;
-  border-radius: 6px;
+  padding: 0 var(--sp-4);
+  background: var(--accent-purple-soft);
+  color: var(--accent-purple);
+  border: 1px solid rgba(167, 139, 250, 0.35);
+  border-radius: var(--r-full);
   font-size: 11px;
   font-weight: 600;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   letter-spacing: 0.3px;
   text-transform: uppercase;
   line-height: 1;

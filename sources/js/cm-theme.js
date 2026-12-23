@@ -64,82 +64,66 @@ export const vsCodeLightHighlight = HighlightStyle.define([
   { tag: t.labelName, color: "#8250df" },
 ]);
 
+// Чтение CSS-переменной из :root (единый источник правды — tokens.css).
+// Возвращает fallback, если переменная не задана (например, до загрузки CSS).
+function _cssVar(name, fallback) {
+  try {
+    const v = getComputedStyle(document.documentElement)
+      .getPropertyValue(name)
+      .trim();
+    return v || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+// Палитра CodeMirror собирается ИЗ токенов интерфейса, поэтому редактор
+// всегда в одном тоне с панелями/чатом (единая шкала поверхностей).
+// Fallback-значения — тёмная/светлая темы tokens.css на момент v3.
+function _cmPalette(dark) {
+  const D = dark;
+  return {
+    bg: _cssVar("--bg-code", D ? "#2e2e2e" : "rgba(246,248,250,0.9)"),
+    fg: _cssVar("--text-main", D ? "#d6d6d6" : "#2c3340"),
+    gutterBg: "transparent",
+    gutterFg: _cssVar("--text-faint", D ? "#6e6e6e" : "#8b95a3"),
+    gutterBorder: _cssVar("--border", D ? "rgba(255,255,255,0.08)" : "rgba(23,30,42,0.09)"),
+    activeLine: _cssVar("--bg-raised", D ? "rgba(255,255,255,0.06)" : "rgba(23,30,42,0.05)"),
+    activeGutterBg: _cssVar("--bg-raised", D ? "rgba(255,255,255,0.06)" : "rgba(23,30,42,0.05)"),
+    activeGutterFg: _cssVar("--text-main", D ? "#d6d6d6" : "#2c3340"),
+    cursor: _cssVar("--text-main", D ? "#d6d6d6" : "#2c3340"),
+    selection: D ? "rgba(91,157,255,0.45)" : "rgba(37,99,235,0.30)",
+    selectionMatch: _cssVar("--bg-hover", D ? "rgba(255,255,255,0.12)" : "rgba(23,30,42,0.09)"),
+    matchingBg: D ? "rgba(91,157,255,0.35)" : "rgba(37,99,235,0.20)",
+    matchingOutline: _cssVar("--accent", D ? "#5b9dff" : "#2563eb"),
+    matchingFg: _cssVar("--text-strong", D ? "#f0f0f0" : "#171b22"),
+    nonmatching: _cssVar("--accent-red", D ? "#ef5350" : "#dc2626"),
+    panelsBg: _cssVar("--bg-sidebar", D ? "rgba(54,54,54,0.92)" : "rgba(255,255,255,0.8)"),
+    panelsFg: _cssVar("--text-main", D ? "#d6d6d6" : "#2c3340"),
+    panelsBorder: _cssVar("--glass-border", D ? "rgba(255,255,255,0.11)" : "rgba(23,30,42,0.1)"),
+    inputBg: _cssVar("--bg-input", D ? "rgba(42,42,42,0.7)" : "rgba(255,255,255,0.85)"),
+    inputFg: _cssVar("--text-main", D ? "#d6d6d6" : "#2c3340"),
+    inputBorder: _cssVar("--border", D ? "rgba(255,255,255,0.08)" : "rgba(23,30,42,0.09)"),
+    btnBg: _cssVar("--bg-raised", D ? "rgba(255,255,255,0.06)" : "rgba(23,30,42,0.05)"),
+    btnFg: _cssVar("--text-main", D ? "#d6d6d6" : "#2c3340"),
+    btnBorder: _cssVar("--border", D ? "rgba(255,255,255,0.08)" : "rgba(23,30,42,0.09)"),
+    btnHoverBg: _cssVar("--bg-hover", D ? "rgba(255,255,255,0.1)" : "rgba(23,30,42,0.075)"),
+    btnHoverFg: _cssVar("--text-strong", D ? "#f0f0f0" : "#171b22"),
+    searchMatchBg: D ? "rgba(255,202,40,0.3)" : "rgba(202,138,4,0.25)",
+    searchMatchOutline: _cssVar("--accent-yellow", D ? "#ffca28" : "#ca8a04"),
+    searchMatchSel: D ? "rgba(255,202,40,0.5)" : "rgba(202,138,4,0.4)",
+    tooltipBg: _cssVar("--bg-sidebar", D ? "rgba(54,54,54,0.92)" : "rgba(255,255,255,0.8)"),
+    tooltipFg: _cssVar("--text-main", D ? "#d6d6d6" : "#2c3340"),
+    tooltipBorder: _cssVar("--glass-border", D ? "rgba(255,255,255,0.11)" : "rgba(23,30,42,0.1)"),
+    autocompleteSelBg: _cssVar("--accent-soft-2", D ? "rgba(77,182,172,0.24)" : "rgba(37,99,235,0.16)"),
+    autocompleteSelFg: _cssVar("--text-strong", D ? "#f0f0f0" : "#171b22"),
+  };
+}
+
 export function makeTheme(fontSize, dark = true) {
   const size = Math.max(8, Math.min(48, parseInt(fontSize, 10) || 13));
   const gut = Math.max(10, size - 1);
-  const C = dark
-    ? {
-        bg: "#1e1e1e",
-        fg: "#e0e0e0",
-        gutterBg: "#252526",
-        gutterFg: "#9a9a9a",
-        gutterBorder: "#333",
-        activeLine: "#2a2d2e",
-        activeGutterBg: "#2a2d2e",
-        activeGutterFg: "#d4d4d4",
-        cursor: "#d4d4d4",
-        selection: "#2c5a99",
-        selectionMatch: "#3a3d41",
-        matchingBg: "#1a4a7a",
-        matchingOutline: "#4fc1ff",
-        matchingFg: "#fff",
-        nonmatching: "#f44747",
-        panelsBg: "#1e1e1e",
-        panelsFg: "#ccc",
-        panelsBorder: "#333",
-        inputBg: "#252526",
-        inputFg: "#eee",
-        inputBorder: "#444",
-        btnBg: "#333",
-        btnFg: "#ccc",
-        btnBorder: "#444",
-        btnHoverBg: "#444",
-        btnHoverFg: "#fff",
-        searchMatchBg: "#5a431a",
-        searchMatchOutline: "#ffd966",
-        searchMatchSel: "#7a5a2a",
-        tooltipBg: "#252526",
-        tooltipFg: "#ccc",
-        tooltipBorder: "#333",
-        autocompleteSelBg: "#094771",
-        autocompleteSelFg: "#fff",
-      }
-    : {
-        bg: "#ffffff",
-        fg: "#1f2328",
-        gutterBg: "#f6f8fa",
-        gutterFg: "#6e7781",
-        gutterBorder: "#d0d7de",
-        activeLine: "#f3f4f6",
-        activeGutterBg: "#eaeef2",
-        activeGutterFg: "#1f2328",
-        cursor: "#1f2328",
-        selection: "#b6d7ff",
-        selectionMatch: "#ffe58f",
-        matchingBg: "#cce4f7",
-        matchingOutline: "#0e639c",
-        matchingFg: "#1f2328",
-        nonmatching: "#cf222e",
-        panelsBg: "#f6f8fa",
-        panelsFg: "#1f2328",
-        panelsBorder: "#d0d7de",
-        inputBg: "#ffffff",
-        inputFg: "#1f2328",
-        inputBorder: "#d0d7de",
-        btnBg: "#f3f4f6",
-        btnFg: "#1f2328",
-        btnBorder: "#d0d7de",
-        btnHoverBg: "#e5e7eb",
-        btnHoverFg: "#000",
-        searchMatchBg: "#ffe58f",
-        searchMatchOutline: "#bf8700",
-        searchMatchSel: "#ffd33d",
-        tooltipBg: "#ffffff",
-        tooltipFg: "#1f2328",
-        tooltipBorder: "#d0d7de",
-        autocompleteSelBg: "#cce4f7",
-        autocompleteSelFg: "#000",
-      };
+  const C = _cmPalette(dark);
 
   return EditorView.theme(
     {
@@ -176,8 +160,13 @@ export function makeTheme(fontSize, dark = true) {
         borderLeftColor: C.cursor,
         borderLeftWidth: "2px",
       },
-      "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
-        { backgroundColor: C.selection },
+      /* Единый принцип выделения: drawSelection() ОТКЛЮЧЁН (конфликтовал
+         с нативным ::selection — двойной рендер, «мерца» цвет). Теперь
+         единственный источник — нативное ::selection браузера, единый
+         стабильный цвет для всех состояний (фокус/без фокуса/клик). */
+      ".cm-content ::selection": { backgroundColor: C.selection },
+      ".cm-content *::selection": { backgroundColor: C.selection },
+      ".cm-line ::selection": { backgroundColor: C.selection },
       ".cm-selectionMatch": { backgroundColor: C.selectionMatch },
       ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
         backgroundColor: C.matchingBg,
@@ -207,7 +196,7 @@ export function makeTheme(fontSize, dark = true) {
         outline: "none",
       },
       ".cm-panels input:focus, .cm-panels textarea:focus": {
-        borderColor: "#0e639c",
+        borderColor: dark ? "#60a5fa" : "#2563eb",
       },
       ".cm-panels button": {
         backgroundColor: C.btnBg,
@@ -231,7 +220,7 @@ export function makeTheme(fontSize, dark = true) {
         gap: "4px",
       },
       ".cm-panels input[type=checkbox]": {
-        accentColor: "#0e639c",
+        accentColor: dark ? "#60a5fa" : "#2563eb",
         cursor: "pointer",
       },
       ".cm-search": {
@@ -253,7 +242,9 @@ export function makeTheme(fontSize, dark = true) {
         outline: "none",
         minWidth: "200px",
       },
-      ".cm-search .cm-textfield:focus": { borderColor: "#0e639c" },
+      ".cm-search .cm-textfield:focus": {
+        borderColor: dark ? "#60a5fa" : "#2563eb",
+      },
       ".cm-search .cm-button": {
         backgroundImage: "none",
         backgroundColor: C.btnBg,
@@ -279,7 +270,7 @@ export function makeTheme(fontSize, dark = true) {
         userSelect: "none",
       },
       ".cm-search input[type=checkbox]": {
-        accentColor: "#0e639c",
+        accentColor: dark ? "#60a5fa" : "#2563eb",
         margin: 0,
         cursor: "pointer",
       },

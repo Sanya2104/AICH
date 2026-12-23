@@ -28,9 +28,11 @@ export async function createApp() {
   if (!effectiveTheme) effectiveTheme = "dark"; // fallback
   const isDark = effectiveTheme !== "light";
   const winTheme = isDark ? Theme.Dark : Theme.Light;
-  const bgR = isDark ? 30 : 255;
-  const bgG = isDark ? 30 : 255;
-  const bgB = isDark ? 30 : 255;
+  // Фон webview совпадает с --bg-app из tokens.css (иначе виден шов/бордер):
+  // тёмная #07080b = (7,8,11), светлая #edeff3 = (237,239,243).
+  const bgR = isDark ? 7 : 237;
+  const bgG = isDark ? 8 : 239;
+  const bgB = isDark ? 11 : 243;
 
   const app = new Application();
   const win = app.createBrowserWindow({

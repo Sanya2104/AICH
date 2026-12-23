@@ -1,4 +1,4 @@
-﻿/* Tabler Icons — локальный subset (собран для AICH, оффлайн).
+/* Tabler Icons — локальный subset (собран для AICH, оффлайн).
    Источник: @tabler/icons-webfont (ISC license). */
 @font-face {
   font-family: "tabler-icons";
@@ -102,3 +102,5 @@
 
 .ti-info-circle:before{content:"\eac5"}
 .ti-transfer:before{content:"\fc1f"}
+.ti-chevron-left:before{content:"\ea64"}
+.ti-chevron-right:before{content:"\ea65"}

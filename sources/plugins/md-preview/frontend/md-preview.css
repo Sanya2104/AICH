@@ -1,15 +1,15 @@
 /* ============================================================
-   md-preview.css — плагин Markdown Preview.
-   Автономен: тёмная и светлая темы внутри файла.
+   md-preview.css — плагин Markdown Preview, дизайн v2.
+   Автономен: токены читаются из :root (tokens.css).
    ============================================================ */
 
 .md-preview-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 24px;
-  background: #1e1e1e;
-  color: #d4d4d4;
+  padding: var(--sp-6);
+  background: var(--bg-panel);
+  color: var(--text-main);
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   line-height: 1.5;
@@ -17,27 +17,27 @@
 
 .md-preview-body h1 {
   font-size: 2em;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--border);
   padding-bottom: 0.3em;
   margin: 0.67em 0;
-  color: #fff;
+  color: var(--text-strong);
 }
 .md-preview-body h2 {
   font-size: 1.5em;
-  border-bottom: 1px solid #3a3a3a;
+  border-bottom: 1px solid var(--border);
   padding-bottom: 0.3em;
   margin: 1em 0 0.5em;
-  color: #fff;
+  color: var(--text-strong);
 }
 .md-preview-body h3 {
   font-size: 1.25em;
   margin: 1em 0 0.5em;
-  color: #fff;
+  color: var(--text-strong);
 }
 .md-preview-body h4 {
   font-size: 1em;
   margin: 1em 0 0.5em;
-  color: #fff;
+  color: var(--text-strong);
 }
 .md-preview-body p {
   margin: 1em 0;
@@ -53,22 +53,24 @@
 .md-preview-body blockquote {
   margin: 1em 0;
   padding: 0 1em;
-  color: #8b949e;
-  border-left: 0.25em solid #30363d;
+  color: var(--text-soft);
+  border-left: 0.25em solid var(--border-strong);
 }
 .md-preview-body pre {
-  background: #161b22;
-  padding: 16px;
-  border-radius: 6px;
+  background: var(--bg-code);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
   overflow: auto;
   margin: 1em 0;
+  border: 1px solid var(--border);
 }
 .md-preview-body code {
-  background: rgba(110, 118, 129, 0.4);
+  background: var(--bg-hover);
   padding: 0.2em 0.4em;
-  border-radius: 6px;
-  font-family: "Consolas", monospace;
+  border-radius: var(--r-xs);
+  font-family: var(--font-mono);
   font-size: 85%;
+  color: var(--text-main);
 }
 .md-preview-body pre code {
   background: transparent;
@@ -85,19 +87,19 @@
 }
 .md-preview-body th,
 .md-preview-body td {
-  padding: 6px 13px;
-  border: 1px solid #30363d;
+  padding: var(--sp-2) 13px;
+  border: 1px solid var(--border);
 }
 .md-preview-body th {
-  background: #161b22;
+  background: var(--bg-raised);
   font-weight: 600;
 }
 .md-preview-body img {
   max-width: 100%;
-  border-radius: 6px;
+  border-radius: var(--r-md);
 }
 .md-preview-body a {
-  color: #58a6ff;
+  color: var(--accent);
   text-decoration: none;
 }
 .md-preview-body a:hover {
@@ -106,77 +108,26 @@
 .md-preview-body hr {
   height: 0.25em;
   padding: 0;
-  margin: 24px 0;
-  background-color: #30363d;
+  margin: var(--sp-6) 0;
+  background-color: var(--border);
   border: 0;
 }
 
-/* ============ Общие для MD-plagin ============ */
+/* ============ Общие для MD-плагина ============ */
 .md-preview-empty {
-  color: #666;
+  color: var(--text-faint);
   font-style: italic;
   font-size: 12px;
   text-align: center;
-  padding: 20px;
-  font-family: "Segoe UI", sans-serif;
+  padding: var(--sp-5);
+  font-family: var(--font-ui);
 }
 .md-preview-error {
-  color: #f88;
+  color: var(--accent-red);
   font-size: 12px;
   text-align: center;
-  padding: 20px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-5);
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
-}
-
-/* ============ Светлая тема ============ */
-html[data-theme="light"] .md-preview-body {
-  background: #ffffff;
-  color: #24292f;
-}
-html[data-theme="light"] .md-preview-body h1,
-html[data-theme="light"] .md-preview-body h2 {
-  color: #111;
-  border-bottom-color: #d0d7de;
-}
-html[data-theme="light"] .md-preview-body h3,
-html[data-theme="light"] .md-preview-body h4 {
-  color: #111;
-}
-html[data-theme="light"] .md-preview-body blockquote {
-  color: #57606a;
-  border-left-color: #d0d7de;
-}
-html[data-theme="light"] .md-preview-body pre {
-  background: #f6f8fa;
-  border: 1px solid #d0d7de;
-}
-html[data-theme="light"] .md-preview-body code {
-  background: #eef1f4;
-  color: #24292f;
-}
-html[data-theme="light"] .md-preview-body pre code {
-  background: transparent;
-  color: inherit;
-}
-html[data-theme="light"] .md-preview-body th,
-html[data-theme="light"] .md-preview-body td {
-  border-color: #d0d7de;
-}
-html[data-theme="light"] .md-preview-body th {
-  background: #f6f8fa;
-  color: #111;
-}
-html[data-theme="light"] .md-preview-body a {
-  color: #0969da;
-}
-html[data-theme="light"] .md-preview-body hr {
-  background-color: #d0d7de;
-}
-html[data-theme="light"] .md-preview-empty {
-  color: #888;
-}
-html[data-theme="light"] .md-preview-error {
-  color: #b31d28;
 }

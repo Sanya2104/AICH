@@ -1,6 +1,6 @@
 /* ============================================================
-   search.css — плагин «Поиск по проекту».
-   Автономен: тёмная и светлая темы внутри файла.
+   search.css — плагин «Поиск по проекту», дизайн v2 «острова».
+   Автономен: токены читаются из :root (tokens.css).
    ============================================================ */
 
 #section-search {
@@ -12,14 +12,21 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #1e1e1e;
+  background: var(--bg-panel);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
 }
 .search-controls {
-  padding: 10px 12px;
-  border-bottom: 1px solid #333;
-  background: #1e1e1e;
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--glass-border);
+  background: var(--bg-raised);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   display: flex;
-  gap: 8px;
+  gap: var(--sp-2);
   align-items: center;
   flex-wrap: wrap;
   flex-shrink: 0;
@@ -27,17 +34,21 @@
 .search-controls input[type="text"] {
   flex: 1;
   min-width: 200px;
-  padding: 6px 10px;
-  background: #2d2d2d;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 3px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
   font-size: 13px;
+  outline: none;
+  transition: border-color 0.12s ease;
 }
 .search-controls input[type="text"]:focus {
-  outline: none;
-  border-color: #0e639c;
+  border-color: var(--accent);
+}
+.search-controls input[type="text"]::placeholder {
+  color: var(--text-faint);
 }
 #replaceQuery {
   flex: 0.8;
@@ -45,15 +56,15 @@
 .search-controls label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   font-size: 11px;
-  color: #aaa;
+  color: var(--text-soft);
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
 }
 .search-controls label:hover {
-  color: #ccc;
+  color: var(--text-main);
 }
 .btn-search {
   display: inline-flex;
@@ -61,21 +72,25 @@
   justify-content: center;
   gap: 5px;
   height: 30px;
-  padding: 0 16px;
-  background: #0e639c;
-  color: #fff;
+  padding: 0 var(--sp-4);
+  background: var(--accent);
+  color: var(--accent-contrast);
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-full);
   cursor: pointer;
   font-size: 12px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   line-height: 1;
   flex-shrink: 0;
   white-space: nowrap;
   transition: background 0.12s ease;
 }
 .btn-search:hover:not(:disabled) {
-  background: #1177bb;
+  background: var(--accent-strong);
+}
+.btn-search:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .btn-replace-all {
   display: inline-flex;
@@ -83,200 +98,112 @@
   justify-content: center;
   gap: 5px;
   height: 30px;
-  padding: 0 16px;
-  background: #8b1a1a;
+  padding: 0 var(--sp-4);
+  background: var(--accent-red-strong);
   color: #fff;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--r-full);
   cursor: pointer;
   font-size: 12px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   line-height: 1;
   flex-shrink: 0;
   white-space: nowrap;
   transition: background 0.12s ease;
 }
 .btn-replace-all:hover:not(:disabled) {
-  background: #b02525;
+  background: var(--accent-red);
 }
 .btn-replace-all:disabled {
-  background: #333;
-  color: #666;
+  background: var(--bg-active);
+  color: var(--text-faint);
   cursor: not-allowed;
 }
 .search-status {
-  padding: 6px 12px;
+  padding: var(--sp-2) var(--sp-4);
   font-size: 11px;
-  color: #aaa;
+  color: var(--text-soft);
   font-style: italic;
-  border-bottom: 1px solid #2a2a2a;
-  background: #1e1e1e;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
   min-height: 24px;
   flex-shrink: 0;
 }
 .search-status.error {
-  color: #f88;
+  color: var(--accent-red);
 }
 .search-results {
   flex: 1;
   overflow-y: auto;
-  background: #2d2d2d;
+  background: var(--bg-code);
+  box-shadow: var(--inset-shadow);
 }
 .search-result-file-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
-  background: #252526;
-  border-bottom: 1px solid #333;
-  border-top: 1px solid #333;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: #6a9955;
+  color: var(--accent-green);
   position: sticky;
   top: 0;
   z-index: 10;
 }
 .search-result-file-header .search-result-path {
   font-weight: 600;
-  color: #6a9955;
+  color: var(--accent-green);
 }
 .search-result-file-header .search-result-line {
-  color: #888;
-  margin-left: 6px;
+  color: var(--text-faint);
+  margin-left: var(--sp-2);
   font-size: 11px;
 }
 .search-result-replace-btn {
-  padding: 3px 10px;
+  padding: 3px var(--sp-3);
   font-size: 11px;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
-  border-radius: 3px;
+  background: var(--bg-raised);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   cursor: pointer;
-  font-family: "Segoe UI", sans-serif;
-  transition: background 0.12s ease;
+  font-family: var(--font-ui);
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .search-result-replace-btn:hover {
-  background: #094771;
-  color: #fff;
-  border-color: #0e639c;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--border-accent);
 }
 .search-result-item {
-  padding: 6px 12px 6px 24px;
-  border-bottom: 1px solid #2a2a2a;
+  padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-6);
+  border-bottom: 1px solid var(--border);
   cursor: pointer;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 .search-result-item:hover {
-  background: #2a2d2e;
+  background: var(--bg-hover);
 }
 .search-result-line {
-  color: #888;
+  color: var(--text-faint);
   font-size: 10px;
 }
 .search-result-preview {
-  color: #ccc;
+  color: var(--text-main);
   margin-top: 2px;
   white-space: pre;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .search-result-preview mark {
-  background: #4a3a1a;
-  color: #ffd966;
+  background: var(--accent-yellow-soft);
+  color: var(--accent-yellow);
   padding: 0 1px;
   border-radius: 2px;
-}
-
-/* ============ Светлая тема ============ */
-html[data-theme="light"] .search-panel {
-  background: #ffffff;
-}
-html[data-theme="light"] .search-controls {
-  background: #f3f3f3;
-  border-bottom-color: #d0d0d0;
-}
-html[data-theme="light"] .search-controls input[type="text"] {
-  background: #ffffff;
-  color: #1f2328;
-  border-color: #d0d0d0;
-}
-html[data-theme="light"] .search-controls input[type="text"]:focus {
-  border-color: #0969da;
-}
-html[data-theme="light"] .search-controls input[type="text"]::placeholder {
-  color: #888;
-}
-html[data-theme="light"] .search-controls label {
-  color: #555;
-}
-html[data-theme="light"] .search-status {
-  background: #ffffff;
-  color: #666;
-  border-bottom-color: #e5e5e5;
-}
-html[data-theme="light"] .search-status.error {
-  color: #b31d28;
-}
-html[data-theme="light"] .search-results {
-  background: #fafafa;
-}
-html[data-theme="light"] .search-result-file-header {
-  background: #f0f0f0;
-  border-color: #d0d0d0;
-  color: #2e7d32;
-}
-html[data-theme="light"] .search-result-file-header .search-result-path {
-  color: #2e7d32;
-}
-html[data-theme="light"] .search-result-file-header .search-result-line {
-  color: #666;
-}
-html[data-theme="light"] .search-result-replace-btn {
-  background: #ffffff;
-  color: #0969da;
-  border-color: #c8c8c8;
-}
-html[data-theme="light"] .search-result-replace-btn:hover {
-  background: #e5f1fb;
-  color: #0b4f9c;
-  border-color: #0969da;
-}
-html[data-theme="light"] .search-result-item {
-  color: #1f2328;
-  border-bottom-color: #e5e5e5;
-}
-html[data-theme="light"] .search-result-item:hover {
-  background: #e5f1fb;
-}
-html[data-theme="light"] .search-result-line {
-  color: #666;
-}
-html[data-theme="light"] .search-result-preview {
-  color: #1f2328;
-}
-html[data-theme="light"] .search-result-preview mark {
-  background: #fff3a0;
-  color: #000;
-}
-html[data-theme="light"] .btn-search {
-  background: #0969da;
-  color: #fff;
-}
-html[data-theme="light"] .btn-search:hover:not(:disabled) {
-  background: #0b5cad;
-}
-html[data-theme="light"] .btn-replace-all {
-  background: #cf222e;
-  color: #fff;
-}
-html[data-theme="light"] .btn-replace-all:hover:not(:disabled) {
-  background: #b31d28;
-}
-html[data-theme="light"] .btn-replace-all:disabled {
-  background: #e8e8e8;
-  color: #999;
-  cursor: not-allowed;
 }

@@ -12,8 +12,10 @@ function getEditorValue() {
 }
 function setEditorValue(v, path) {
   if (isCmActive()) {
-    window.cm.instance.setValue(v);
+    // Язык применяем ДО вставки текста: иначе документ вставляется без
+    // языка и не пересчитывает дерево подсветки (гонка холодного старта).
     if (path) window.cm.instance.setLanguage(path);
+    window.cm.instance.setValue(v);
   } else codeInput.value = v;
 }
 function getEditorSelection() {
@@ -104,7 +106,19 @@ window.onCmLoaded = function () {
     });
     const tab = getActiveTab();
     if (tab && tab.kind !== "image") {
+      // setValue + setLanguage одним заходом: сначала язык, потом текст,
+      // иначе документ может пересчитать дерево без языка (гонка при
+      // холодном старте — подсветка не применениялась до F5).
       setEditorValue(tab.content, tab.path);
+      // Перепримеряем язык ещё раз через кадр — гарантируем, что
+      // languageCompartment уже apply к моменту вставки текста.
+      requestAnimationFrame(() => {
+        try {
+          if (isCmActive() && tab.path) {
+            window.cm.instance.setLanguage(tab.path);
+          }
+        } catch {}
+      });
     } else if (tab && tab.kind === "image") {
       if (codeMirrorHost) codeMirrorHost.style.display = "none";
       codeInput.classList.add("cm-hidden");
@@ -120,6 +134,17 @@ window.onCmLoaded = function () {
     console.error("CM init failed:", e);
     cmReady = false;
   }
+  // Safety-net: если restoreSession успел открыть файл ПОСЛЕ onCmLoaded
+  // (гонка холодного старта), перепримеряем язык активного вкладки через
+  // короткий таймаут — подсветка гарантированно примененияется.
+  setTimeout(() => {
+    try {
+      const tab = getActiveTab();
+      if (isCmActive() && tab && tab.kind !== "image" && tab.path) {
+        window.cm.instance.setLanguage(tab.path);
+      }
+    } catch {}
+  }, 300);
 };
 
 function onEditorChange() {

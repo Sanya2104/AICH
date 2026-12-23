@@ -102,6 +102,7 @@ function createEditor(host, opts = {}) {
     _programmatic: false,
     _dark: initialDark,
     _fontSize: initialFontSize,
+    _currentPath: "",
   };
 
   const startState = EditorState.create({
@@ -112,7 +113,10 @@ function createEditor(host, opts = {}) {
       highlightSpecialChars(),
       history(),
       foldGutter(),
-      drawSelection(),
+      /* drawSelection() ОТКЛЮЧЁН: он рисует свой слой .cm-selectionBackground,
+         который конфликтует с нативным ::selection браузера (двойной рендер,
+         «мерцающий» цвет при смене фокуса). Нативное выделение стабильно и
+         задаётся через ::selection в cm-theme.js — один источник цвета. */
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
       indentOnInput(),
@@ -184,6 +188,7 @@ function createEditor(host, opts = {}) {
       }
     },
     setLanguage: (path) => {
+      bridge._currentPath = path || "";
       bridge._programmatic = true;
       try {
         const lang = getLanguageForPath(path || "");
@@ -208,6 +213,12 @@ function createEditor(host, opts = {}) {
       bridge._dark = !!dark;
       bridge._programmatic = true;
       try {
+        // Re-apply language alongside theme+highlight so CodeMirror
+        // re-parses the document with the new highlight style (otherwise
+        // syntax highlighting breaks after theme switch).
+        const lang = bridge._currentPath
+          ? getLanguageForPath(bridge._currentPath)
+          : [];
         view.dispatch({
           effects: [
             themeCompartment.reconfigure(
@@ -219,6 +230,7 @@ function createEditor(host, opts = {}) {
                 { fallback: true },
               ),
             ),
+            languageCompartment.reconfigure(lang),
           ],
         });
       } finally {

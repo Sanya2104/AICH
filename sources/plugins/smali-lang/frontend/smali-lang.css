@@ -1,6 +1,6 @@
 /* ============================================================
-   smali-lang.css — плагин Smali (языковая поддержка).
-   Автономен: тёмная и светлая темы внутри файла.
+   smali-lang.css — плагин Smali (языковая поддержка), дизайн v2.
+   Автономен: токены читаются из :root (tokens.css).
    Контейнер панели (.plugin-preview-panel и др.) — в editor.css.
    ============================================================ */
 
@@ -8,84 +8,57 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 10px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-2) var(--sp-3);
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
 .smali-structure-empty {
-  color: #666;
+  color: var(--text-faint);
   font-style: italic;
   text-align: center;
-  padding: 20px;
-  font-family: "Segoe UI", sans-serif;
+  padding: var(--sp-5);
+  font-family: var(--font-ui);
   font-size: 12px;
 }
 
 .smali-structure-section {
-  margin-bottom: 14px;
+  margin-bottom: var(--sp-4);
 }
 .smali-structure-section h4 {
-  margin: 0 0 6px 0;
+  margin: 0 0 var(--sp-2) 0;
   font-size: 12px;
-  color: #888;
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
 .smali-structure-classname {
-  color: #4ec9b0;
+  color: var(--accent-teal);
   word-break: break-all;
   padding: 2px 0;
 }
 .smali-structure-classname.muted {
-  color: #888;
+  color: var(--text-faint);
 }
 
 .smali-structure-item {
-  padding: 4px 8px;
-  border-radius: 3px;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-xs);
   cursor: pointer;
-  color: #ccc;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .smali-structure-item:hover {
-  background: #094771;
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .smali-structure-item .line-num {
-  color: #666;
-  margin-right: 8px;
+  color: var(--text-faint);
+  margin-right: var(--sp-2);
 }
 .smali-structure-item:hover .line-num {
-  color: #aaa;
-}
-
-/* ============ Светлая тема ============ */
-html[data-theme="light"] .smali-structure-empty {
-  color: #888;
-}
-html[data-theme="light"] .smali-structure-section h4 {
-  color: #666;
-}
-html[data-theme="light"] .smali-structure-classname {
-  color: #1a7f37;
-}
-html[data-theme="light"] .smali-structure-classname.muted {
-  color: #888;
-}
-html[data-theme="light"] .smali-structure-item {
-  color: #1f2328;
-}
-html[data-theme="light"] .smali-structure-item:hover {
-  background: #cce4f7;
-  color: #000;
-}
-html[data-theme="light"] .smali-structure-item .line-num {
-  color: #888;
-}
-html[data-theme="light"] .smali-structure-item:hover .line-num {
-  color: #555;
+  color: var(--text-soft);
 }

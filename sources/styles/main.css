@@ -1,7 +1,7 @@
 /* ============================================================
-   main.css — БАЗА
-   Reset, глобальные стили, модалки (общий каркас).
-   Каркас приложения — в layout.css.
+   main.css — БАЗА (дизайн-система «острова», v2).
+   Reset, глобальные стили, скроллбары, переключатели.
+   Каркас приложения — в layout.css. Токены — в tokens.css.
    ============================================================ */
 
 * {
@@ -12,48 +12,53 @@ body {
   height: 100%;
 }
 
-/* Глобальные тёмные скроллбары */
+/* ── Скроллбары (округлые, тонкие) ── */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #444 #1e1e1e;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
 }
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
 }
 ::-webkit-scrollbar-track {
-  background: #1e1e1e;
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #444;
-  border-radius: 5px;
-  border: 2px solid #1e1e1e;
+  background: var(--scroll-thumb);
+  border-radius: var(--r-full);
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #555;
+  background: var(--scroll-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-corner {
-  background: #1e1e1e;
+  background: transparent;
 }
 option {
-  background: #1e1e1e;
-  color: #eee;
+  background: var(--bg-panel);
+  color: var(--text-main);
 }
 
 body {
-  font-family: "Segoe UI", sans-serif;
-  background: #1e1e1e;
-  color: #eee;
+  font-family: var(--font-ui);
+  background: var(--bg-app);
+  color: var(--text-main);
   margin: 0;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* "tofu"-квадратов в кнопках */
+/* «tofu»-квадраты в кнопках */
 button {
-  font-family: "Segoe UI", "Segoe UI Emoji", "Segoe UI Symbol", sans-serif;
+  font-family: var(--font-ui);
 }
 
-/* Глобальные помощники */
+/* ── Глобальные помощники ── */
 .spacer {
   flex: 1;
   min-width: 0;
@@ -61,49 +66,57 @@ button {
 .toolbar-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-2);
   flex-shrink: 0;
 }
 .toolbar-sep {
   width: 1px;
   height: 18px;
-  background: #3a3a3a;
-  margin: 0 4px;
+  background: var(--border-strong);
+  margin: 0 var(--sp-1);
   flex-shrink: 0;
 }
+
+/* ── Иконка-кнопка (общий стиль) ── */
 .btn-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 28px;
   min-width: 30px;
-  padding: 0 8px;
+  padding: 0 var(--sp-2);
   font-size: 14px;
   line-height: 1;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
-  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   cursor: pointer;
   transition:
-    background 0.12s ease,
-    color 0.12s ease;
+    background 0.13s ease,
+    color 0.13s ease,
+    border-color 0.13s ease;
 }
 .btn-icon:hover:not(:disabled) {
-  background: #444;
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
 }
 .btn-icon:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* ============ Модалки: базовый каркас ============ */
+/* ============================================================
+   Модалки: базовый каркас (остров)
+   ============================================================ */
 .modal {
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.7);
+  background: rgba(8, 10, 14, 0.45);
+  backdrop-filter: blur(6px) saturate(1.2);
+  -webkit-backdrop-filter: blur(6px) saturate(1.2);
   z-index: 100;
   align-items: center;
   justify-content: center;
@@ -112,27 +125,30 @@ button {
   display: flex;
 }
 .modal-content {
-  background: #252526;
-  border: 1px solid #444;
-  border-radius: 6px;
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
   width: min(720px, 90vw);
   max-height: 80vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  box-shadow: var(--glass-shadow);
 }
 .modal-header {
-  padding: 12px 16px;
-  border-bottom: 1px solid #333;
+  padding: var(--sp-4) var(--sp-5);
+  border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--sp-3);
   flex-wrap: wrap;
 }
 .modal-header h3 {
   margin: 0;
-  font-size: 14px;
-  color: #ccc;
+  font-size: 13px;
+  color: var(--text-strong);
   flex: 1;
   min-width: 200px;
   overflow: hidden;
@@ -145,28 +161,28 @@ button {
   justify-content: center;
   gap: 5px;
   height: 26px;
-  padding: 0 10px;
+  padding: 0 var(--sp-3);
   font-size: 12px;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
-  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   cursor: pointer;
   line-height: 1;
   white-space: nowrap;
   transition:
-    background 0.12s ease,
-    color 0.12s ease,
-    border-color 0.12s ease;
+    background 0.13s ease,
+    color 0.13s ease,
+    border-color 0.13s ease;
 }
 .modal-header button:hover {
-  background: #444;
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text-strong);
 }
 .modal-header button.active {
-  background: #0e639c;
-  color: #fff;
-  border-color: #0e639c;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--border-accent);
 }
 .modal-header .close-btn {
   display: inline-flex;
@@ -176,33 +192,36 @@ button {
   height: 26px;
   background: none;
   border: none;
-  color: #aaa;
+  color: var(--text-faint);
   font-size: 20px;
   line-height: 1;
   padding: 0;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
 }
 .modal-header .close-btn:hover {
-  color: #fff;
-  background: #333;
+  color: var(--text-strong);
+  background: var(--bg-hover);
 }
 .modal-header button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 .modal-body {
-  padding: 12px 16px;
+  padding: var(--sp-4) var(--sp-5);
   overflow-y: auto;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   flex: 1;
+  color: var(--text-main);
 }
 
-/* ============ Toggle Switch (Красивые переключатели) ============ */
+/* ============================================================
+   Toggle Switch (переключатели)
+   ============================================================ */
 .switch {
   position: relative;
   display: inline-block;
-  width: 34px;
+  width: 36px;
   height: 20px;
   flex-shrink: 0;
   vertical-align: middle;
@@ -216,13 +235,10 @@ button {
 .switch .slider {
   position: absolute;
   cursor: pointer;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: #444;
+  inset: 0;
+  background-color: var(--bg-active);
   transition: 0.2s;
-  border-radius: 20px;
+  border-radius: var(--r-full);
 }
 .switch .slider:before {
   position: absolute;
@@ -231,40 +247,41 @@ button {
   width: 14px;
   left: 3px;
   bottom: 3px;
-  background-color: #ccc;
+  background-color: var(--text-faint);
   transition: 0.2s;
   border-radius: 50%;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 .switch input:checked + .slider {
-  background-color: #0e639c;
+  background-color: var(--accent);
 }
 .switch input:checked + .slider:before {
-  transform: translateX(14px);
-  background-color: #fff;
+  transform: translateX(16px);
+  background-color: #ffffff;
 }
 .switch input:disabled + .slider {
   opacity: 0.5;
   cursor: not-allowed;
 }
 .switch input:focus-visible + .slider {
-  outline: 2px solid #0e639c;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* Маленький вариант (для поиска) */
+/* Маленький вариант */
 .switch.switch-sm {
-  width: 28px;
-  height: 16px;
+  width: 30px;
+  height: 17px;
 }
 .switch.switch-sm .slider {
-  border-radius: 16px;
+  border-radius: var(--r-full);
 }
 .switch.switch-sm .slider:before {
-  height: 10px;
-  width: 10px;
+  height: 11px;
+  width: 11px;
   left: 3px;
   bottom: 3px;
 }
 .switch.switch-sm input:checked + .slider:before {
-  transform: translateX(12px);
+  transform: translateX(13px);
 }

@@ -1,16 +1,16 @@
 /* ============================================================
-   xml-preview.css — плагин XML Preview.
-   Автономен: тёмная и светлая темы внутри файла.
+   xml-preview.css — плагин XML Preview, дизайн v2.
+   Автономен: токены читаются из :root (tokens.css).
    Хедер/кнопка/фон панели — в editor.css (.plugin-preview-*).
    ============================================================ */
 
 /* ============ Инфо-строка в теле панели ============ */
 .xml-preview-info-inline {
-  padding: 4px 10px;
+  padding: var(--sp-1) var(--sp-3);
   font-size: 10px;
-  color: #888;
-  font-family: "Consolas", monospace;
-  border-bottom: 1px solid #1a1a1a;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  border-bottom: 1px solid var(--border);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -25,13 +25,13 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 24px 16px;
-  background-color: #1e1e1e;
+  padding: var(--sp-6) var(--sp-4);
+  background-color: var(--bg-code);
   background-image:
-    linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
-    linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
-    linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+    linear-gradient(45deg, var(--bg-hover) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--bg-hover) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--bg-hover) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--bg-hover) 75%);
   background-size: 20px 20px;
   background-position:
     0 0,
@@ -58,19 +58,19 @@
 }
 
 .xml-preview-empty {
-  color: #666;
+  color: var(--text-faint);
   font-style: italic;
   font-size: 12px;
   text-align: center;
-  padding: 20px;
-  font-family: "Segoe UI", sans-serif;
+  padding: var(--sp-5);
+  font-family: var(--font-ui);
 }
 .xml-preview-error {
-  color: #f88;
+  color: var(--accent-red);
   font-size: 12px;
   text-align: center;
-  padding: 20px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-5);
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -80,9 +80,9 @@
   width: 360px;
   flex-shrink: 0;
   background: #000;
-  border-radius: 24px;
-  padding: 10px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+  border-radius: var(--r-2xl);
+  padding: var(--sp-3);
+  box-shadow: var(--shadow-lg);
   box-sizing: border-box;
 }
 
@@ -93,7 +93,7 @@
   color: #1c1b1f;
   font-family: "Roboto", "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   overflow: hidden;
   box-sizing: border-box;
   display: flex;
@@ -117,15 +117,15 @@
 }
 
 .xml-view-text {
-  padding: 4px 0;
+  padding: var(--sp-1) 0;
   min-width: max-content;
 }
 
 .xml-view-button {
   background: #6750a4;
   color: #ffffff;
-  padding: 10px 24px;
-  border-radius: 100px;
+  padding: var(--sp-3) var(--sp-6);
+  border-radius: var(--r-full);
   border: none;
   justify-content: center;
   align-items: center;
@@ -136,7 +136,7 @@
   letter-spacing: 0.1px;
   display: inline-flex;
   text-transform: none;
-  margin: 4px 0;
+  margin: var(--sp-1) 0;
 }
 .xml-view-button.xml-view-button-outlined {
   background: transparent;
@@ -151,8 +151,8 @@
 .xml-view-edittext {
   background: #ffffff;
   border: 1px solid #79747e;
-  border-radius: 4px;
-  padding: 14px 16px;
+  border-radius: var(--r-sm);
+  padding: 14px var(--sp-4);
   min-height: 48px;
   font-size: 16px;
   color: #49454f;
@@ -163,11 +163,11 @@
 }
 
 .xml-view-checkable {
-  padding: 6px 0;
+  padding: var(--sp-2) 0;
   font-size: 16px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
 }
 .xml-bullet {
   color: #6750a4;
@@ -180,12 +180,12 @@
   background: #f7f2fa;
   color: #1c1b1f;
   border: 1px solid #79747e;
-  border-radius: 8px;
-  padding: 6px 14px;
+  border-radius: var(--r-md);
+  padding: var(--sp-2) var(--sp-4);
   font-size: 14px;
   display: inline-flex;
   align-items: center;
-  margin: 4px;
+  margin: var(--sp-1);
 }
 
 .xml-view-image {
@@ -198,7 +198,7 @@
   min-height: 24px;
   color: #79747e;
   background: #e7e0ec;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   padding: 2px;
   flex-shrink: 0;
 }
@@ -211,15 +211,15 @@
 
 .xml-view-card {
   background: #f7f2fa;
-  border-radius: 12px;
-  padding: 4px;
-  margin: 4px 0;
+  border-radius: var(--r-lg);
+  padding: var(--sp-1);
+  margin: var(--sp-1) 0;
 }
 
 .xml-view-toolbar {
   background: #6750a4;
   color: #ffffff;
-  padding: 14px 16px;
+  padding: 14px var(--sp-4);
   font-weight: 500;
   border-radius: 0;
   min-height: 56px;
@@ -232,7 +232,7 @@
 .xml-view-fab {
   width: 56px;
   height: 56px;
-  border-radius: 16px;
+  border-radius: var(--r-xl);
   background: #6750a4;
   color: #ffffff;
   display: inline-flex;
@@ -240,13 +240,13 @@
   justify-content: center;
   font-size: 22px;
   font-weight: 600;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-sm);
 }
 
 .xml-view-bottomnav {
   background: #f3edf7;
   color: #49454f;
-  padding: 8px;
+  padding: var(--sp-2);
   text-align: center;
   font-size: 12px;
   border-top: 1px solid #cac4d0;
@@ -254,7 +254,7 @@
 .xml-view-tabs {
   background: #f3edf7;
   color: #49454f;
-  padding: 10px;
+  padding: var(--sp-3);
   text-align: center;
   font-size: 14px;
   border-bottom: 1px solid #cac4d0;
@@ -265,12 +265,12 @@
   opacity: 0.85;
 }
 .xml-placeholder-box {
-  padding: 6px 8px;
+  padding: var(--sp-2) var(--sp-2);
   border: 1px dashed #cac4d0;
   color: #79747e;
   font-size: 11px;
   font-style: italic;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   background: #f7f2fa;
   box-sizing: border-box;
   width: 100%;
@@ -289,28 +289,4 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-/* ============ Светлая тема ============ */
-html[data-theme="light"] .xml-preview-info-inline {
-  color: #666;
-  border-bottom-color: #d0d0d0;
-}
-
-/* Нейтрально-затемнённый шахматный фон:
-   видны и белые (#ffffff), и чёрные (#000000) векторы */
-html[data-theme="light"] .xml-preview-scroll {
-  background-color: #adb3b9;
-  background-image:
-    linear-gradient(45deg, #9fa6ad 25%, transparent 25%),
-    linear-gradient(-45deg, #9fa6ad 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #9fa6ad 75%),
-    linear-gradient(-45deg, transparent 75%, #9fa6ad 75%);
-}
-
-html[data-theme="light"] .xml-preview-empty {
-  color: #333;
-}
-html[data-theme="light"] .xml-preview-error {
-  color: #b31d28;
 }

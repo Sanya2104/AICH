@@ -1,15 +1,18 @@
 /* ============================================================
-   tabs.css — горизонтальные вкладки редактора:
-   скрытый скроллбар, стрелки ‹ ›, прокрутка колёсиком.
+   tabs.css — горизонтальные вкладки редактора («острова»),
+   дизайн-система v2: скрытый скроллбар, стрелки ‹ ›.
    ============================================================ */
 
 .editor-tab-bar-wrap {
   display: flex;
   align-items: center;
-  background: #1e1e1e;
-  border-bottom: 1px solid #333;
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--glass-border);
   flex-shrink: 0;
-  min-height: 32px;
+  min-height: 36px;
+  padding: 0 var(--sp-1);
 }
 
 .editor-tab-bar {
@@ -17,10 +20,12 @@
   min-width: 0;
   display: flex;
   overflow-x: auto;
-  background: #1e1e1e;
+  background: transparent;
   border-bottom: none;
   flex-shrink: 0;
-  min-height: 32px;
+  min-height: 36px;
+  gap: var(--sp-1);
+  padding: var(--sp-1) 0 var(--sp-1);
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -37,15 +42,16 @@
 
 .editor-tab-nav {
   flex-shrink: 0;
-  width: 22px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  background: #252526;
-  border: none;
-  border-right: 1px solid #333;
-  color: #aaa;
+  margin: 4px 2px 4px;
+  background: var(--bg-raised);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-sm);
+  color: var(--text-soft);
   cursor: pointer;
-  font-size: 18px;
+  font-size: 14px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
@@ -53,20 +59,25 @@
   user-select: none;
   transition:
     background 0.12s ease,
-    color 0.12s ease;
+    color 0.12s ease,
+    border-color 0.12s ease,
+    opacity 0.12s ease;
 }
 
-.editor-tab-nav:last-child {
-  border-right: none;
-  border-left: 1px solid #333;
+.editor-tab-nav .ti {
+  font-size: 14px;
+  line-height: 1;
 }
 
 .editor-tab-nav:hover:not(:disabled) {
-  background: #333;
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
 }
 
 .editor-tab-nav:disabled {
-  opacity: 0.35;
+  opacity: 0.3;
   cursor: default;
+  background: transparent;
+  border-color: transparent;
 }

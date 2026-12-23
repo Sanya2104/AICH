@@ -1,5 +1,6 @@
 /* ============================================================
-   settings.css — раздел «Настройки IDE»: меню слева, контент справа.
+   settings.css — раздел «Настройки IDE» (острова), v2:
+   меню слева, контент справа.
    ============================================================ */
 
 #section-settings {
@@ -13,20 +14,26 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: #252526;
-  border-right: 1px solid #1a1a1a;
+  background: var(--bg-panel);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
   overflow: hidden;
 }
 
 .ide-settings-sidebar-header {
-  padding: 10px 14px;
-  background: #1e1e1e;
-  border-bottom: 1px solid #1a1a1a;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-raised);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--glass-border);
   font-size: 11px;
-  color: #ccc;
+  color: var(--text-main);
   text-transform: uppercase;
   letter-spacing: 0.4px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   font-weight: 600;
   flex-shrink: 0;
 }
@@ -34,33 +41,32 @@
 .ide-settings-menu {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 0;
+  padding: var(--sp-1);
 }
 
 .ide-settings-menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
   width: 100%;
   background: transparent;
   border: none;
-  border-left: 2px solid transparent;
-  color: #ccc;
-  font-family: "Segoe UI", sans-serif;
+  border-radius: var(--r-sm);
+  color: var(--text-main);
+  font-family: var(--font-ui);
   font-size: 12px;
   text-align: left;
   cursor: pointer;
   transition: background 0.1s ease;
 }
 .ide-settings-menu-item:hover {
-  background: #2a2d2e;
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text-strong);
 }
 .ide-settings-menu-item.active {
-  background: #094771;
-  color: #fff;
-  border-left-color: #0e639c;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .ide-settings-menu-icon {
   font-size: 14px;
@@ -79,18 +85,23 @@
 .ide-settings-content {
   flex: 1;
   overflow-y: auto;
-  background: #1e1e1e;
-  padding: 24px 32px 40px;
+  background: var(--bg-panel);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
+  padding: var(--sp-6) var(--sp-7) var(--sp-8);
   min-width: 0;
 }
 
 .ide-settings-empty {
-  color: #666;
+  color: var(--text-faint);
   font-style: italic;
   font-size: 12px;
   text-align: center;
   padding: 40px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }
 
 .ide-settings-form {
@@ -98,43 +109,43 @@
 }
 
 .ide-settings-header {
-  margin-bottom: 24px;
-  border-bottom: 1px solid #2a2a2a;
-  padding-bottom: 16px;
+  margin-bottom: var(--sp-6);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--sp-4);
 }
 .ide-settings-header h2 {
-  margin: 0 0 4px;
+  margin: 0 0 var(--sp-1);
   font-size: 18px;
-  color: #fff;
+  color: var(--text-strong);
   font-weight: 600;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }
 .ide-settings-header p {
   margin: 0;
-  color: #888;
+  color: var(--text-faint);
   font-size: 12px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }
 
 .ide-settings-group {
-  margin-bottom: 24px;
+  margin-bottom: var(--sp-6);
 }
 .ide-settings-group h3 {
-  margin: 0 0 10px;
+  margin: 0 0 var(--sp-3);
   font-size: 11px;
-  color: #888;
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   font-weight: 600;
 }
 
 .ide-settings-row {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 10px 0;
-  border-bottom: 1px solid #252525;
+  gap: var(--sp-4);
+  padding: var(--sp-3) 0;
+  border-bottom: 1px solid var(--border);
 }
 .ide-settings-row:last-child {
   border-bottom: none;
@@ -148,14 +159,14 @@
   gap: 2px;
 }
 .ide-settings-row-title {
-  color: #e0e0e0;
+  color: var(--text-main);
   font-size: 13px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }
 .ide-settings-row-hint {
-  color: #777;
+  color: var(--text-faint);
   font-size: 11px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   line-height: 1.4;
 }
 
@@ -163,102 +174,102 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 
 .ide-settings-row-control input[type="number"] {
   width: 72px;
-  padding: 5px 8px;
-  background: #252526;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 6px;
-  font-family: "Consolas", monospace;
+  padding: 5px var(--sp-2);
+  background: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
   font-size: 12px;
   text-align: center;
   outline: none;
 }
 .ide-settings-row-control input[type="number"]:focus {
-  border-color: #0e639c;
+  border-color: var(--accent);
 }
 
 .ide-provider-select {
   min-width: 200px;
-  padding: 6px 10px;
-  background: #252526;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 6px;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
   font-size: 12px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   cursor: pointer;
   outline: none;
   transition: border-color 0.12s ease;
 }
 .ide-provider-select:hover {
-  border-color: #666;
+  border-color: var(--border-strong);
 }
 .ide-provider-select:focus {
-  border-color: #0e639c;
+  border-color: var(--accent);
 }
 .ide-provider-select option {
-  background: #1e1e1e;
-  color: #ccc;
+  background: var(--bg-panel);
+  color: var(--text-main);
 }
 
 .ide-settings-row-control input[type="checkbox"] {
   width: 16px;
   height: 16px;
-  accent-color: #0e639c;
+  accent-color: var(--accent);
   cursor: pointer;
   margin: 0;
 }
 
 .ide-settings-row-range input[type="range"] {
   width: 140px;
-  accent-color: #0e639c;
+  accent-color: var(--accent);
   cursor: pointer;
 }
 .ide-settings-range-value {
   min-width: 44px;
   text-align: right;
-  color: #aaa;
-  font-family: "Consolas", monospace;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
   font-size: 11px;
 }
 
-/* Текстовые поля в настройках (FreeLLMAPI Base URL / API Key / adb path) */
+/* Текстовые поля в настройках */
 .ide-settings-text-input {
   width: 220px;
-  padding: 4px 8px;
-  background: #1e1e1e;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 3px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
   font-size: 12px;
   outline: none;
   box-sizing: border-box;
 }
 .ide-settings-text-input:focus {
-  border-color: #0e639c;
+  border-color: var(--accent);
 }
 .ide-settings-text-input::placeholder {
-  color: #666;
+  color: var(--text-faint);
 }
 
-/* Кнопки внутри строк настроек (Обзор, Проверить и т.п.) */
+/* Кнопки внутри строк настроек */
 .ide-settings-inline-btn {
-  padding: 5px 10px;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
-  border-radius: 6px;
+  padding: 5px var(--sp-3);
+  background: var(--bg-raised);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
   cursor: pointer;
   font-size: 12px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   white-space: nowrap;
   transition:
     background 0.12s ease,
@@ -266,67 +277,41 @@
     border-color 0.12s ease;
 }
 .ide-settings-inline-btn:hover:not(:disabled) {
-  background: #444;
-  color: #fff;
-  border-color: #555;
+  background: var(--bg-hover);
+  color: var(--text-strong);
+  border-color: var(--border-strong);
 }
 .ide-settings-inline-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-/* Кнопка очистки данных (Приватность). */
+/* Кнопка очистки данных */
 .ide-settings-clear-btn {
-  padding: 8px 14px;
-  background: #3a2020;
-  color: #f0b0b0;
-  border: 1px solid #6a3030;
-  border-radius: 6px;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--accent-red-soft);
+  color: var(--accent-red);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  border-radius: var(--r-full);
   cursor: pointer;
   font-size: 13px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   transition:
     background 0.12s ease,
     color 0.12s ease,
     border-color 0.12s ease;
 }
 .ide-settings-clear-btn:hover {
-  background: #5a2828;
-  color: #ffd0d0;
-  border-color: #8a4040;
-}
-
-html[data-theme="light"] .ide-settings-clear-btn {
-  background: #f5e0e0;
-  color: #8a2020;
-  border-color: #d0a0a0;
-}
-html[data-theme="light"] .ide-settings-clear-btn:hover {
-  background: #eccccc;
-  color: #6a1010;
-  border-color: #c08080;
-}
-
-html[data-theme="light"] .ide-settings-inline-btn {
-  background: #e8e8e8;
-  color: #222;
-  border-color: #c8c8c8;
-}
-html[data-theme="light"] .ide-settings-inline-btn:hover:not(:disabled) {
-  background: #dcdcdc;
-  color: #000;
-  border-color: #b0b0b0;
+  background: rgba(248, 113, 113, 0.22);
+  color: var(--accent-red);
+  border-color: rgba(248, 113, 113, 0.55);
 }
 
 /* ============ Строка настроек в стековом варианте ============ */
-/* Лейбл сверху во всю ширину, контролы снизу слева с переносом.
-   Нужна для строк с большим набором контролов (input + 3 кнопки),
-   иначе label с flex:1/min-width:0 сжимается до нуля и текст ломается
-   по буквам. */
 .ide-settings-row.ide-settings-row-stacked {
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
+  gap: var(--sp-3);
 }
 .ide-settings-row.ide-settings-row-stacked .ide-settings-row-label {
   flex: none;
@@ -349,7 +334,7 @@ html[data-theme="light"] .ide-settings-inline-btn:hover:not(:disabled) {
 .theme-cards {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: var(--sp-3);
   width: 100%;
   max-width: 420px;
 }
@@ -359,14 +344,14 @@ html[data-theme="light"] .ide-settings-inline-btn:hover:not(:disabled) {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 16px 10px;
-  background: #252526;
-  border: 1px solid #3c3c3c;
-  border-radius: 8px;
-  color: #ccc;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--sp-3);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  color: var(--text-main);
   cursor: pointer;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
   line-height: 1.2;
   transition:
@@ -376,15 +361,15 @@ html[data-theme="light"] .ide-settings-inline-btn:hover:not(:disabled) {
 }
 
 .theme-card:hover {
-  background: #2f2f30;
-  border-color: #555;
-  color: #fff;
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-strong);
 }
 
 .theme-card.active {
-  background: #3a3a3c;
-  border-color: #5a5a5c;
-  color: #fff;
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
+  color: var(--accent);
 }
 
 .theme-card svg {

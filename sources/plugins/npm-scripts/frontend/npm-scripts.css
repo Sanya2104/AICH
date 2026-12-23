@@ -1,21 +1,21 @@
 /* ============================================================
-   npm-scripts.css — плагин NPM Scripts.
-   Автономен: тёмная и светлая темы внутри файла.
+   npm-scripts.css — плагин NPM Scripts, дизайн v2 «острова».
+   Автономен: токены читаются из :root (tokens.css).
    Панель .plugin-sidebar-panel стилизуется в sidebar.css.
    ============================================================ */
 
 /* ============ Счётчик в header панели ============ */
 .npm-scripts-count {
   font-size: 10px;
-  color: #888;
-  font-family: "Consolas", monospace;
-  padding: 1px 6px;
-  background: #1a1a1a;
-  border: 1px solid #333;
-  border-radius: 10px;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
+  padding: 1px var(--sp-2);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
   text-transform: none;
   letter-spacing: 0;
-  margin-left: 6px;
+  margin-left: var(--sp-2);
   flex-shrink: 0;
 }
 .npm-scripts-count:empty {
@@ -33,20 +33,21 @@
 .npm-script-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px 6px 12px;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-3);
+  margin: 1px var(--sp-1);
   cursor: pointer;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: #ccc;
-  border-bottom: 1px solid #2a2a2a;
+  color: var(--text-main);
+  border-radius: var(--r-sm);
   transition: background 0.1s ease;
 }
 .npm-script-item:hover {
-  background: #2a2d2e;
+  background: var(--bg-hover);
 }
 .npm-script-name {
-  color: #e8b543;
+  color: var(--accent-yellow);
   font-weight: 600;
   flex-shrink: 0;
   max-width: 40%;
@@ -56,7 +57,7 @@
 }
 .npm-script-cmd {
   flex: 1;
-  color: #888;
+  color: var(--text-faint);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -64,7 +65,7 @@
   min-width: 0;
 }
 
-/* Кнопка запуска — компактная, с SVG-треугольником */
+/* Кнопка запуска */
 .npm-script-run-btn {
   flex-shrink: 0;
   width: 24px;
@@ -73,10 +74,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(74, 119, 74, 0.16);
-  color: #6a9955;
-  border: 1px solid rgba(74, 119, 74, 0.32);
-  border-radius: 5px;
+  background: var(--accent-green-soft);
+  color: var(--accent-green);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+  border-radius: var(--r-sm);
   cursor: pointer;
   transition:
     background 0.12s ease,
@@ -89,32 +90,31 @@
   height: 11px;
   display: block;
   fill: currentColor;
-  /* Чуть сдвигаем треугольник оптически вправо — как принято в play-кнопках */
   margin-left: 1px;
 }
 .npm-script-run-btn:hover {
-  background: #1e5a2e;
-  border-color: #2a7a44;
-  color: #a7f5a7;
+  background: var(--accent-green);
+  border-color: var(--accent-green);
+  color: #fff;
 }
 .npm-script-run-btn:active {
   transform: scale(0.92);
 }
 .npm-script-run-btn:focus-visible {
-  outline: 2px solid #0e639c;
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
 .npm-scripts-empty {
-  padding: 10px 12px;
+  padding: var(--sp-3) var(--sp-3);
   font-size: 11px;
-  color: #666;
+  color: var(--text-faint);
   font-style: italic;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   text-align: center;
 }
 .npm-scripts-error {
-  color: #f88;
+  color: var(--accent-red);
 }
 
 /* ============ Модалка вывода ============ */
@@ -125,80 +125,28 @@
 .npm-run-body {
   flex: 1;
   overflow: auto;
-  background: #1a1a1a;
+  background: var(--bg-code);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   min-height: 200px;
 }
 .npm-run-body pre {
   margin: 0;
-  padding: 12px 16px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-3) var(--sp-4);
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: #d4d4d4;
+  color: var(--text-main);
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.45;
   background: transparent;
 }
 .npm-header-btn {
-  background: #8b1a1a !important;
+  background: var(--accent-red-strong) !important;
   color: #fff !important;
-  border-color: #8b1a1a !important;
+  border-color: var(--accent-red-strong) !important;
 }
 .npm-header-btn:hover:not(:disabled) {
-  background: #b02525 !important;
-  border-color: #b02525 !important;
-}
-
-/* ============ Светлая тема ============ */
-html[data-theme="light"] .npm-scripts-count {
-  background: #f3f3f3;
-  color: #555;
-  border-color: #d0d0d0;
-}
-html[data-theme="light"] .npm-script-item {
-  color: #1f2328;
-  border-bottom-color: #e5e5e5;
-}
-html[data-theme="light"] .npm-script-item:hover {
-  background: #e5f1fb;
-}
-html[data-theme="light"] .npm-script-name {
-  color: #9a6700;
-}
-html[data-theme="light"] .npm-script-cmd {
-  color: #666;
-}
-
-html[data-theme="light"] .npm-script-run-btn {
-  background: rgba(26, 127, 55, 0.1);
-  color: #1a7f37;
-  border-color: rgba(26, 127, 55, 0.28);
-}
-html[data-theme="light"] .npm-script-run-btn:hover {
-  background: #1a7f37;
-  border-color: #1a7f37;
-  color: #ffffff;
-}
-html[data-theme="light"] .npm-script-run-btn:focus-visible {
-  outline: 2px solid #0969da;
-  outline-offset: 1px;
-}
-
-html[data-theme="light"] .npm-scripts-empty {
-  color: #777;
-}
-html[data-theme="light"] .npm-run-body {
-  background: #fafafa;
-}
-html[data-theme="light"] .npm-run-body pre {
-  color: #1f2328;
-}
-html[data-theme="light"] .npm-header-btn {
-  background: #cf222e !important;
-  color: #fff !important;
-  border-color: #cf222e !important;
-}
-html[data-theme="light"] .npm-header-btn:hover:not(:disabled) {
-  background: #b31d28 !important;
-  border-color: #b31d28 !important;
+  background: var(--accent-red) !important;
+  border-color: var(--accent-red) !important;
 }

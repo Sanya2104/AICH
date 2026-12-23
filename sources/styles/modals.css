@@ -1,7 +1,7 @@
 /* ============================================================
-   modals.css — палитра команд + кастомные диалоги (alert / confirm / prompt).
+   modals.css — палитра команд + кастомные диалоги (острова), v2.
    Базовые .modal/* — в main.css.
-   Поиск (секция) — в плагине sources/plugins/search/frontend/search.css.
+   Поиск (секция) — в плагине sources/plugins/search.
    ============================================================ */
 
 /* ============ Command palette ============ */
@@ -10,29 +10,31 @@
   padding-top: 80px;
 }
 .palette-content {
-  background: #252526;
-  border: 1px solid #444;
-  border-radius: 6px;
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
   width: min(640px, 92vw);
   max-height: 70vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--glass-shadow);
 }
 #cpInput {
   width: 100%;
-  padding: 12px 14px;
-  background: #1e1e1e;
-  color: #eee;
+  padding: var(--sp-3) var(--sp-4);
+  background: var(--bg-input);
+  color: var(--text-main);
   border: none;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--border);
   font-size: 14px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   outline: none;
 }
 #cpInput::placeholder {
-  color: #666;
+  color: var(--text-faint);
 }
 .palette-list {
   flex: 1;
@@ -40,22 +42,21 @@
   max-height: 400px;
 }
 .palette-item {
-  padding: 8px 14px;
+  padding: var(--sp-2) var(--sp-4);
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   font-size: 13px;
-  color: #ccc;
-  font-family: "Consolas", monospace;
-  border-bottom: 1px solid #2a2a2a;
+  color: var(--text-main);
+  font-family: var(--font-mono);
 }
 .palette-item:hover {
-  background: #2a2d2e;
+  background: var(--bg-hover);
 }
 .palette-item.selected {
-  background: #094771;
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .palette-item .pi-icon {
   width: 18px;
@@ -69,29 +70,28 @@
   white-space: nowrap;
 }
 .palette-item .pi-hint {
-  color: #666;
+  color: var(--text-faint);
   font-size: 11px;
   flex-shrink: 0;
 }
 .palette-section {
-  padding: 6px 14px;
+  padding: var(--sp-2) var(--sp-4);
   font-size: 10px;
-  color: #666;
+  color: var(--text-faint);
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  background: #1e1e1e;
-  border-bottom: 1px solid #2a2a2a;
+  background: var(--bg-raised);
 }
 .palette-empty {
-  padding: 30px 20px;
+  padding: 30px var(--sp-5);
   text-align: center;
-  color: #666;
+  color: var(--text-faint);
   font-style: italic;
   font-size: 12px;
 }
 
 /* ============================================================
-   Custom dialogs (alert / confirm / prompt) — общие стили
+   Custom dialogs (alert / confirm / prompt)
    ============================================================ */
 
 .dialog-modal.modal {
@@ -99,15 +99,17 @@
 }
 
 .dialog-modal .dialog-content {
-  background: #252526;
-  border: 1px solid #444;
-  border-radius: 8px;
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-xl);
   width: min(520px, 92vw);
   max-height: 80vh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6);
+  box-shadow: var(--glass-shadow);
   animation: dialog-pop 0.16s ease-out;
 }
 
@@ -125,10 +127,10 @@
 .dialog-modal .dialog-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-bottom: 1px solid #333;
-  background: #1e1e1e;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-raised);
   flex-shrink: 0;
 }
 
@@ -141,8 +143,8 @@
 .dialog-modal .dialog-title {
   font-size: 14px;
   font-weight: 600;
-  color: #e0e0e0;
-  font-family: "Segoe UI", sans-serif;
+  color: var(--text-strong);
+  font-family: var(--font-ui);
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -151,17 +153,17 @@
 }
 
 .dialog-modal .dialog-body {
-  padding: 16px 20px;
+  padding: var(--sp-4) var(--sp-5);
   overflow-y: auto;
   flex: 1;
   min-height: 0;
 }
 
 .dialog-modal .dialog-text {
-  font-family: "Consolas", "Segoe UI", monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.55;
-  color: #d4d4d4;
+  color: var(--text-main);
   white-space: pre-wrap;
   word-wrap: break-word;
   word-break: break-word;
@@ -169,145 +171,146 @@
 
 .dialog-modal .dialog-input {
   width: 100%;
-  margin-top: 12px;
-  padding: 8px 12px;
-  background: #1e1e1e;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 4px;
-  font-family: "Consolas", monospace;
+  margin-top: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  font-family: var(--font-mono);
   font-size: 13px;
   outline: none;
   box-sizing: border-box;
 }
 .dialog-modal .dialog-input:focus {
-  border-color: #0e639c;
+  border-color: var(--accent);
 }
 .dialog-modal .dialog-input::placeholder {
-  color: #666;
+  color: var(--text-faint);
 }
 
 .dialog-modal .dialog-footer {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 10px 16px;
-  border-top: 1px solid #333;
-  background: #252526;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4);
+  border-top: 1px solid var(--border);
+  background: var(--bg-raised);
   flex-shrink: 0;
 }
 
 .dialog-modal .dialog-btn {
-  padding: 6px 16px;
+  padding: var(--sp-2) var(--sp-4);
   font-size: 12px;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
-  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
   cursor: pointer;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   transition: background 0.1s ease;
 }
 
 .dialog-modal .dialog-btn:hover {
-  background: #444;
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text-strong);
 }
 
 .dialog-modal .dialog-btn.primary {
-  background: #0e639c;
-  color: #fff;
-  border-color: #0e639c;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
   min-width: 90px;
 }
 
 .dialog-modal .dialog-btn.primary:hover {
-  background: #1177bb;
-  border-color: #1177bb;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 /* Тип «ошибка» */
 .dialog-error .dialog-header {
-  border-bottom-color: #5a1a1a;
-  background: #2d1818;
+  border-bottom-color: rgba(248, 113, 113, 0.3);
+  background: var(--accent-red-soft);
 }
 .dialog-error .dialog-title {
-  color: #f88;
+  color: var(--accent-red);
 }
 .dialog-error .dialog-btn.primary {
-  background: #8b1a1a;
-  border-color: #8b1a1a;
+  background: var(--accent-red-strong);
+  border-color: var(--accent-red-strong);
 }
 .dialog-error .dialog-btn.primary:hover {
-  background: #b02525;
-  border-color: #b02525;
+  background: var(--accent-red);
+  border-color: var(--accent-red);
 }
 
 /* Тип «внимание» */
 .dialog-warning .dialog-header {
-  border-bottom-color: #5a4a1a;
-  background: #2d2418;
+  border-bottom-color: rgba(234, 179, 8, 0.3);
+  background: var(--accent-yellow-soft);
 }
 .dialog-warning .dialog-title {
-  color: #e8b543;
+  color: var(--accent-yellow);
 }
 .dialog-warning .dialog-btn.primary {
-  background: #b8860b;
-  border-color: #b8860b;
+  background: var(--accent-yellow);
+  border-color: var(--accent-yellow);
+  color: #000;
 }
 .dialog-warning .dialog-btn.primary:hover {
-  background: #d4a017;
-  border-color: #d4a017;
+  background: #eab308;
+  border-color: #eab308;
 }
 
 /* Тип «успех» */
 .dialog-success .dialog-header {
-  border-bottom-color: #1a5a2a;
-  background: #182d18;
+  border-bottom-color: rgba(74, 222, 128, 0.3);
+  background: var(--accent-green-soft);
 }
 .dialog-success .dialog-title {
-  color: #6ad46a;
+  color: var(--accent-green);
 }
 .dialog-success .dialog-btn.primary {
-  background: #1e5a2e;
-  border-color: #1e5a2e;
+  background: var(--accent-green-strong);
+  border-color: var(--accent-green-strong);
 }
 .dialog-success .dialog-btn.primary:hover {
-  background: #257a3e;
-  border-color: #257a3e;
+  background: var(--accent-green);
+  border-color: var(--accent-green);
 }
 
 /* Тип «вопрос» */
 .dialog-question .dialog-header {
-  border-bottom-color: #1a3a5a;
-  background: #18243a;
+  border-bottom-color: var(--border-accent);
+  background: var(--accent-soft);
 }
 .dialog-question .dialog-title {
-  color: #4fc1ff;
+  color: var(--accent);
 }
 .dialog-question .dialog-btn.primary {
-  background: #0e639c;
-  border-color: #0e639c;
+  background: var(--accent);
+  border-color: var(--accent);
 }
 .dialog-question .dialog-btn.primary:hover {
-  background: #1177bb;
-  border-color: #1177bb;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 /* Тип «prompt» */
 .dialog-prompt .dialog-header {
-  border-bottom-color: #3a1a5a;
-  background: #241a30;
+  border-bottom-color: rgba(167, 139, 250, 0.3);
+  background: var(--accent-purple-soft);
 }
 .dialog-prompt .dialog-title {
-  color: #b28ae8;
+  color: var(--accent-purple);
 }
 .dialog-prompt .dialog-btn.primary {
-  background: #5a3a9c;
-  border-color: #5a3a9c;
+  background: var(--accent-purple-strong);
+  border-color: var(--accent-purple-strong);
 }
 .dialog-prompt .dialog-btn.primary:hover {
-  background: #7148c2;
-  border-color: #7148c2;
+  background: var(--accent-purple);
+  border-color: var(--accent-purple);
 }

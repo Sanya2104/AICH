@@ -1,32 +1,37 @@
 /* ============================================================
-   sidebar.css — проводник проекта (левая панель внутри секции Project)
-   + стили plugin-sidebar-panel API.
+   sidebar.css — проводник проекта (левая панель, «остров»),
+   дизайн-система v2. + стили plugin-sidebar-panel API.
    ============================================================ */
 
 .project-sidebar {
   width: 280px;
   min-width: 220px;
   max-width: 600px;
-  background: #252526;
+  background: var(--bg-panel);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-right: 1px solid #1a1a1a;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
   flex-shrink: 0;
 }
 
 /* ============ Resizer ============ */
 .resizer {
-  width: 4px;
-  flex: 0 0 4px;
+  width: 6px;
+  flex: 0 0 6px;
   cursor: col-resize;
-  background: #333;
+  background: transparent;
   transition: background 0.15s ease;
   z-index: 1;
+  border-radius: var(--r-full);
 }
 .resizer:hover,
 body.resizing .resizer {
-  background: #0e639c;
+  background: var(--accent-soft-2);
 }
 body.resizing {
   cursor: col-resize;
@@ -35,33 +40,35 @@ body.resizing {
 
 /* ============ Root path ============ */
 .sidebar-root {
-  padding: 6px 12px;
+  padding: var(--sp-2) var(--sp-3);
   font-size: 11px;
-  font-family: "Consolas", monospace;
-  color: #aaa;
+  font-family: var(--font-mono);
+  color: var(--text-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  background: #1e1e1e;
-  border-bottom: 1px solid #1a1a1a;
+  background: var(--bg-raised);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--glass-border);
   line-height: 1.6;
   flex-shrink: 0;
 }
 .sidebar-root:empty::before {
   content: "Проект не выбран";
-  color: #666;
+  color: var(--text-faint);
   font-style: italic;
 }
 .sidebar-root:not(:empty)::before {
   content: "\eaad";
   font-family: "tabler-icons" !important;
-  margin-right: 4px;
+  margin-right: var(--sp-1);
 }
 
 /* ============ Filter ============ */
 .sidebar-filter {
   position: relative;
-  margin: 8px 8px 0;
+  margin: var(--sp-2) var(--sp-2) 0;
   flex-shrink: 0;
 }
 .sidebar-filter::before {
@@ -77,55 +84,63 @@ body.resizing {
 }
 .sidebar-filter input[type="text"] {
   width: 100%;
-  padding: 6px 8px 6px 28px;
-  background: #1e1e1e;
-  color: #eee;
-  border: 1px solid #444;
-  border-radius: 3px;
+  padding: var(--sp-2) var(--sp-2) var(--sp-2) 28px;
+  background: var(--bg-input);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--text-main);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-md);
   font-size: 12px;
-  font-family: "Consolas", monospace;
-  transition: border-color 0.12s ease;
+  font-family: var(--font-mono);
+  box-shadow: var(--inset-shadow);
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 .sidebar-filter input[type="text"]:focus {
   outline: none;
-  border-color: #0e639c;
+  border-color: var(--accent);
+  box-shadow:
+    var(--inset-shadow),
+    0 0 0 3px var(--accent-soft);
 }
 .sidebar-filter input[type="text"]::placeholder {
-  color: #555;
+  color: var(--text-faint);
 }
 
 /* ============ Tools row ============ */
 .sidebar-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 8px;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
   font-size: 11px;
-  color: #aaa;
-  border-bottom: 1px solid #1a1a1a;
-  background: #252526;
+  color: var(--text-soft);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-panel);
   flex-shrink: 0;
 }
 .sidebar-tools #fileCount {
-  color: #888;
+  color: var(--text-soft);
   font-size: 10px;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   padding: 2px 7px;
-  background: #1e1e1e;
-  border: 1px solid #333;
-  border-radius: 10px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
   white-space: nowrap;
 }
 .sidebar-tools #fileCount:empty {
   display: none;
 }
 .sidebar-tools button {
-  padding: 3px 8px;
+  padding: 3px var(--sp-2);
   font-size: 11px;
   background: transparent;
-  color: #888;
+  color: var(--text-faint);
   border: 1px solid transparent;
-  border-radius: 3px;
+  border-radius: var(--r-sm);
   cursor: pointer;
   transition:
     background 0.12s ease,
@@ -133,9 +148,9 @@ body.resizing {
     border-color 0.12s ease;
 }
 .sidebar-tools button:hover {
-  background: #1e1e1e;
-  color: #ddd;
-  border-color: #444;
+  background: var(--bg-hover);
+  color: var(--text-main);
+  border-color: var(--border);
 }
 .sidebar-tools .spacer {
   flex: 1;
@@ -145,10 +160,10 @@ body.resizing {
 #fileList {
   list-style: none;
   margin: 0;
-  padding: 4px 0 12px;
+  padding: var(--sp-1) 0 var(--sp-3);
   overflow-y: auto;
   flex: 1;
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   user-select: none;
 }
@@ -156,21 +171,23 @@ body.resizing {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  margin: 1px var(--sp-1);
   cursor: pointer;
-  color: #ccc;
+  color: var(--text-main);
   white-space: nowrap;
   overflow: hidden;
   line-height: 1.4;
+  border-radius: var(--r-sm);
   transition: background 0.08s ease;
 }
 .tree-item:hover {
-  background: #2a2d2e;
+  background: var(--bg-hover);
 }
 
 .tree-folder {
-  color: #ddd;
+  color: var(--text-main);
 }
 .tree-folder .name {
   font-weight: 600;
@@ -178,8 +195,8 @@ body.resizing {
 }
 
 .tree-item.active {
-  background: #094771 !important;
-  color: #fff;
+  background: var(--accent-soft) !important;
+  color: var(--accent);
 }
 .tree-item.active::before {
   content: "";
@@ -188,18 +205,19 @@ body.resizing {
   top: 0;
   bottom: 0;
   width: 2px;
-  background: #0e639c;
+  background: var(--accent);
+  border-radius: var(--r-full);
 }
 
 .tree-item.used .name {
-  color: #6a9955;
+  color: var(--accent-green);
 }
 .tree-item.active .name {
-  color: #fff;
+  color: var(--accent);
 }
 
 .dirty-marker {
-  color: #e8b543;
+  color: var(--accent-yellow);
   font-weight: bold;
   margin-left: 2px;
   font-size: 13px;
@@ -211,16 +229,16 @@ body.resizing {
   width: 14px;
   flex: 0 0 14px;
   text-align: center;
-  color: #777;
+  color: var(--text-faint);
   font-size: 9px;
   user-select: none;
   transition: color 0.1s ease;
 }
 .tree-item:hover .twisty {
-  color: #ccc;
+  color: var(--text-main);
 }
 .tree-item.active .twisty {
-  color: #fff;
+  color: var(--accent);
 }
 .twisty.invisible {
   visibility: hidden;
@@ -234,21 +252,22 @@ body.resizing {
   width: 20px;
   height: 15px;
   flex: 0 0 20px;
-  border-radius: 3px;
+  border-radius: var(--r-xs);
   font-size: 9px;
   font-weight: 700;
   color: #fff;
   letter-spacing: 0.2px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }
 .badge.smali {
-  background: #4a7;
+  background: var(--accent-green);
 }
 .badge.js {
-  background: #b8a000;
+  background: var(--accent-yellow);
+  color: #000;
 }
 .badge.ts {
-  background: #3178c6;
+  background: var(--accent);
 }
 .badge.py {
   background: #3572a5;
@@ -260,8 +279,8 @@ body.resizing {
   background: #8a7f3f;
 }
 .badge.other {
-  background: #555;
-  color: #ccc;
+  background: var(--bg-active);
+  color: var(--text-soft);
 }
 
 /* ============ File name ============ */
@@ -278,22 +297,27 @@ body.resizing {
   z-index: 200;
   min-width: 200px;
   max-width: 320px;
-  background: #2d2d2d;
-  border: 1px solid #444;
-  border-radius: 4px;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
-  padding: 4px 0;
-  font-family: "Segoe UI", sans-serif;
+  background: var(--bg-sidebar);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
+  padding: var(--sp-1);
+  font-family: var(--font-ui);
   font-size: 12px;
   user-select: none;
 }
 .tree-context-menu-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   width: 100%;
-  padding: 7px 14px;
+  padding: var(--sp-2) var(--sp-4);
   background: transparent;
-  color: #ccc;
+  color: var(--text-main);
   border: none;
+  border-radius: var(--r-sm);
   text-align: left;
   cursor: pointer;
   white-space: nowrap;
@@ -306,27 +330,28 @@ body.resizing {
     color 0.1s ease;
 }
 .tree-context-menu-item:hover {
-  background: #094771;
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .tree-context-menu-sep {
   height: 1px;
-  background: #3a3a3a;
-  margin: 4px 0;
+  background: var(--border);
+  margin: var(--sp-1) var(--sp-2);
 }
 
 /* ============ Вертикальные ресайзеры ============ */
 .v-resizer {
-  height: 4px;
-  flex: 0 0 4px;
+  height: 6px;
+  flex: 0 0 6px;
   cursor: row-resize;
-  background: #333;
+  background: transparent;
   transition: background 0.15s ease;
   z-index: 1;
+  border-radius: var(--r-full);
 }
 .v-resizer:hover,
 body.vresizing .v-resizer {
-  background: #0e639c;
+  background: var(--accent-soft-2);
 }
 body.vresizing {
   cursor: row-resize;
@@ -338,8 +363,9 @@ body.vresizing {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  border-top: 1px solid #1a1a1a;
-  background: #252526;
+  border-top: 1px solid var(--glass-border);
+  background: var(--bg-panel);
+  box-shadow: var(--inset-shadow);
   max-height: 45%;
   overflow: hidden;
 }
@@ -349,12 +375,12 @@ body.vresizing {
 .plugin-sidebar-panel-header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: #1e1e1e;
-  color: #ccc;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: transparent;
+  color: var(--text-main);
   font-size: 11px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.3px;
@@ -363,11 +389,11 @@ body.vresizing {
   flex-shrink: 0;
 }
 .plugin-sidebar-panel-header:hover {
-  background: #2a2d2e;
+  background: var(--bg-hover);
 }
 .plugin-sidebar-panel-arrow {
   font-size: 9px;
-  color: #888;
+  color: var(--text-faint);
   display: inline-block;
   width: 12px;
   text-align: center;
@@ -390,8 +416,8 @@ body.vresizing {
   display: none;
 }
 .plugin-panel-error {
-  padding: 10px 12px;
-  color: #e8a0a0;
+  padding: var(--sp-3) var(--sp-3);
+  color: var(--accent-red);
   font-size: 11px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
 }

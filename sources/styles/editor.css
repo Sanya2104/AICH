@@ -1,26 +1,33 @@
 /* ============================================================
-   editor.css — редактор внутри секции Project.
-   Палитра совпадает с IDE (VS Code Dark+).
-   Плюс: изображения.
-   Превью XML/MD/Smali Structure — в плагинах (свои CSS-файлы);
-   их панели используют классы .plugin-preview-*.
+   editor.css — редактор внутри секции Project («остров»),
+   дизайн-система v2. Плюс: изображения, панели плагинов.
+   Палитра кода — в cm-theme.js (тёмная/светлая).
    ============================================================ */
 
-/* ============ Контейнер редактора ============ */
+/* ============ Контейнер редактора (стеклянный остров) ============ */
 .project-editor {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
-  background: #1e1e1e;
+  background: var(--bg-panel);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.5);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
 }
 
 /* ============ Header: вкладки + тулбар ============ */
+/* Тот же тон, что и панель редактора (единый цвет с интерфейсом);
+   отделение от кода — тонкой кромкой, не другим цветом. */
 .editor-header {
   flex-shrink: 0;
-  background: #252526;
-  border-bottom: 1px solid #333;
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--glass-border);
   display: flex;
   flex-direction: column;
 }
@@ -28,12 +35,14 @@
 .editor-tab-bar {
   display: flex;
   overflow-x: auto;
-  background: #1e1e1e;
-  border-bottom: 1px solid #333;
+  background: transparent;
+  border-bottom: 1px solid var(--glass-border);
   flex-shrink: 0;
-  min-height: 32px;
+  min-height: 36px;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2) var(--sp-1);
   scrollbar-width: thin;
-  scrollbar-color: #444 #1e1e1e;
+  scrollbar-color: var(--scroll-thumb) transparent;
 }
 .editor-tab-bar:empty {
   display: none;
@@ -42,33 +51,39 @@
   height: 6px;
 }
 .editor-tab-bar::-webkit-scrollbar-thumb {
-  background: #444;
-  border-radius: 3px;
+  background: var(--scroll-thumb);
+  border-radius: var(--r-full);
 }
 .editor-tab {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px 6px 12px;
-  background: #252526;
-  color: #ccc;
-  font-family: "Consolas", monospace;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: transparent;
+  color: var(--text-soft);
+  font-family: var(--font-mono);
   font-size: 12px;
-  border-right: 1px solid #333;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
   flex-shrink: 0;
   max-width: 220px;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .editor-tab:hover {
-  background: #2a2d2e;
+  background: var(--bg-hover);
+  color: var(--text-main);
 }
 .editor-tab.active {
-  background: #2d2d2d;
-  color: #fff;
-  border-bottom: 2px solid #0e639c;
-  padding-bottom: 4px;
+  background: var(--bg-code);
+  color: var(--text-strong);
+  border-color: var(--glass-border);
+  box-shadow: var(--inset-shadow);
 }
 .editor-tab .tab-name {
   overflow: hidden;
@@ -76,7 +91,7 @@
   min-width: 0;
 }
 .editor-tab .tab-dirty {
-  color: #e8b543;
+  color: var(--accent-yellow);
   font-weight: bold;
   flex-shrink: 0;
 }
@@ -86,13 +101,13 @@
   flex-shrink: 0;
 }
 .editor-tab .tab-external-mark {
-  color: #c586c0;
+  color: var(--accent-pink);
   font-size: 11px;
   flex-shrink: 0;
   margin-right: -2px;
 }
 .editor-tab.active .tab-external-mark {
-  color: #e06ce0;
+  color: var(--accent-pink);
 }
 .editor-tab .tab-close {
   display: inline-flex;
@@ -100,88 +115,95 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  border-radius: 3px;
-  color: #888;
+  border-radius: var(--r-full);
+  color: var(--text-faint);
   font-size: 14px;
   line-height: 1;
   flex-shrink: 0;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
 }
 .editor-tab .tab-close:hover {
-  background: #444;
-  color: #fff;
+  background: var(--bg-active);
+  color: var(--text-strong);
 }
 
 /* ============ Toolbar ============ */
 .editor-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: #252526;
-  border-bottom: 1px solid #333;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: transparent;
+  border-bottom: 1px solid var(--glass-border);
   flex-wrap: wrap;
   min-height: 34px;
 }
 .editor-toolbar button {
-  padding: 3px 10px;
+  padding: 3px var(--sp-3);
   font-size: 11px;
-  background: #333;
-  color: #ccc;
-  border: 1px solid #444;
-  border-radius: 3px;
+  background: var(--bg-raised);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-full);
   cursor: pointer;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
 }
 .editor-toolbar button:hover:not(:disabled) {
-  background: #444;
-  color: #fff;
+  background: var(--bg-hover);
+  color: var(--text-strong);
 }
 .editor-toolbar button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 .editor-toolbar button.active {
-  background: #0e639c;
-  border-color: #0e639c;
-  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
 }
 .editor-toolbar .btn-save {
-  background: #0e639c;
-  color: #fff;
-  border-color: #0e639c;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: var(--accent);
 }
 .editor-toolbar .btn-save:hover:not(:disabled) {
-  background: #1177bb;
-  border-color: #1177bb;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 .editor-toolbar .btn-save:disabled {
-  background: #333;
-  color: #666;
-  border-color: #444;
+  background: var(--bg-active);
+  color: var(--text-faint);
+  border-color: var(--bg-active);
 }
 .editor-toolbar .btn-selection {
-  background: #5a3a9c;
+  background: var(--accent-purple-strong);
   color: #fff;
-  border-color: #5a3a9c;
+  border-color: var(--accent-purple-strong);
 }
 .editor-toolbar .btn-selection:hover:not(:disabled) {
-  background: #7148c2;
-  border-color: #7148c2;
+  background: var(--accent-purple);
+  border-color: var(--accent-purple);
 }
 .editor-toolbar .btn-selection:disabled {
-  background: #333;
-  color: #666;
-  border-color: #444;
+  background: var(--bg-active);
+  color: var(--text-faint);
+  border-color: var(--bg-active);
 }
 .editor-path {
   flex: 1;
   min-width: 0;
-  color: #888;
-  font-family: "Consolas", monospace;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-left: 6px;
+  margin-left: var(--sp-2);
 }
 
 /* ============ Body: row ============ */
@@ -206,11 +228,12 @@
 .editor-body textarea#codeInput {
   width: 100%;
   height: 100%;
-  background: #1e1e1e;
-  color: #d4d4d4;
+  background: var(--bg-code);
+  box-shadow: var(--inset-shadow);
+  color: var(--text-main);
   border: none;
-  padding: 12px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-3);
+  font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.45;
   resize: none;
@@ -221,19 +244,28 @@
 .editor-body textarea#codeInput:focus {
   outline: none;
 }
+/* Выделение текста в textarea-фоллбеке — тот же тон, что и в CodeMirror
+   (см. cm-theme.js: selection dark rgba(91,157,255,.45) / light rgba(37,99,235,.30)). */
+.editor-body textarea#codeInput::selection {
+  background: rgba(91, 157, 255, 0.45);
+}
+html[data-theme="light"] .editor-body textarea#codeInput::selection {
+  background: rgba(37, 99, 235, 0.3);
+}
 
 /* ============ CodeMirror host ============ */
 .code-mirror-host {
   flex: 1;
   overflow: hidden;
-  background: #1e1e1e;
+  background: var(--bg-code);
+  box-shadow: var(--inset-shadow);
   position: relative;
 }
 .code-mirror-host .cm-editor {
   height: 100%;
 }
 .code-mirror-host .cm-scroller {
-  padding: 0 4px;
+  padding: 0 var(--sp-1);
 }
 
 #codeInput.cm-hidden {
@@ -246,19 +278,19 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: #1e1e1e;
+  background: var(--bg-code);
   overflow: hidden;
 }
 .image-viewer-toolbar {
-  padding: 6px 10px;
-  background: #252526;
-  border-bottom: 1px solid #333;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 .image-viewer-info {
-  font-family: "Consolas", monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
-  color: #888;
+  color: var(--text-soft);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -271,26 +303,27 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #1e1e1e;
+  background-color: var(--bg-code);
   background-image:
-    linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
-    linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
-    linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+    linear-gradient(45deg, var(--bg-hover) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--bg-hover) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--bg-hover) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--bg-hover) 75%);
   background-size: 20px 20px;
   background-position:
     0 0,
     0 10px,
     10px -10px,
     -10px 0px;
-  padding: 12px;
+  padding: var(--sp-3);
 }
 .image-viewer-body img {
   display: block;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+  box-shadow: var(--shadow-md);
+  border-radius: var(--r-sm);
 }
 
 /* ============ Plugin Preview Panel (общий API для плагинов) ============ */
@@ -301,26 +334,28 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: #252526;
-  border-left: 1px solid #1a1a1a;
+  background: var(--bg-raised);
+  border-left: 1px solid var(--glass-border);
   overflow: hidden;
 }
 .plugin-preview-header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: #1e1e1e;
-  border-bottom: 1px solid #1a1a1a;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-raised);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--glass-border);
   flex-shrink: 0;
 }
 .plugin-preview-title {
   flex: 1;
   font-size: 11px;
-  color: #ccc;
+  color: var(--text-main);
   text-transform: uppercase;
   letter-spacing: 0.4px;
-  font-family: "Segoe UI", sans-serif;
+  font-family: var(--font-ui);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -329,14 +364,14 @@
 .plugin-preview-fullwidth-btn {
   background: transparent;
   border: none;
-  color: #888;
+  color: var(--text-faint);
   cursor: pointer;
   width: 26px;
   height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  border-radius: var(--r-sm);
   flex-shrink: 0;
   transition: background 0.15s, color 0.15s;
 }
@@ -351,8 +386,8 @@
 .plugin-preview-close:hover,
 .plugin-preview-fullwidth-btn:hover,
 .plugin-preview-fullwidth-btn.active {
-  color: #fff;
-  background: #333;
+  color: var(--text-strong);
+  background: var(--bg-hover);
 }
 .plugin-preview-body {
   flex: 1;
@@ -364,18 +399,18 @@
 
 /* Дефолтный error-класс, если плагин не задал свой */
 .plugin-preview-body > .xml-preview-error {
-  color: #f88;
+  color: var(--accent-red);
   font-size: 12px;
   text-align: center;
-  padding: 20px;
-  font-family: "Consolas", monospace;
+  padding: var(--sp-5);
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
 /* ============ Разделитель редактора и предпросмотра ============ */
 .plugin-preview-resizer {
-  width: 5px;
+  width: 6px;
   flex-shrink: 0;
   cursor: col-resize;
   background: transparent;
@@ -390,11 +425,11 @@
   bottom: 0;
   left: 2px;
   width: 1px;
-  background: #1a1a1a;
+  background: var(--border);
 }
 .plugin-preview-resizer:hover,
 body.plugin-preview-resizing .plugin-preview-resizer {
-  background: #0e639c;
+  background: var(--accent-soft-2);
 }
 .plugin-preview-resizer:hover::after,
 body.plugin-preview-resizing .plugin-preview-resizer::after {
@@ -418,10 +453,4 @@ body.plugin-preview-resizing {
   min-width: 0;
   flex: 1 1 auto;
   border-left: none;
-}
-
-/* ============ Светлая тема (разделитель) ============ */
-html[data-theme="light"] .plugin-preview-resizer:hover,
-html[data-theme="light"] body.plugin-preview-resizing .plugin-preview-resizer {
-  background: #0969da;
 }

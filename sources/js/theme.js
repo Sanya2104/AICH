@@ -34,10 +34,13 @@ function _syncWindowChrome(effective) {
     const bg =
       _parseCssColor(bodyStyle.backgroundColor) ||
       (effective === "light"
-        ? { r: 255, g: 255, b: 255, a: 1 }
-        : { r: 30, g: 30, b: 30, a: 1 });
+        ? { r: 237, g: 239, b: 243, a: 1 }
+        : { r: 7, g: 8, b: 11, a: 1 });
     const tbBg = _parseCssColor(topStyle.backgroundColor) || bg;
-    const tbBorder = _parseCssColor(topStyle.borderBottomColor) || tbBg;
+    // Цвет рамки окна = цвет фона приложения (не полупрозрачный white
+    // border-top топбара — он парсился в RGB(255,255,255) и давал белый
+    // бордер вокруг окна в тёмной теме).
+    const tbBorder = bg;
 
     const pref =
       (window.ideSettings && window.ideSettings.theme) || "system";
