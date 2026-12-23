@@ -53,8 +53,9 @@ body.resizing {
   font-style: italic;
 }
 .sidebar-root:not(:empty)::before {
-  content: "📁 ";
-  margin-right: 2px;
+  content: "\eaad";
+  font-family: "tabler-icons" !important;
+  margin-right: 4px;
 }
 
 /* ============ Filter ============ */

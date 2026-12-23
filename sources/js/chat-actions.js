@@ -398,7 +398,7 @@ async function summarizeHistory() {
     }
     const summaryMsg = {
       role: "assistant",
-      content: `<i class="ti ti-package"></i> **Сжатая история** (${toSummarize.length}):\n\n${summaryText}`,
+      content: `📦 **Сжатая история** (${toSummarize.length}):\n\n${summaryText}`,
       timestamp: Date.now(),
       isSummary: true,
     };

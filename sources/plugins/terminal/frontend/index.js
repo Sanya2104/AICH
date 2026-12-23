@@ -188,7 +188,7 @@ function renderTerminalHistory() {
     delBtn.type = "button";
     delBtn.className = "terminal-history-del";
     delBtn.title = "Удалить команду из истории";
-    delBtn.textContent = "✕";
+    delBtn.innerHTML = '<i class="ti ti-x"></i>';
     delBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       deleteTerminalHistoryItem(i);

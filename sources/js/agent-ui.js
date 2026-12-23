@@ -1156,7 +1156,7 @@ function _renderAgentStatusBar() {
   }
 
   const readEl = document.getElementById("asbRead");
-  if (readEl) readEl.textContent = st.active ? `<i class="ti ti-book"></i> ${st.read}` : "";
+  if (readEl) readEl.innerHTML = st.active ? `<i class="ti ti-book"></i> ${st.read}` : "";
 
   const writtenEl = document.getElementById("asbWritten");
   if (writtenEl) writtenEl.innerHTML = st.active ? `<i class="ti ti-pencil"></i> ${st.written}` : "";

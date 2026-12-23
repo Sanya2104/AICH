@@ -310,7 +310,7 @@ async function pingProvidersNow() {
   providersPingInProgress = true;
 
   const btn = document.getElementById("agentStatusRefreshBtn");
-  const prevText = btn ? btn.textContent : "";
+  const prevText = btn ? btn.innerHTML : "";
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = '<i class="ti ti-hourglass"></i>';
@@ -329,7 +329,7 @@ async function pingProvidersNow() {
     providersPingInProgress = false;
     if (btn) {
       btn.disabled = false;
-      btn.textContent = prevText || "↻";
+      btn.innerHTML = prevText || '<i class="ti ti-refresh"></i>';
     }
   }
 }

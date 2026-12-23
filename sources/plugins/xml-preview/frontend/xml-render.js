@@ -115,7 +115,7 @@ function xmlPreviewValue(val) {
     return s.slice(s.lastIndexOf("/") + 1);
   }
   if (s.startsWith("@drawable/") || s.startsWith("@mipmap/")) {
-    return "🖼 " + s.slice(s.lastIndexOf("/") + 1);
+    return "[img] " + s.slice(s.lastIndexOf("/") + 1);
   }
   return s;
 }
@@ -767,7 +767,7 @@ function xmlRenderSimpleView(el, short, style, styleHints) {
     if (!val) return "";
     const v = xmlPreviewValue(val);
     if (v == null || v === "") return "";
-    if (/^\[.+\]$/.test(v) || String(v).startsWith("🖼 ")) {
+    if (/^\[.+\]$/.test(v) || String(v).startsWith("[img] ")) {
       return `<span class="xml-placeholder" title="${xmlEscapeAttr(String(val))}">${xmlEscapeHtml(v)}</span>`;
     }
     return xmlEscapeHtml(String(v));
@@ -811,9 +811,9 @@ function xmlRenderSimpleView(el, short, style, styleHints) {
   ) {
     const c =
       textHtml(textAttr) || `<span class="xml-placeholder">[${short}]</span>`;
-    let marker = "◻";
-    if (short === "RadioButton") marker = "◯";
-    else if (short === "Switch" || short === "SwitchCompat") marker = "⬭";
+    let marker = '<i class="ti ti-square"></i>';
+    if (short === "RadioButton") marker = '<i class="ti ti-circle"></i>';
+    else if (short === "Switch" || short === "SwitchCompat") marker = '<i class="ti ti-square"></i>';
     return `<div class="${viewClass} xml-view-checkable"${styleStr}><span class="xml-bullet">${marker}</span> ${c}</div>`;
   }
 

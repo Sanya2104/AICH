@@ -17,7 +17,7 @@ function drainAgentMessageQueue(ctx) {
   for (const q of window.agentMessageQueue) {
     ctx.history.push({
       role: "user",
-      content: `<i class="ti ti-mail"></i> ДОПОЛНЕНИЕ ОТ ПОЛЬЗОВАТЕЛЯ (получено во время твоей работы; учти в своих дальнейших действиях и планах):\n${q.text}`,
+      content: `📨 ДОПОЛНЕНИЕ ОТ ПОЛЬЗОВАТЕЛЯ (получено во время твоей работы; учти в своих дальнейших действиях и планах):\n${q.text}`,
     });
     if (q.msgRef) {
       q.msgRef.isQueued = false;
@@ -26,7 +26,7 @@ function drainAgentMessageQueue(ctx) {
     }
     if (typeof ctx.updateLog === "function") {
       ctx.updateLog(
-        `<i class="ti ti-mail"></i> Получено доп. сообщение: "${String(q.text).slice(0, 80)}"`,
+        `📨 Получено доп. сообщение: "${String(q.text).slice(0, 80)}"`,
       );
     }
     count++;

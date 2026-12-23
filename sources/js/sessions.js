@@ -137,6 +137,7 @@ function renameSession(id, newName) {
   const s = sessions.find((x) => x.id === id);
   if (!s) return;
   s.name = newName;
+  s.updatedAt = Date.now();
   saveSessions(sessions);
   if (id === currentSessionId && sessionNameEl) {
     sessionNameEl.textContent = newName;

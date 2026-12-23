@@ -85,7 +85,9 @@ export function truncateByChars(messages, maxChars) {
   // system сохраняется целиком, старые сообщения режутся/дропаются первыми.
   const SUFFIX = "\n... [обрезано]";
   const MIN_KEEP = 64; // минимальный осмысленный кусок на сообщение
-  let available = maxChars - systemLen;
+  // БЮДЖЕТ считается от общего лимита maxChars (вместе с system),
+  // иначе итог превышал maxChars и обрезка оказывалась ineffective (413).
+  let available = Math.min(maxChars, systemLen + Math.max(0, maxChars - systemLen)) - systemLen;
   if (available <= SUFFIX.length + MIN_KEEP) {
     // Некуда поставить даже одно сообщение — оставляем только system.
     return systemMsg ? [systemMsg] : [];
@@ -107,7 +109,37 @@ export function truncateByChars(messages, maxChars) {
       content: s.slice(0, Math.max(0, perMsg - SUFFIX.length)) + SUFFIX,
     };
   });
-  return systemMsg ? [systemMsg, ...truncated] : truncated;
+  const out = systemMsg ? [systemMsg, ...truncated] : truncated;
+
+  // ЖЁСТКИЙ CAP: суммарная длина (с system) не должна превышать maxChars.
+  // Если не укладываемся — режем хвост (самые свежие сообщения режем первыми
+  // только после дропа старых) до фактического лимита.
+  const lenOf = (arr) =>
+    arr.reduce((s, m) => s + String(m.content || "").length, 0);
+  let guard = 0;
+  while (lenOf(out) > maxChars && guard++ < 500) {
+    if (!out.length) break;
+    if (out.length === 1 && out[0].role === "system") {
+      // остаётся только system — режем его под лимит
+      const s = String(out[0].content || "");
+      out[0] = {
+        ...out[0],
+        content: s.slice(0, Math.max(0, maxChars - SUFFIX.length)) + SUFFIX,
+      };
+      break;
+    }
+    const lastIdx = out.length - 1;
+    const s = String(out[lastIdx].content || "");
+    if (s.length > SUFFIX.length + MIN_KEEP) {
+      out[lastIdx] = {
+        ...out[lastIdx],
+        content: s.slice(0, Math.max(0, s.length - (lenOf(out) - maxChars))) + SUFFIX,
+      };
+    } else {
+      out.splice(lastIdx, 1);
+    }
+  }
+  return out;
 }
 
 export function emergencyTruncate(

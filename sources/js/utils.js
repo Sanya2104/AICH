@@ -125,9 +125,12 @@
   };
 
   // ─── trimHistory (для агента) ───
-  Utils.TRIM_READ_FILE_HEAD = 2500;
-  Utils.TRIM_RECALL_FILE_HEAD = 2500;
-  Utils.EFFECTIVE_CONTEXT_LIMIT = 60_000;
+  // Лимиты подобраны под провайдера с idle-таймером 60 сек: слишком
+  // большой контекст → модель «думает» > таймаута → цепочка обрывов
+  // «Модель вернула текст вместо JSON» → ложный стоп агента.
+  Utils.TRIM_READ_FILE_HEAD = 1800;
+  Utils.TRIM_RECALL_FILE_HEAD = 1800;
+  Utils.EFFECTIVE_CONTEXT_LIMIT = 45_000;
 
   Utils.trimHistory = function trimHistory(
     history,

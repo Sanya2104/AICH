@@ -66,7 +66,7 @@ function buildPriorAgentContext() {
   }
   if (recentActions.length) {
     const shown = recentActions.slice(-5).join("; ");
-    lines.push(`<i class="ti ti-tool"></i> Последние действия: ${shown}`);
+    lines.push(`🛠 Последние действия: ${shown}`);
   }
 
   if (!lines.length) return "";

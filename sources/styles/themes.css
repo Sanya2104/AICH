@@ -1730,3 +1730,32 @@ html[data-theme="light"] .chat-attach-popover-section {
   color: #6e7781;
   border-top-color: #d0d7de;
 }
+
+/* ─── Поповер прикрепления: контейнер, заголовок, элементы (светлая) ─── */
+html[data-theme="light"] .chat-attach-popover {
+  background: #ffffff;
+  border-color: #d0d7de;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+}
+html[data-theme="light"] .chat-attach-popover-header {
+  border-bottom-color: #d0d7de;
+  color: #57606a;
+}
+html[data-theme="light"] .chat-attach-popover-item {
+  color: #24292f;
+}
+html[data-theme="light"] .chat-attach-popover-item:hover {
+  background: #eaeef2;
+}
+html[data-theme="light"] .chat-attach-popover-item input[type="checkbox"] {
+  accent-color: #0969da;
+}
+html[data-theme="light"] .chat-attach-popover-name {
+  color: #24292f;
+}
+html[data-theme="light"] .chat-attach-popover-path {
+  color: #6e7781;
+}
+html[data-theme="light"] .chat-attach-popover-empty {
+  color: #6e7781;
+}

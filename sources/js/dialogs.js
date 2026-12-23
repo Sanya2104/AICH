@@ -1,4 +1,4 @@
-﻿// sources/js/dialogs.js
+// sources/js/dialogs.js
 // Кастомные модальные окна вместо нативных alert/confirm/prompt.
 // showAlert(message, opts) → Promise<void>
 // showConfirm(message, opts) → Promise<boolean>
@@ -63,7 +63,7 @@ function showAlert(message, options = {}) {
   const text = String(message ?? "");
   const type = options.type || _detectAlertType(text);
   const title = options.title || DIALOG_TITLES[type] || "Уведомление";
-  const icon = options.icon || DIALOG_ICONS[type] || "ℹ️";
+  const icon = options.icon || DIALOG_ICONS[type] || '<i class="ti ti-info-circle"></i>';
   return new Promise((resolve) => {
     _dialogQueue.push({
       kind: "alert",
@@ -82,7 +82,7 @@ function showConfirm(message, options = {}) {
   const text = String(message ?? "");
   const type = options.type || "warning";
   const title = options.title || DIALOG_TITLES[type] || "Подтверждение";
-  const icon = options.icon || DIALOG_ICONS[type] || "❓";
+  const icon = options.icon || DIALOG_ICONS[type] || '<i class="ti ti-help-hexagon"></i>';
   return new Promise((resolve) => {
     _dialogQueue.push({
       kind: "confirm",
@@ -101,7 +101,7 @@ function showPrompt(message, defaultValue = "", options = {}) {
   const text = String(message ?? "");
   const type = options.type || "prompt";
   const title = options.title || DIALOG_TITLES[type] || "Ввод";
-  const icon = options.icon || DIALOG_ICONS[type] || "✏️";
+  const icon = options.icon || DIALOG_ICONS[type] || '<i class="ti ti-pencil"></i>';
   return new Promise((resolve) => {
     _dialogQueue.push({
       kind: "prompt",

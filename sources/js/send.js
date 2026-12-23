@@ -161,9 +161,19 @@ async function runChatRequest(opts) {
   try {
     const common = buildAIPayload({ preferredProvider, thinking });
 
-    // Лимит истории: последние 20 сообщений для экономии токенов
+    // Лимит истории: последние 20 сообщений для экономии токенов.
+    // ВАЖНО: резем по границе turn-групп (предыдущее — user), чтобы не
+    // осиротить agent-action блоки (стартовали бы с чужого TOOL_RESULT).
     const MAX_HISTORY_MESSAGES = 20;
-    const limitedHistory = chatHistory.slice(-MAX_HISTORY_MESSAGES);
+    let histStart = Math.max(0, chatHistory.length - MAX_HISTORY_MESSAGES);
+    while (
+      histStart > 0 &&
+      chatHistory[histStart] &&
+      chatHistory[histStart].role !== "user"
+    ) {
+      histStart--;
+    }
+    const limitedHistory = chatHistory.slice(histStart);
     const historyMessages = limitedHistory
       .filter((m) => m && m.role && !m.isPending)
       .map((m) => ({
@@ -172,13 +182,35 @@ async function runChatRequest(opts) {
         timestamp: m.timestamp,
       }));
 
-    // Тайм-аут stream-ответа (60 сек)
-    const timeoutMs = 60000;
+    // Тайм-аут stream-ответа — режимозависимый + сбрасывается на прогрессе.
+    // Полный анализ идёт минутами: жёсткий 60-сек таймер убивал его раньше.
+    const timeoutBaseMs =
+      mode === "analyze-project-full"
+        ? 1_800_000 // 30 мин — до десятков батчей
+        : mode === "analyze-project"
+          ? 300_000 // 5 мин
+          : 120_000; // ask / regenerate
+    const IDLE_TIMEOUT_MS = Math.min(timeoutBaseMs, 120_000);
+    let timeoutMs = timeoutBaseMs;
+    let timeoutTimer = null;
+    let timedOut = false;
+    const restartTimeout = () => {
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      timeoutTimer = setTimeout(() => {
+        timedOut = true;
+      }, timeoutMs);
+    };
+    restartTimeout();
     const timeoutPromise = new Promise((_, reject) => {
-      setTimeout(
-        () => reject(new Error("Тайм-аут ответа (60 сек)")),
-        timeoutMs,
-      );
+      const poll = setInterval(() => {
+        if (!timedOut) return;
+        clearInterval(poll);
+        reject(
+          new Error(
+            `Тайм-аут ответа (${Math.round(timeoutMs / 1000)} сек без прогресса)`,
+          ),
+        );
+      }, 500);
     });
 
     if (mode === "ask") {
@@ -194,7 +226,13 @@ async function runChatRequest(opts) {
         payload.files = files;
       }
       res = await Promise.race([
-        window.ipcCall(ipcAction, payload, { onProgress }),
+        window.ipcCall(ipcAction, payload, {
+          onProgress: (phase, msg) => {
+            // Любой прогресс = сервер жив: сбрасываем idle-таймер.
+            if (phase && phase !== "stream") restartTimeout();
+            onProgress(phase, msg);
+          },
+        }),
         timeoutPromise,
       ]);
     } else {
@@ -208,14 +246,27 @@ async function runChatRequest(opts) {
             stream: true,
             messages: historyMessages,
           },
-          { onProgress },
+          {
+            onProgress: (phase, msg) => {
+              if (phase && phase !== "stream") restartTimeout();
+              onProgress(phase, msg);
+            },
+          },
         ),
         timeoutPromise,
       ]);
     }
   } catch (e) {
     res = { ok: false, data: e.message || String(e) };
+    // При таймауте отменяем серверную работу — иначе job продолжает жечь
+    // токены после того, как пользователь уже увидел ошибку.
+    if (/Тайм-аут ответа/i.test(String(e && e.message))) {
+      try {
+        window.ipcCall("cancel-analysis").catch(() => {});
+      } catch {}
+    }
   } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
     stopProgressTimer();
     // Стабильность: всегда сбрасываем busy после завершения
     setBusy(false);

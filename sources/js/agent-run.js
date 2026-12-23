@@ -473,25 +473,40 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       );
 
       const trimmedHistory = Utils.trimHistory(ctx.history);
+      // Умеренный reasoning: полный thinking в агент-цикле даёт 60-сек
+      // ответы модели → цепочка обрывов «Модель вернула текст вместо
+      // JSON» и срабатывание MAX_CONSECUTIVE_ERRORS. Thinking включается
+      // только на поздних шагах (после RECON_STEPS) и только если
+      // пользователь включил размышление.
       const stepThinking = isChatTask
         ? false
         : ctx.step <= ctx.RECON_STEPS
           ? false
           : getThinking();
 
-      const res = await window.ipcCall(
-        "agent-step",
-        buildAIPayload({
-          preferredProvider,
-          thinking: stepThinking,
-          disabledProviders: ctx.disabledProviders,
-           providerConfigs: ctx.providerConfigs,
-          root: currentRoot,
-          history: trimmedHistory,
-          task,
-          taskKind,
-        }),
-      );
+      // Прямые IPC-вызовы без Promise.race-таймеров: agent-step имеет
+      // встроенный idle-таймер провайдера; внешний жёсткий таймер только
+      // резал долгие размышления. Если IPC-слой сам отвалится — поймает
+      // catch ниже и превратит в мягкую ошибку (без стопа).
+      let res;
+      try {
+        res = await window.ipcCall(
+          "agent-step",
+          buildAIPayload({
+            preferredProvider,
+            thinking: stepThinking,
+            disabledProviders: ctx.disabledProviders,
+            providerConfigs: ctx.providerConfigs,
+            root: currentRoot,
+            history: trimmedHistory,
+            task,
+            taskKind,
+          }),
+          { timeout: 300_000 },
+        );
+      } catch (ipcErr) {
+        res = { ok: false, data: ipcErr?.message || String(ipcErr) };
+      }
 
       if (!res.ok || !res.data || !res.data.action) {
         stopProgressTimer();
@@ -514,10 +529,16 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           break;
         }
         updateAgentLog(`⚠️ Некорректный ответ (${ctx.consecutiveErrors}/${ctx.MAX_CONSECUTIVE_ERRORS}).`);
+        const quotedMatch = errMsg.match(/Ответ модели:\s*([\s\S]*?)(?:\n\n|$)/);
+        const quoted = quotedMatch ? quotedMatch[1].trim().slice(0, 300) : "";
+        const quotedBlock = quoted
+          ? `\n\nТы написал (первые 300 символов):\n«${quoted}»\n`
+          : "";
         ctx.history.push({
           role: "user",
           content:
-            `⚠️ Ответ не распознан как JSON-действие. Верни РОВНО один валидный JSON-объект: ` +
+            `⚠️ Ответ не распознан как JSON-действие.${quotedBlock}` +
+            `Верни РОВНО один валидный JSON-объект: ` +
             `{"action":"...","...":...}. Твоя задача: "${task}"`,
         });
         if (ctx.step > 0) ctx.step--;
@@ -640,7 +661,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         const p = toolAction.path;
         if (p && /^[A-Za-z]:[\\/]/.test(p)) {
           // Абсолютный путь — вне проекта. Блокируем.
-          updateAgentLog(`<i class="ti ti-folder"></i> Sandbox: путь «${p}» вне проекта — заблокировано.`);
+          updateAgentLog(`📁 Sandbox: путь «${p}» вне проекта — заблокировано.`);
           ctx.history.push({
             role: "user",
             content:
@@ -673,7 +694,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       if (isCriticalSelfEdit(toolAction)) {
         const canProceed = await showConfirm(
           `⚠️ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
-            `• После применения потребуется перезапуск (<i class="ti ti-refresh"></i>)\n\nПродолжить?`,
+            `• После применения потребуется перезапуск (кнопка «Перезапустить»)\n\nПродолжить?`,
           { type: "error", title: "Изменение критичного файла" },
         );
         if (!canProceed) {
@@ -704,16 +725,25 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       }
 
       startProgressTimer("Выполняю");
-      const execRes = await window.ipcCall("agent-execute", {
-        root: currentRoot,
-        toolAction,
-        history: ctx.history.map((m) => ({
-          role: m.role,
-          content:
-            typeof m.content === "string" ? m.content.slice(0, 5000) : "",
-        })),
-        readFragments: Array.from(ctx.readFragments),
-      });
+      let execRes;
+      try {
+        execRes = await window.ipcCall(
+          "agent-execute",
+          {
+            root: currentRoot,
+            toolAction,
+            history: ctx.history.map((m) => ({
+              role: m.role,
+              content:
+                typeof m.content === "string" ? m.content.slice(0, 5000) : "",
+            })),
+            readFragments: Array.from(ctx.readFragments),
+          },
+          { timeout: 300_000 },
+        );
+      } catch (ipcErr) {
+        execRes = { ok: false, data: ipcErr?.message || String(ipcErr) };
+      }
       stopProgressTimer();
 
       if (execRes.ok) {
