@@ -132,12 +132,13 @@ export async function createApp() {
     }
   });
 
-  // devtools включаются ТОЛЬКО под env-флагом AICH_DEVTOOLS=1.
-  const devtoolsEnabled = process.env.AICH_DEVTOOLS === "1";
-  const webview = win.createWebview({
-    url: "about:blank",
-    enableDevtools: devtoolsEnabled,
-  });
+  // devtools
+const devtoolsEnabled = true;
+const webview = win.createWebview({
+  url: "about:blank",
+  enableDevtools: devtoolsEnabled,
+});
+
 
   try {
     webview.setBackgroundColor(bgR, bgG, bgB, 255);

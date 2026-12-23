@@ -290,7 +290,8 @@ function renderAISettings(root) {
     // Бейдж «не настроено» для configurable-модели с пустыми required.
     if (m.configurable && !isConfigurableReady(m.configurable.key)) {
       const warn = document.createElement("span");
-      warn.textContent = "⚙️ не настроено";
+      warn.innerHTML =
+        '<i class="ti ti-settings" aria-hidden="true"></i> не настроено';
       warn.title = "Заполните обязательные поля в настройках модели";
       warn.style.cssText =
         "font-size: 11px; color: #e8b543; margin-right: 8px; white-space: nowrap;";
@@ -300,7 +301,7 @@ function renderAISettings(root) {
     if (m.configurable) {
       const cfgBtn = document.createElement("button");
       cfgBtn.type = "button";
-      cfgBtn.textContent = "⚙️";
+      cfgBtn.innerHTML = '<i class="ti ti-settings" aria-hidden="true"></i>';
       cfgBtn.title = "Настроить модель";
       cfgBtn.style.background = "transparent";
       cfgBtn.style.border = "1px solid rgba(128,128,128,0.4)";
