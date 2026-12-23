@@ -92,7 +92,7 @@ window.AICH.plugins = {
       btn.title = m.name || m.section;
       const icon = document.createElement("span");
       icon.className = "rail-icon";
-      icon.textContent = m.icon || "🔌";
+      icon.innerHTML = m.icon || '<i class="ti ti-plug"></i>';
       const label = document.createElement("span");
       label.className = "rail-label";
       label.textContent = m.label || m.name || m.section;
@@ -622,7 +622,7 @@ window.AICH.plugins = {
 
     const titleSpan = document.createElement("span");
     titleSpan.className = "plugin-preview-title";
-    titleSpan.textContent = title || id;
+    titleSpan.innerHTML = title || id;
 
     const fullBtn = document.createElement("button");
     fullBtn.type = "button";
@@ -675,13 +675,11 @@ window.AICH.plugins = {
       btn.type = "button";
       btn.id = "plugin-panel-btn-" + id;
       btn.dataset.pluginId = _plugin || "";
-      const m = String(title || "").match(/^(\S+)\s+(.+)$/);
-      if (m) {
-        btn.innerHTML = `<span>${Utils.escapeHtml(m[1])}</span> ${Utils.escapeHtml(m[2])}`;
-        btn.title = m[2];
-      } else {
-        btn.textContent = title || id;
-      }
+      // title плагина может содержать HTML-иконку (<i class="ti ti-*"></i>) —
+      // рендерим напрямую; для tooltip используем текстовую часть.
+      const titleStr = String(title || id);
+      btn.innerHTML = titleStr;
+      btn.title = titleStr.replace(/<[^>]*>/g, "").trim();
       btn.style.display = "none";
       if (insertBeforeEl) toolbar.insertBefore(btn, insertBeforeEl);
       else toolbar.appendChild(btn);

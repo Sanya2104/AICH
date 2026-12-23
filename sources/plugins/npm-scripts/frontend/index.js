@@ -233,7 +233,7 @@
     if (stopBtn) {
       stopBtn.style.display = "";
       stopBtn.disabled = false;
-      stopBtn.textContent = "❌ Остановить";
+      stopBtn.innerHTML = '<i class="ti ti-circle-x"></i> Остановить';
     }
     modal.classList.add("open");
     return { modal, outEl, stopBtn };
@@ -366,7 +366,7 @@
     const stopBtn = modal ? modal.querySelector("#npmRunStopBtn") : null;
     if (stopBtn) {
       stopBtn.disabled = true;
-      stopBtn.textContent = "⏳ Остановка...";
+      stopBtn.innerHTML = '<i class="ti ti-hourglass"></i> Остановка...';
     }
     try {
       window.ipcCall("npm-stop-script").catch(() => {});
@@ -378,7 +378,7 @@
         if (stopBtn) {
           stopBtn.style.display = "none";
           stopBtn.disabled = false;
-          stopBtn.textContent = "❌ Остановить";
+          stopBtn.innerHTML = '<i class="ti ti-circle-x"></i> Остановить';
         }
         if (outEl) outEl.textContent += "\n[процесс принудительно отключён]\n";
       }
@@ -516,7 +516,7 @@
 
       paletteCommands: [
         {
-          label: "📦 NPM-скрипты — раскрыть панель",
+          label: '<i class="ti ti-package"></i> NPM-скрипты — раскрыть панель',
           action: () => {
             if (!panelRef) return;
             if (panelRef.classList.contains("collapsed")) {

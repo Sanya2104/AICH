@@ -3,10 +3,10 @@
 // Core (load/save/apply) — в ide-settings-core.js.
 
 const IDE_SETTINGS_SECTIONS = [
-  { id: "main", icon: "⚙️", label: "Основное" },
-  { id: "editor", icon: "📝", label: "Редактор" },
-  { id: "ai", icon: "🤖", label: "ИИ" },
-  { id: "plugins", icon: "🧩", label: "Плагины" },
+  { id: "main", icon: '<i class="ti ti-settings"></i>', label: "Основное" },
+  { id: "editor", icon: '<i class="ti ti-note"></i>', label: "Редактор" },
+  { id: "ai", icon: '<i class="ti ti-robot"></i>', label: "ИИ" },
+  { id: "plugins", icon: '<i class="ti ti-puzzle"></i>', label: "Плагины" },
 ];
 
 const THEME_CARD_ICONS = {
@@ -55,7 +55,7 @@ function renderIdeSettingsMenu() {
       "ide-settings-menu-item" +
       (sec.id === _ideSettingsActiveSection ? " active" : "");
     btn.dataset.sectionId = sec.id;
-    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon || "⚙️"}</span><span class="ide-settings-menu-label">${Utils.escapeHtmlFull(sec.label || sec.id)}</span>`;
+    btn.innerHTML = `<span class="ide-settings-menu-icon">${sec.icon || '<i class="ti ti-settings"></i>'}</span><span class="ide-settings-menu-label">${Utils.escapeHtmlFull(sec.label || sec.id)}</span>`;
     btn.onclick = () => switchIdeSettingsTab(sec.id);
     menuEl.appendChild(btn);
   }
@@ -197,7 +197,7 @@ function renderMainSettings(root) {
   const clearBtn = document.createElement("button");
   clearBtn.type = "button";
   clearBtn.className = "ide-settings-clear-btn";
-  clearBtn.textContent = "🧹 Очистить данные";
+  clearBtn.innerHTML = '<i class="ti ti-brush"></i> Очистить данные';
   clearBtn.onclick = () => clearAppData();
   privacyGroup.appendChild(clearBtn);
   wrap.appendChild(privacyGroup);
@@ -281,7 +281,7 @@ function renderAISettings(root) {
     const left = document.createElement("div");
     left.className = "ide-settings-row-label";
     left.innerHTML =
-      `<span class="ide-settings-row-title">${Utils.escapeHtmlFull(m.name)}</span>` +
+      `<span class="ide-settings-row-title">${m.icon ? m.icon + " " : ""}${Utils.escapeHtmlFull(m.name)}</span>` +
       `<span class="ide-settings-row-hint">${Utils.escapeHtmlFull(m.id)}</span>`;
 
     const right = document.createElement("div");
@@ -457,7 +457,7 @@ function renderPluginsSettings(root) {
     const title = document.createElement("span");
     title.className = "ide-settings-row-title";
     const iconSpan = document.createElement("span");
-    iconSpan.textContent = m.icon || "🔌";
+    iconSpan.innerHTML = m.icon || '<i class="ti ti-plug"></i>';
     iconSpan.style.marginRight = "6px";
     title.appendChild(iconSpan);
     title.appendChild(document.createTextNode(m.name || m.id));

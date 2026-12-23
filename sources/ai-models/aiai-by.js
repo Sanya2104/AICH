@@ -8,7 +8,7 @@ import { defineOpenAIModel } from "../server/ai-compat.js";
 export default defineOpenAIModel({
   id: "aiai",
   name: "AIAI.BY",
-  icon: "🇧🇾",
+  icon: '<i class="ti ti-world"></i>',
   description: "белорусский шлюз к 500+ моделям",
   priority: 0,
   cooldownMs: 30_000,

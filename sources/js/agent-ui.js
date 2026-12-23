@@ -77,38 +77,38 @@ function describeActionCompact(msg) {
   const path = String(a.path || "");
   const base = path ? path.split("/").pop() : "";
 
-  let icon = "🔧";
+  let icon = "tool";
   let verbDone = action;
   let verbRunning = action;
   let verbPending = action;
   let target = base || path;
 
   if (action === "read_file" || action === "recall_file") {
-    icon = "📄";
+    icon = "file-text";
     verbDone = "Прочитал";
     verbRunning = "Читаю";
     verbPending = "Прочитать";
     target = base || path;
   } else if (action === "apply_patch") {
-    icon = "✏️";
+    icon = "pencil";
     verbDone = "Изменил";
     verbRunning = "Изменяю";
     verbPending = "Изменить";
     target = base || path;
   } else if (action === "edit_lines") {
-    icon = "✏️";
+    icon = "pencil";
     verbDone = "Изменил";
     verbRunning = "Изменяю";
     verbPending = "Изменить";
     target = base || path;
   } else if (action === "revert_file") {
-    icon = "↩️";
+    icon = "arrow-back-up";
     verbDone = "Откатил";
     verbRunning = "Откатываю";
     verbPending = "Откатить";
     target = base || path;
   } else if (action === "write_file") {
-    icon = "💾";
+    icon = "device-floppy";
     const created = !!(msg.execMeta && msg.execMeta.created);
     if (created) {
       verbDone = "Создал";
@@ -121,40 +121,40 @@ function describeActionCompact(msg) {
     }
     target = base || path;
   } else if (action === "run_shell") {
-    icon = "⌨️";
+    icon = "keyboard";
     verbDone = "Выполнил";
     verbRunning = "Выполняю";
     verbPending = "Выполнить";
     const cmd = String(a.command || "").trim();
     target = cmd.length > 50 ? cmd.slice(0, 50) + "…" : cmd;
   } else if (action === "grep") {
-    icon = "🔎";
+    icon = "search";
     verbDone = "Искал";
     verbRunning = "Ищу";
     verbPending = "Искать";
     const pat = String(a.pattern || "");
     target = `/${pat}/ в ${a.path || "."}`;
   } else if (action === "find_files") {
-    icon = "🔍";
+    icon = "search";
     verbDone = "Нашёл";
     verbRunning = "Ищу";
     verbPending = "Искать";
     const pat = String(a.pattern || "");
     target = a.path ? `${pat} в ${a.path}` : pat;
   } else if (action === "list_dir") {
-    icon = "📁";
+    icon = "folder";
     verbDone = "Просмотрел";
     verbRunning = "Просматриваю";
     verbPending = "Просмотреть";
     target = a.path || ".";
   } else if (action === "verify_syntax") {
-    icon = "🔬";
+    icon = "microscope";
     verbDone = "Проверил синтаксис";
     verbRunning = "Проверяю синтаксис";
     verbPending = "Проверить синтаксис";
     target = base || path;
   } else if (action === "selftest") {
-    icon = "🧪";
+    icon = "test-pipe";
     verbDone = "Самопроверка";
     verbRunning = "Самопроверка";
     verbPending = "Самопроверка";
@@ -334,7 +334,7 @@ function renderReasoningItem(msg) {
 
   const icon = document.createElement("span");
   icon.className = "al-icon";
-  icon.textContent = "✨";
+  icon.innerHTML = '<i class="ti ti-sparkles"></i>';
 
   const text = document.createElement("span");
   text.className = "al-text";
@@ -392,7 +392,7 @@ function renderActionItem(msg, index) {
 
   const iconEl = document.createElement("span");
   iconEl.className = "al-icon";
-  iconEl.textContent = icon;
+  iconEl.innerHTML = `<i class="ti ti-${icon}"></i>`;
 
   const textEl = document.createElement("span");
   textEl.className = "al-text";
@@ -439,10 +439,10 @@ function renderActionItem(msg, index) {
     actions.className = "agent-card-actions";
     const allow = document.createElement("button");
     allow.className = "allow";
-    allow.textContent = "✓ Разрешить";
+    allow.innerHTML = '<i class="ti ti-circle-check"></i> Разрешить';
     const deny = document.createElement("button");
     deny.className = "deny";
-    deny.textContent = "❌ Отклонить";
+    deny.innerHTML = '<i class="ti ti-circle-x"></i> Отклонить';
     let resolved = false;
     const doResolve = (val) => {
       if (resolved) return;
@@ -623,8 +623,8 @@ function renderAgentTurn(items) {
       : "";
 
   const parts = [];
-  if (refMsg && refMsg.isError) parts.push("⚠️ Ошибка");
-  else parts.push("🤖 AI");
+  if (refMsg && refMsg.isError) parts.push("Ошибка");
+  else parts.push("AI");
   const modelLabel =
     refMsg && (refMsg.model || refMsg.providerName || refMsg.provider);
   if (modelLabel) parts.push(modelLabel);
@@ -636,8 +636,8 @@ function renderAgentTurn(items) {
     finalAssistant.msg.filesUsed.length
   )
     parts.push(finalAssistant.msg.filesUsed.length + " файлов");
-  if (refMsg && refMsg.reasoning) parts.push("🧠");
-  if (refMsg && refMsg.isSummary) parts.push("📦 summary");
+  if (refMsg && refMsg.reasoning) parts.push("размышления");
+  if (refMsg && refMsg.isSummary) parts.push("summary");
 
   const left = document.createElement("span");
   left.className = "meta-left";
@@ -688,7 +688,7 @@ function renderAgentTurn(items) {
             m._thinkingOpen = det.open;
           });
           const sum = document.createElement("summary");
-          sum.textContent = "💭 Размышления";
+          sum.innerHTML = '<i class="ti ti-message-circle"></i> Размышления';
           det.appendChild(sum);
           const tc = document.createElement("div");
           tc.className = "thinking-content";
@@ -725,7 +725,7 @@ function renderAgentTurn(items) {
   ) {
     const fu = document.createElement("div");
     fu.className = "files-used";
-    fu.textContent = "📁 " + finalAssistant.msg.filesUsed.join(", ");
+    fu.innerHTML = '<i class="ti ti-folder"></i> ' + finalAssistant.msg.filesUsed.join(", ");
     el.appendChild(fu);
   }
 
@@ -738,26 +738,26 @@ function renderAgentTurn(items) {
 
       const copyBtn = document.createElement("button");
       copyBtn.className = "msg-action-btn";
-      copyBtn.textContent = "📋 Копировать";
+      copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать';
       copyBtn.title = "Скопировать текст в буфер обмена";
       copyBtn.onclick = async () => {
         try {
           await navigator.clipboard.writeText(fm.content);
-          copyBtn.textContent = "✓";
-          setTimeout(() => (copyBtn.textContent = "📋 Копировать"), 1200);
+          copyBtn.innerHTML = '<i class="ti ti-check"></i>';
+          setTimeout(() => (copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать'), 1200);
         } catch {}
       };
       actions.appendChild(copyBtn);
 
       const regenBtn = document.createElement("button");
       regenBtn.className = "msg-action-btn";
-      regenBtn.textContent = "↻ Регенерировать";
+      regenBtn.innerHTML = '<i class="ti ti-refresh"></i> Регенерировать';
       regenBtn.onclick = () => regenerateMessage(idx);
       actions.appendChild(regenBtn);
 
       const contBtn = document.createElement("button");
       contBtn.className = "msg-action-btn";
-      contBtn.textContent = "⏵ Продолжить";
+      contBtn.innerHTML = '<i class="ti ti-player-play"></i> Продолжить';
       contBtn.onclick = () => continueMessage(idx);
       actions.appendChild(contBtn);
 
@@ -944,7 +944,7 @@ function _renderAgentPlan() {
 
   const head = document.createElement("div");
   head.className = "agent-plan-head";
-  head.textContent = "📋 План";
+  head.innerHTML = '<i class="ti ti-clipboard"></i> План';
   block.appendChild(head);
 
   const list = document.createElement("ol");
@@ -957,7 +957,7 @@ function _renderAgentPlan() {
   const acceptBtn = document.createElement("button");
   acceptBtn.type = "button";
   acceptBtn.className = "agent-plan-accept";
-  acceptBtn.textContent = "✅ Принять план";
+  acceptBtn.innerHTML = '<i class="ti ti-circle-check"></i> Принять план';
   acceptBtn.title = "Агент начнёт выполнять план";
   acceptBtn.onclick = () => {
     try {
@@ -971,7 +971,7 @@ function _renderAgentPlan() {
   const rejectBtn = document.createElement("button");
   rejectBtn.type = "button";
   rejectBtn.className = "agent-plan-reject";
-  rejectBtn.textContent = "❌ Отклонить";
+  rejectBtn.innerHTML = '<i class="ti ti-circle-x"></i> Отклонить';
   rejectBtn.title = "Остановить агента";
   rejectBtn.onclick = () => {
     try {
@@ -990,15 +990,15 @@ function _renderAgentPlan() {
     li.className = "plan-step plan-" + (s.status || "pending");
     const icon =
       s.status === "done"
-        ? "✓"
+        ? "circle-check"
         : s.status === "error" || s.status === "failed"
-          ? "✗"
+          ? "circle-x"
           : s.status === "running" || s.status === "auto" || s.status === "in_progress"
-            ? "▶"
-            : "○";
+            ? "player-play"
+            : "circle";
     const iconEl = document.createElement("span");
     iconEl.className = "plan-step-icon";
-    iconEl.textContent = icon;
+    iconEl.innerHTML = `<i class="ti ti-${icon}"></i>`;
     const textEl = document.createElement("span");
     textEl.className = "plan-step-text";
     textEl.textContent = String(s.text ?? "");
@@ -1143,23 +1143,23 @@ function _renderAgentStatusBar() {
   if (stepsEl) {
     if (st.active) {
       const total = st.total || 0;
-      stepsEl.textContent = `🔄 Ходов: ${st.step}${total > 0 ? " / " + total : ""}`;
+      stepsEl.innerHTML = `<i class="ti ti-refresh"></i> Ходов: ${st.step}${total > 0 ? " / " + total : ""}`;
     } else if (st.requestMode === "ask") {
-      stepsEl.textContent = "💬 Запрос";
+      stepsEl.innerHTML = '<i class="ti ti-message"></i> Запрос';
     } else if (st.requestMode === "analyze") {
-      stepsEl.textContent = "🔬 Анализ";
+      stepsEl.innerHTML = '<i class="ti ti-microscope"></i> Анализ';
     } else if (st.requestMode === "summarize") {
-      stepsEl.textContent = "📦 Сжатие";
+      stepsEl.innerHTML = '<i class="ti ti-package"></i> Сжатие';
     } else {
-      stepsEl.textContent = "🔄 Ходов: 0";
+      stepsEl.innerHTML = '<i class="ti ti-refresh"></i> Ходов: 0';
     }
   }
 
   const readEl = document.getElementById("asbRead");
-  if (readEl) readEl.textContent = st.active ? `📖 ${st.read}` : "";
+  if (readEl) readEl.textContent = st.active ? `<i class="ti ti-book"></i> ${st.read}` : "";
 
   const writtenEl = document.getElementById("asbWritten");
-  if (writtenEl) writtenEl.textContent = st.active ? `✏️ ${st.written}` : "";
+  if (writtenEl) writtenEl.innerHTML = st.active ? `<i class="ti ti-pencil"></i> ${st.written}` : "";
 
   const actionEl = document.getElementById("asbAction");
   if (actionEl) {
@@ -1173,7 +1173,7 @@ function _renderAgentStatusBar() {
     // отдаёт реальный usage). Помечаем «~» — это оценка, не точные данные.
     if (st.active) {
       const tokens = st.read * 800 + st.written * 500;
-      tokensEl.textContent = `🗄 ~${tokens}`;
+      tokensEl.innerHTML = `<i class="ti ti-database"></i> ~${tokens}`;
     } else {
       tokensEl.textContent = "";
     }
@@ -1184,11 +1184,11 @@ function _renderAgentStatusBar() {
     if (st.active) {
       const total = st.total || 0;
       const pct = total > 0 ? Math.round((st.step / total) * 100) : 0;
-      progressEl.textContent = `🕐 ${fmtTime(st.elapsedMs)} · ${pct}%`;
+      progressEl.innerHTML = `<i class="ti ti-clock"></i> ${fmtTime(st.elapsedMs)} · ${pct}%`;
     } else if (st.requestMode) {
-      progressEl.textContent = `🕐 ${fmtTime(st.requestElapsedMs)}`;
+      progressEl.innerHTML = `<i class="ti ti-clock"></i> ${fmtTime(st.requestElapsedMs)}`;
     } else {
-      progressEl.textContent = "🕐 0:00";
+      progressEl.innerHTML = '<i class="ti ti-clock"></i> 0:00';
     }
   }
 }

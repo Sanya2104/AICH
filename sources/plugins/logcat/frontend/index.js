@@ -551,7 +551,7 @@ function renderLogcatSettingsSection(root) {
   const browseBtn = document.createElement("button");
   browseBtn.type = "button";
   browseBtn.className = "ide-settings-inline-btn";
-  browseBtn.textContent = "📁 Обзор…";
+  browseBtn.innerHTML = '<i class="ti ti-folder"></i> Обзор…';
   browseBtn.title = "Выбрать adb.exe / adb";
   browseBtn.onclick = async () => {
     try {
@@ -583,7 +583,7 @@ function renderLogcatSettingsSection(root) {
   const checkBtn = document.createElement("button");
   checkBtn.type = "button";
   checkBtn.className = "ide-settings-inline-btn";
-  checkBtn.textContent = "✓ Проверить";
+  checkBtn.innerHTML = '<i class="ti ti-circle-check"></i> Проверить';
   checkBtn.title =
     "Проверить, что adb запускается, и показать список устройств";
   checkBtn.onclick = async () => {
@@ -622,7 +622,7 @@ function renderLogcatSettingsSection(root) {
   const restartBtn = document.createElement("button");
   restartBtn.type = "button";
   restartBtn.className = "ide-settings-inline-btn";
-  restartBtn.textContent = "🔄 Перезапустить ADB";
+  restartBtn.innerHTML = '<i class="ti ti-refresh"></i> Перезапустить ADB';
   restartBtn.title =
     "Выполнить adb kill-server и adb start-server — перезапуск ADB-сервера";
   restartBtn.onclick = async () => {
@@ -659,7 +659,7 @@ function renderLogcatSettingsSection(root) {
       showAlert("Ошибка: " + (e.message || e), { type: "error" });
     } finally {
       restartBtn.disabled = false;
-      restartBtn.textContent = "🔄 Перезапустить ADB";
+      restartBtn.innerHTML = '<i class="ti ti-refresh"></i> Перезапустить ADB';
     }
   };
 
@@ -700,7 +700,7 @@ if (window.AICH && window.AICH.plugins) {
     },
     paletteCommands: [
       {
-        label: "📋 Logcat",
+        label: '<i class="ti ti-report-analytics"></i> Logcat',
         action: () => {
           if (typeof window.switchSection === "function") {
             window.switchSection("logcat");
@@ -711,7 +711,7 @@ if (window.AICH && window.AICH.plugins) {
     settingsSections: [
       {
         id: "android",
-        icon: "📱",
+        icon: '<i class="ti ti-device-mobile"></i>',
         label: "Android",
         render: renderLogcatSettingsSection,
       },

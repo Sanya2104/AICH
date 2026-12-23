@@ -153,7 +153,7 @@ function enhanceCodeBlocks(container) {
       e.stopPropagation();
       try {
         await navigator.clipboard.writeText(code.textContent);
-        copyBtn.textContent = "✓ Скопировано";
+        copyBtn.innerHTML = '<i class="ti ti-check"></i> Скопировано';
         setTimeout(() => {
           copyBtn.textContent = "Копировать";
         }, 1500);
@@ -167,12 +167,12 @@ function enhanceCodeBlocks(container) {
           ta.select();
           document.execCommand("copy");
           document.body.removeChild(ta);
-          copyBtn.textContent = "✓ Скопировано";
+          copyBtn.innerHTML = '<i class="ti ti-check"></i> Скопировано';
           setTimeout(() => {
             copyBtn.textContent = "Копировать";
           }, 1500);
         } catch {
-          copyBtn.textContent = "✗ Ошибка";
+          copyBtn.innerHTML = '<i class="ti ti-x"></i> Ошибка';
           setTimeout(() => {
             copyBtn.textContent = "Копировать";
           }, 1500);

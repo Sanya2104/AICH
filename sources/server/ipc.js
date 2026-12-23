@@ -597,7 +597,8 @@ registerIpc("get-os-theme", async () => {
 registerIpc("providers-list", async () => {
   return AI_MODELS.map((p) => ({
     id: p.id,
-    name: p.icon ? `${p.icon} ${p.name}` : p.name,
+    name: p.name,
+    icon: p.icon || "",
     description: p.description || "",
     priority: p.priority ?? 1000,
     configurable: p.configurable

@@ -8,7 +8,7 @@ import { defineOpenAIModel } from "../server/ai-compat.js";
 export default defineOpenAIModel({
   id: "claudexia",
   name: "Claudexia",
-  icon: "🔮",
+  icon: '<i class="ti ti-sparkles"></i>',
   description: "шлюз к Claude, GPT и другим моделям",
   priority: 0,
   cooldownMs: 30_000,

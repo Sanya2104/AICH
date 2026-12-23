@@ -23,7 +23,7 @@ function _ensureModal() {
   header.className = "modal-header st-header";
 
   const title = document.createElement("h3");
-  title.textContent = "🧪 Самопроверка AICH";
+  title.innerHTML = '<i class="ti ti-test-pipe"></i> Самопроверка AICH';
   header.appendChild(title);
 
   const summary = document.createElement("span");
@@ -34,7 +34,7 @@ function _ensureModal() {
   const copyBtn = document.createElement("button");
   copyBtn.type = "button";
   copyBtn.id = "selftestCopyBtn";
-  copyBtn.textContent = "📋 Копировать";
+  copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать';
   copyBtn.title = "Скопировать отчёт в буфер обмена";
   header.appendChild(copyBtn);
 
@@ -182,10 +182,10 @@ async function runSelftestUI(only) {
   _stRunning = true;
 
   const btn = document.getElementById("selftestBtn");
-  const origLabel = btn ? btn.textContent : "";
+  const origLabel = btn ? btn.innerHTML : "";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ Проверка…";
+    btn.innerHTML = '<i class="ti ti-loader"></i> Проверка…';
   }
 
   _openModal();
@@ -222,7 +222,7 @@ async function runSelftestUI(only) {
     _stRunning = false;
     if (btn) {
       btn.disabled = false;
-      btn.textContent = origLabel || "🧪 AICH Тест";
+      btn.innerHTML = origLabel || '<i class="ti ti-test-pipe"></i> AICH Тест';
     }
   }
 }
@@ -253,7 +253,7 @@ if (window.AICH && window.AICH.plugins) {
 
     paletteCommands: [
       {
-        label: "🧪 Запустить самопроверку AICH",
+        label: '<i class="ti ti-test-pipe"></i> Запустить самопроверку AICH',
         hint: "Синтаксис, ресурсы, DOM, CSS, fs, npm, git",
         action: () => runSelftestUI(),
       },

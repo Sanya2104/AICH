@@ -33,7 +33,7 @@ function renderSessionsList() {
     actions.className = "session-item-actions";
 
     const renameBtn = document.createElement("button");
-    renameBtn.textContent = "✏️";
+    renameBtn.innerHTML = '<i class="ti ti-pencil"></i>';
     renameBtn.title = "Переименовать";
     renameBtn.onclick = async (e) => {
       e.stopPropagation();
@@ -43,7 +43,7 @@ function renderSessionsList() {
     actions.appendChild(renameBtn);
 
     const delBtn = document.createElement("button");
-    delBtn.textContent = "❌";
+    delBtn.innerHTML = '<i class="ti ti-x"></i>';
     delBtn.title = "Удалить";
     delBtn.onclick = (e) => {
       e.stopPropagation();

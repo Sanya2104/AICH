@@ -1,0 +1,104 @@
+﻿/* Tabler Icons — локальный subset (собран для AICH, оффлайн).
+   Источник: @tabler/icons-webfont (ISC license). */
+@font-face {
+  font-family: "tabler-icons";
+  font-style: normal;
+  font-weight: 400;
+  src: url("fonts/tabler-icons.woff2") format("woff2");
+}
+/* Базовый стиль иконки */
+.ti {
+  font-family: "tabler-icons" !important;
+  speak: never;
+  font-style: normal;
+  font-weight: 400;
+  font-variant: normal;
+  text-transform: none;
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  display: inline-block;
+  vertical-align: -0.125em;
+}
+.ti:before {
+  display: inline-block;
+}
+.ti-player-stop:before{content:"\ed4a"}
+.ti-square:before{content:"\eb2c"}
+.ti-stopwatch:before{content:"\ff9b"}
+.ti-hourglass:before{content:"\ef93"}
+.ti-keyboard:before{content:"\ebd6"}
+.ti-arrow-up:before{content:"\ea25"}
+.ti-arrow-up-right:before{content:"\ea24"}
+.ti-arrow-right:before{content:"\ea1f"}
+.ti-arrow-back-up:before{content:"\eb77"}
+.ti-arrows-horizontal:before{content:"\eb59"}
+.ti-refresh:before{content:"\eb13"}
+.ti-scissors:before{content:"\eb1b"}
+.ti-pencil:before{content:"\eb04"}
+.ti-check:before{content:"\ea5e"}
+.ti-x:before{content:"\eb55"}
+.ti-help-hexagon:before{content:"\f7a8"}
+.ti-circle-check:before{content:"\ea67"}
+.ti-sparkles:before{content:"\f6d7"}
+.ti-circle-x:before{content:"\ea6a"}
+.ti-alert-triangle:before{content:"\ea06"}
+.ti-bolt:before{content:"\ea38"}
+.ti-settings:before{content:"\eb20"}
+.ti-circle:before{content:"\ea6b"}
+.ti-circle-off:before{content:"\ee40"}
+.ti-arrows-maximize:before{content:"\ea28"}
+.ti-hexagon:before{content:"\ec02"}
+.ti-world:before{content:"\eb54"}
+.ti-leaf:before{content:"\ed4f"}
+.ti-target-arrow:before{content:"\f51a"}
+.ti-eye:before{content:"\ea9a"}
+.ti-message:before{content:"\eaef"}
+.ti-message-circle:before{content:"\eaed"}
+.ti-device-laptop:before{content:"\eb64"}
+.ti-device-floppy:before{content:"\eb62"}
+.ti-folder:before{content:"\eaad"}
+.ti-folder-open:before{content:"\faf7"}
+.ti-file-text:before{content:"\eaa2"}
+.ti-clipboard:before{content:"\ea6f"}
+.ti-paperclip:before{content:"\eb02"}
+.ti-ruler-2:before{content:"\eed2"}
+.ti-book:before{content:"\ea39"}
+.ti-note:before{content:"\eb6d"}
+.ti-package:before{content:"\eaff"}
+.ti-mail:before{content:"\eae5"}
+.ti-device-mobile:before{content:"\ea8a"}
+.ti-plug:before{content:"\ebd9"}
+.ti-search:before{content:"\eb1c"}
+.ti-tool:before{content:"\eb40"}
+.ti-microscope:before{content:"\ef64"}
+.ti-clock:before{content:"\ea70"}
+.ti-photo:before{content:"\eb0a"}
+.ti-database:before{content:"\ea88"}
+.ti-trash:before{content:"\eb41"}
+.ti-rocket:before{content:"\ec45"}
+.ti-door:before{content:"\ef4e"}
+.ti-shield:before{content:"\eb24"}
+.ti-robot:before{content:"\f00b"}
+.ti-brain:before{content:"\f59f"}
+.ti-puzzle:before{content:"\eb10"}
+.ti-test-pipe:before{content:"\eb3a"}
+.ti-brush:before{content:"\ebb8"}
+.ti-plus:before{content:"\eb0b"}
+.ti-minus:before{content:"\eaf2"}
+
+/* ─── Дополнительные классы (плагины) ─── */
+.ti-git-branch:before{content:"\eab2"}
+.ti-git-fork:before{content:"\eb8f"}
+.ti-terminal-2:before{content:"\ebef"}
+.ti-code:before{content:"\ea77"}
+.ti-markdown:before{content:"\ec41"}
+.ti-report-analytics:before{content:"\eecb"}
+.ti-file-code:before{content:"\ebd0"}
+.ti-binary:before{content:"\ee08"}
+.ti-player-play:before{content:"\ed46"}
+.ti-loader:before{content:"\eca3"}
+
+.ti-history:before{content:"\ebea"}
+
+.ti-info-circle:before{content:"\eac5"}
+.ti-transfer:before{content:"\fc1f"}

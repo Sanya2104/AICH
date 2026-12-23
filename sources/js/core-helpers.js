@@ -125,7 +125,7 @@ function updateAccessUI() {
   if (sel) {
     sel.dataset.mode = accessMode;
     const icon =
-      accessMode === "read" ? "👓" : accessMode === "sandbox" ? "📁" : "🛡";
+      accessMode === "read" ? "eye" : accessMode === "sandbox" ? "folder" : "shield";
     const text =
       accessMode === "read"
         ? "Только чтение"
@@ -133,7 +133,7 @@ function updateAccessUI() {
           ? "В рабочей среде"
           : "Полный доступ";
     const iconEl = sel.querySelector(".dd-icon");
-    if (iconEl) iconEl.textContent = icon;
+    if (iconEl) iconEl.innerHTML = `<i class="ti ti-${icon}"></i>`;
     const label = sel.querySelector(".dd-label");
     if (label) label.textContent = text;
     sel.querySelectorAll(".dd-item").forEach((item) => {

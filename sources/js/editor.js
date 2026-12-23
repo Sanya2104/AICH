@@ -141,8 +141,12 @@ function updateEditorTitle() {
   const tab = getActiveTab();
   if (tab) {
     const isExternal = !tab.root;
-    editorTitle.textContent =
-      (isExternal ? "📄 " : "") + tab.path + (tab.isDirty ? " *" : "");
+    editorTitle.innerHTML =
+      (isExternal ? '<i class="ti ti-file-text"></i> ' : "") +
+      (typeof Utils !== "undefined" && Utils.escapeHtml
+        ? Utils.escapeHtml(tab.path)
+        : tab.path) +
+      (tab.isDirty ? " *" : "");
     editorTitle.title = tab.path;
     saveBtn.disabled = tab.kind === "image" || !tab.isDirty;
   } else {
@@ -203,9 +207,9 @@ async function saveCurrentFile() {
   if (!tab || !tab.isDirty) return;
   if (tab.kind === "image") return;
   const isExternal = !tab.root;
-  const originalText = "💾 Сохранить";
+  const originalText = '<i class="ti ti-device-floppy"></i> Сохранить';
   saveBtn.disabled = true;
-  saveBtn.textContent = "⏳ Сохранение…";
+  saveBtn.innerHTML = '<i class="ti ti-loader"></i> Сохранение…';
   try {
     const res = isExternal
       ? await window.ipcCall("save-absolute-file", {
@@ -219,16 +223,16 @@ async function saveCurrentFile() {
         });
     if (!res.ok) {
       showAlert("Ошибка: " + res.data);
-      saveBtn.textContent = originalText;
+      saveBtn.innerHTML = originalText;
       saveBtn.disabled = false;
       return;
     }
     tab.content = getEditorValue();
     setDirty(false);
-    saveBtn.textContent = "✓ Сохранено";
+    saveBtn.innerHTML = '<i class="ti ti-check"></i> Сохранено';
     saveBtn.disabled = false;
     setTimeout(() => {
-      saveBtn.textContent = originalText;
+      saveBtn.innerHTML = originalText;
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
 

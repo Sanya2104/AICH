@@ -67,7 +67,7 @@ async function runChatRequest(opts) {
     progressLog: [],
   });
   setBusy(true);
-  startProgressTimer(thinking ? "🧠 Думаю…" : "Запрос…");
+  startProgressTimer(thinking ? "Думаю…" : "Запрос…");
   // Статус-бар: режим запроса (ask / analyze).
   if (typeof setStatusBarRequest === "function") {
     setStatusBarRequest(mode === "ask" ? "ask" : "analyze");
@@ -433,7 +433,7 @@ async function runProjectAnalysis(mode) {
     text ||
     "[" +
       (mode === "full" ? "Полный анализ" : "Быстрый анализ") +
-      (thinking ? " + 🧠" : "") +
+      (thinking ? " + размышление" : "") +
       "]";
 
   chatInputEl.value = "";

@@ -1,4 +1,4 @@
-// sources/js/dialogs.js
+﻿// sources/js/dialogs.js
 // Кастомные модальные окна вместо нативных alert/confirm/prompt.
 // showAlert(message, opts) → Promise<void>
 // showConfirm(message, opts) → Promise<boolean>
@@ -6,12 +6,12 @@
 // Общая очередь: одновременно открыто не более одного окна.
 
 const DIALOG_ICONS = {
-  info: "ℹ️",
-  error: "❌",
-  warning: "⚠️️",
-  success: "✅",
-  question: "❓",
-  prompt: "✏️",
+  info: '<i class="ti ti-info-circle"></i>',
+  error: '<i class="ti ti-circle-x"></i>',
+  warning: '<i class="ti ti-alert-triangle"></i>',
+  success: '<i class="ti ti-circle-check"></i>',
+  question: '<i class="ti ti-help-hexagon"></i>',
+  prompt: '<i class="ti ti-pencil"></i>',
 };
 
 const DIALOG_TITLES = {
@@ -164,7 +164,7 @@ function _runAlert(item) {
   const okBtn = document.getElementById("alertModalOk");
   const copyBtn = document.getElementById("alertModalCopy");
 
-  if (iconEl) iconEl.textContent = item.icon;
+  if (iconEl) iconEl.innerHTML = item.icon;
   if (titleEl) titleEl.textContent = item.title;
   if (textEl) textEl.textContent = item.text;
 
@@ -173,12 +173,12 @@ function _runAlert(item) {
   if (copyBtn) {
     const needCopy = item.text.length > 40;
     copyBtn.style.display = needCopy ? "" : "none";
-    copyBtn.textContent = "📋 Копировать";
+    copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать';
     copyBtn.onclick = async (e) => {
       e.stopPropagation();
       try {
         await navigator.clipboard.writeText(item.text);
-        copyBtn.textContent = "✓ Скопировано";
+        copyBtn.innerHTML = '<i class="ti ti-check"></i> Скопировано';
       } catch {
         try {
           const ta = document.createElement("textarea");
@@ -189,13 +189,13 @@ function _runAlert(item) {
           ta.select();
           document.execCommand("copy");
           document.body.removeChild(ta);
-          copyBtn.textContent = "✓ Скопировано";
+          copyBtn.innerHTML = '<i class="ti ti-check"></i> Скопировано';
         } catch {
-          copyBtn.textContent = "✗ Не удалось";
+          copyBtn.innerHTML = '<i class="ti ti-x"></i> Не удалось';
         }
       }
       setTimeout(() => {
-        if (copyBtn) copyBtn.textContent = "📋 Копировать";
+        if (copyBtn) copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать';
       }, 1400);
     };
   }
@@ -253,7 +253,7 @@ function _runConfirm(item) {
   const okBtn = document.getElementById("confirmModalOk");
   const cancelBtn = document.getElementById("confirmModalCancel");
 
-  if (iconEl) iconEl.textContent = item.icon;
+  if (iconEl) iconEl.innerHTML = item.icon;
   if (titleEl) titleEl.textContent = item.title;
   if (textEl) textEl.textContent = item.text;
   if (okBtn) okBtn.textContent = item.options.okText || "OK";
@@ -319,7 +319,7 @@ function _runPrompt(item) {
   const okBtn = document.getElementById("promptModalOk");
   const cancelBtn = document.getElementById("promptModalCancel");
 
-  if (iconEl) iconEl.textContent = item.icon;
+  if (iconEl) iconEl.innerHTML = item.icon;
   if (titleEl) titleEl.textContent = item.title;
   if (textEl) textEl.textContent = item.text;
   if (inputEl) {

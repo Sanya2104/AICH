@@ -7,7 +7,7 @@ import { defineOpenAIModel } from "../server/ai-compat.js";
 export default defineOpenAIModel({
   id: "freellmapi",
   name: "FreeLLMAPI",
-  icon: "🔀",
+  icon: '<i class="ti ti-transfer"></i>',
   description: "шлюз к внешним провайдерам",
   priority: 0,
   cooldownMs: 30_000,

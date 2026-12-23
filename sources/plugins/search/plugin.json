@@ -2,7 +2,7 @@
   "id": "search",
   "name": "Поиск по проекту",
   "label": "Поиск",
-  "icon": "🔍",
+  "icon": "<i class=\"ti ti-search\"></i>",
   "section": "search",
   "order": 20,
   "description": "Поиск и замена по содержимому файлов проекта (строка / regex / слово целиком)",

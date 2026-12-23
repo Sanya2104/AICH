@@ -80,7 +80,7 @@ function clearGitView() {
   const diffCloseBtn = document.getElementById("gitDiffClose");
   const historyListEl = document.getElementById("gitHistoryList");
 
-  if (branchEl) branchEl.textContent = "🌿 —";
+  if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
   if (filesEl) filesEl.innerHTML = "";
   if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
   if (diffContentEl) {
@@ -172,9 +172,9 @@ async function doGitCommit() {
     return;
   }
 
-  const origText = btn.textContent;
+  const origText = btn.innerHTML;
   btn.disabled = true;
-  btn.textContent = "⏳ Коммит…";
+  btn.innerHTML = '<i class="ti ti-loader"></i> Коммит…';
   try {
     const res = await window.ipcCall("git-commit", {
       root: currentRoot,
@@ -183,18 +183,18 @@ async function doGitCommit() {
     });
     if (!res.ok) {
       btn.disabled = false;
-      btn.textContent = origText;
+      btn.innerHTML = origText;
       showAlert("Ошибка коммита:\n" + res.data);
       return;
     }
     if (msgEl) msgEl.value = "";
     gitSelectedFiles.clear();
     btn.disabled = false;
-    btn.textContent = origText;
+    btn.innerHTML = origText;
     await refreshGit();
   } catch (e) {
     btn.disabled = false;
-    btn.textContent = origText;
+    btn.innerHTML = origText;
     showAlert("Ошибка: " + (e.message || e));
   }
 }
@@ -202,10 +202,10 @@ async function doGitCommit() {
 async function doGitSync() {
   if (!currentRoot) return;
   const btn = document.getElementById("gitSyncBtn");
-  const origText = btn ? btn.textContent : "🔄 Синхронизировать изменения";
+  const origText = btn ? btn.innerHTML : '<i class="ti ti-refresh"></i> Синхронизировать изменения';
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳ Синхронизация…";
+    btn.innerHTML = '<i class="ti ti-loader"></i> Синхронизация…';
   }
   try {
     const res = await window.ipcCall("git-sync", { root: currentRoot });
@@ -232,7 +232,7 @@ async function doGitSync() {
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = origText;
+      btn.innerHTML = origText;
     }
   }
 }
@@ -266,7 +266,7 @@ async function refreshGitBadgeOnly() {
       if (currentSection === "git" && gitStatusCache.isRepo) {
         const branchEl = document.getElementById("gitBranch");
         if (branchEl)
-          branchEl.textContent = "🌿 " + (gitStatusCache.branch || "—");
+          branchEl.innerHTML = '<i class="ti ti-git-branch"></i> ' + (gitStatusCache.branch || "—");
         renderGitFiles();
       }
     }
@@ -292,7 +292,7 @@ async function refreshGit() {
     gitStatusCache = null;
     gitSelectedFiles = new Set();
     gitLastHead = "";
-    if (branchEl) branchEl.textContent = "🌿 —";
+    if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
     filesEl.innerHTML = '<div class="git-empty">Проект не открыт.</div>';
     if (diffContentEl) diffContentEl.innerHTML = "";
     if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
@@ -339,7 +339,7 @@ async function refreshGit() {
     );
 
     if (gitStatusCache.gitAvailable === false) {
-      if (branchEl) branchEl.textContent = "🌿 —";
+      if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
       filesEl.innerHTML =
         '<div class="git-empty">Git не установлен в системе.</div>';
       if (diffContentEl) diffContentEl.innerHTML = "";
@@ -352,7 +352,7 @@ async function refreshGit() {
     }
 
     if (!gitStatusCache.isRepo) {
-      if (branchEl) branchEl.textContent = "🌿 —";
+      if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
       filesEl.innerHTML =
         '<div class="git-empty">Проект не является git-репозиторием.</div>';
       if (diffContentEl) diffContentEl.innerHTML = "";
@@ -364,7 +364,7 @@ async function refreshGit() {
       return;
     }
 
-    if (branchEl) branchEl.textContent = "🌿 " + (gitStatusCache.branch || "—");
+    if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> ' + (gitStatusCache.branch || "—");
     renderGitFiles();
     await loadGitHistory(requestedRoot);
 
@@ -551,7 +551,7 @@ function renderGitFiles() {
     discardBtn.className = "git-file-discard-btn";
     discardBtn.title = "Откатить изменения (вернуть к HEAD / удалить)";
     discardBtn.setAttribute("aria-label", "Откатить изменения");
-    discardBtn.textContent = "↺";
+    discardBtn.innerHTML = '<i class="ti ti-refresh"></i>';
     discardBtn.onclick = (e) => {
       e.stopPropagation();
       discardGitFile(f.path, f.status);
@@ -902,7 +902,7 @@ if (window.AICH && window.AICH.plugins) {
 
     paletteCommands: [
       {
-        label: "🌿 Git — изменения",
+        label: '<i class="ti ti-git-branch"></i> Git — изменения',
         action: () => {
           if (!currentRoot) {
             if (typeof showAlert === "function") {

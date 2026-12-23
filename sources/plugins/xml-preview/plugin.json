@@ -2,7 +2,7 @@
   "id": "xml-preview",
   "name": "XML Preview",
   "label": "XML Preview",
-  "icon": "📐",
+  "icon": "<i class=\"ti ti-code\"></i>",
   "order": 70,
   "description": "Предпросмотр Android XML (VectorDrawable / Layout)",
   "styles": ["frontend/xml-preview.css"],

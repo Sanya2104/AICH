@@ -2,7 +2,7 @@
   "id": "npm-scripts",
   "name": "NPM Scripts",
   "label": "NPM Scripts",
-  "icon": "📦",
+  "icon": "<i class=\"ti ti-package\"></i>",
   "order": 45,
   "description": "Команды из package.json — запуск в один клик",
   "styles": ["frontend/npm-scripts.css"],

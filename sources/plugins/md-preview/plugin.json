@@ -2,7 +2,7 @@
   "id": "md-preview",
   "name": "Markdown Preview",
   "label": "Markdown Preview",
-  "icon": "👓",
+  "icon": "<i class=\"ti ti-markdown\"></i>",
   "order": 71,
   "description": "Предпросмотр Markdown-файлов",
   "styles": ["frontend/md-preview.css"],

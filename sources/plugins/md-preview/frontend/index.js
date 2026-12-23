@@ -66,7 +66,7 @@
 
     _ctrl = window.AICH.plugins.addEditorPreviewPanel({
       id: "md",
-      title: "👓 Markdown Preview",
+      title: '<i class="ti ti-markdown"></i> Markdown Preview',
       isAvailable: isMdPath,
       render: renderBody,
       _plugin: "md-preview",

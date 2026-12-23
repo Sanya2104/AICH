@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
@@ -9,9 +9,10 @@
     <title>AI-помощник по коду</title>
     <link rel="icon" href="sources/images/icon.ico" />
     <link rel="stylesheet" href="sources/styles/atom-one-dark.min.css" />
+    <link rel="stylesheet" href="sources/styles/tabler-icons.css?v=4" />
     <link rel="stylesheet" href="sources/styles/main.css?v=7" />
     <link rel="stylesheet" href="sources/styles/layout.css?v=9" />
-    <link rel="stylesheet" href="sources/styles/sidebar.css?v=8" />
+    <link rel="stylesheet" href="sources/styles/sidebar.css?v=9" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=15" />
     <link rel="stylesheet" href="sources/styles/tabs.css?v=1" />
     <link rel="stylesheet" href="sources/styles/chat.css?v=41" />
@@ -33,10 +34,10 @@
             <button class="menu-trigger">Файл ▾</button>
             <div class="menu-dropdown">
               <button class="menu-item" onclick="pickFolder()">
-                📁 Открыть проект…
+                <i class="ti ti-folder"></i> Открыть проект…
               </button>
               <button class="menu-item" onclick="pickFile()">
-                📄 Открыть файл…
+                <i class="ti ti-file-text"></i> Открыть файл…
               </button>
               <div class="menu-separator"></div>
               <button
@@ -44,14 +45,14 @@
                 id="menuSaveProject"
                 onclick="saveAllOpenFiles()"
               >
-                💾 Сохранить проект
+                <i class="ti ti-device-floppy"></i> Сохранить проект
               </button>
               <div class="menu-separator"></div>
               <button class="menu-item" onclick="closeProject()">
-                ❌ Закрыть проект
+                <i class="ti ti-circle-x"></i> Закрыть проект
               </button>
               <div class="menu-separator"></div>
-              <button class="menu-item" onclick="closeApp()">🚪 Выход</button>
+              <button class="menu-item" onclick="closeApp()"><i class="ti ti-door"></i> Выход</button>
             </div>
           </div>
 
@@ -59,10 +60,10 @@
             <button class="menu-trigger">Справка ▾</button>
             <div class="menu-dropdown">
               <button class="menu-item" onclick="showAbout()">
-                ℹ️ О программе
+                <i class="ti ti-info-circle"></i> О программе
               </button>
               <button class="menu-item" onclick="openCommandPalette()">
-                🫟 Палитра команд (Ctrl+K)
+                <i class="ti ti-sparkles"></i> Палитра команд (Ctrl+K)
               </button>
             </div>
           </div>
@@ -76,14 +77,14 @@
             class="self-edit-indicator"
             style="display: none"
             title="Открыт сам AICH — включён режим self-edit"
-            >🛠️ Self Edit</span
+            ><i class="ti ti-tool"></i> Self Edit</span
           >
           <button
             id="selftestBtn"
             class="btn-selftest"
             title="Самопроверка AICH (синтаксис, ресурсы, DOM, CSS, fs, npm, git)"
           >
-            🧪 AICH Тест
+            <i class="ti ti-test-pipe"></i> AICH Тест
           </button>
           <button
             id="restartBtn"
@@ -92,18 +93,18 @@
             style="display: none"
             title="Перезапустить AICH (применить изменения)"
           >
-            🔄 Перезапустить
+            <i class="ti ti-refresh"></i> Перезапустить
           </button>
           <div class="layout-switcher" id="layoutSwitcher">
             <button class="layout-btn" data-layout="single" title="Одна панель">
-              ⬛
+              <i class="ti ti-square"></i>
             </button>
             <button
               class="layout-btn active"
               data-layout="hsplit"
               title="Две панели бок о бок"
             >
-              ⬛⬛
+              <i class="ti ti-square"></i><i class="ti ti-square"></i>
             </button>
           </div>
         </div>
@@ -112,12 +113,12 @@
       <div class="app-body">
         <nav class="rail" id="rail">
           <button class="rail-btn active" data-section="project" title="Проект">
-            <span class="rail-icon">📁</span>
+            <span class="rail-icon"><i class="ti ti-folder"></i></span>
             <span class="rail-label">Проект</span>
           </button>
 
           <button class="rail-btn" data-section="agent" title="ИИ агент">
-            <span class="rail-icon">🤖</span>
+            <span class="rail-icon"><i class="ti ti-robot"></i></span>
             <span class="rail-label">ИИ</span>
             <span
               class="rail-badge"
@@ -138,7 +139,7 @@
             data-section="settings"
             title="Настройки IDE"
           >
-            <span class="rail-icon">⚙️</span>
+            <span class="rail-icon"><i class="ti ti-settings"></i></span>
             <span class="rail-label">Настройки</span>
           </button>
         </nav>
@@ -163,16 +164,16 @@
                 <span id="fileCount"></span>
                 <span class="spacer"></span>
                 <button onclick="expandAll()" title="Развернуть все папки">
-                  ➕
+                  <i class="ti ti-plus"></i>
                 </button>
                 <button onclick="collapseAll()" title="Свернуть все папки">
-                  ➖
+                  <i class="ti ti-minus"></i>
                 </button>
                 <button
                   onclick="manualRefreshTree()"
                   title="Обновить дерево (перечитать с диска)"
                 >
-                  🔄
+                  <i class="ti ti-refresh"></i>
                 </button>
               </div>
               <ul id="fileList"></ul>
@@ -217,7 +218,7 @@
                     title="Сохранить (Ctrl+S)"
                     disabled
                   >
-                    💾 Сохранить
+                    <i class="ti ti-device-floppy"></i> Сохранить
                   </button>
                   <span class="editor-path" id="editorTitle">Редактор</span>
                   <button
@@ -227,7 +228,7 @@
                     title="Анализ выделенного фрагмента"
                     disabled
                   >
-                    🎯 Анализ
+                    <i class="ti ti-target-arrow"></i> Анализ
                   </button>
                 </div>
               </div>
@@ -303,7 +304,7 @@
                       pingProvidersNow();
                     "
                   >
-                    ↻
+                    <i class="ti ti-refresh"></i>
                   </button>
                 </div>
                 <div class="agent-status-list" id="agentStatusList">
@@ -331,7 +332,7 @@
                       copyAILogs();
                     "
                   >
-                    📋
+                    <i class="ti ti-clipboard"></i>
                   </button>
                   <button
                     class="agent-logs-clear-btn"
@@ -342,7 +343,7 @@
                       clearAILogsUI();
                     "
                   >
-                    🗑️
+                    <i class="ti ti-trash"></i>
                   </button>
                 </div>
                 <div class="agent-logs-list" id="agentLogsList">
@@ -360,7 +361,7 @@
             <div class="agent-chat">
               <div class="agent-chat-header">
                 <span class="agent-chat-title">
-                  💬 <span id="sessionName">Чат</span>
+                  <i class="ti ti-message"></i> <span id="sessionName">Чат</span>
                 </span>
                 <div class="agent-chat-actions">
                   <button
@@ -369,7 +370,7 @@
                     onclick="runProjectAnalysis('quick')"
                     title="Быстрый анализ проекта"
                   >
-                    🚀 Быстрый
+                    <i class="ti ti-rocket"></i> Быстрый
                   </button>
                   <button
                     id="fullBtn"
@@ -377,7 +378,7 @@
                     onclick="runProjectAnalysis('full')"
                     title="Полный анализ всех файлов"
                   >
-                    🔬 Полный
+                    <i class="ti ti-microscope"></i> Полный
                   </button>
                   <div class="toolbar-sep"></div>
                   <button
@@ -385,7 +386,7 @@
                     onclick="summarizeHistory()"
                     title="Сжать историю в summary"
                   >
-                    📦
+                    <i class="ti ti-package"></i>
                   </button>
                   <button
                     class="btn-icon"
@@ -393,14 +394,14 @@
                     onclick="copyFullChatHistory()"
                     title="Скопировать всю историю чата (для отладки)"
                   >
-                    📋
+                    <i class="ti ti-clipboard"></i>
                   </button>
                   <button
                     class="btn-icon"
                     onclick="clearChat()"
                     title="Очистить чат"
                   >
-                    🗑️
+                    <i class="ti ti-trash"></i>
                   </button>
                 </div>
               </div>
@@ -444,7 +445,7 @@
                         aria-haspopup="listbox"
                         aria-expanded="false"
                       >
-                        <span class="dd-icon">🛡</span>
+                        <span class="dd-icon"><i class="ti ti-shield"></i></span>
                         <span class="dd-label">Полный доступ</span>
                         <span class="dd-arrow">▾</span>
                       </button>
@@ -455,7 +456,7 @@
                           data-value="full"
                           role="option"
                         >
-                          🛡 Полный доступ
+                          <i class="ti ti-shield"></i> Полный доступ
                         </button>
                         <button
                           type="button"
@@ -463,7 +464,7 @@
                           data-value="sandbox"
                           role="option"
                         >
-                          📁 В рабочей среде
+                          <i class="ti ti-folder"></i> В рабочей среде
                         </button>
                         <button
                           type="button"
@@ -471,7 +472,7 @@
                           data-value="read"
                           role="option"
                         >
-                          👓 Только чтение
+                          <i class="ti ti-eye"></i> Только чтение
                         </button>
                       </div>
                     </div>
@@ -524,7 +525,7 @@
                       title="Агент сначала строит план и ждёт подтверждения, потом выполняет"
                       aria-pressed="false"
                     >
-                      📋 План
+                      <i class="ti ti-clipboard"></i> План
                     </button>
                     <div
                       id="modelSelect"
@@ -538,7 +539,7 @@
                         aria-haspopup="listbox"
                         aria-expanded="false"
                       >
-                        <span class="dd-label">🤖 Авто (fallback)</span>
+                        <span class="dd-label"><i class="ti ti-robot"></i> Авто (fallback)</span>
                         <span class="dd-arrow">▾</span>
                       </button>
                       <div class="dd-menu" role="listbox">
@@ -546,17 +547,17 @@
                           type="button"
                           class="dd-item"
                           data-value="auto"
-                          data-base="🤖 Авто (fallback)"
+                          data-base="Авто (fallback)"
                           role="option"
                         >
-                          🤖 Авто (fallback)
+                          <i class="ti ti-robot"></i> Авто (fallback)
                         </button>
                       </div>
                     </div>
                     <span class="spacer"></span>
                     <div id="tokenCounter" class="token-counter"></div>
                     <button id="sendBtn" onclick="sendMessage()" title="Отправить (Enter)">
-                      ↑
+                      <i class="ti ti-arrow-up"></i>
                     </button>
                     <button
                       id="cancelBtn"
@@ -565,7 +566,7 @@
                       style="display: none"
                       title="Отменить текущий запрос / остановить агента"
                     >
-                      ⏹
+                      <i class="ti ti-player-stop"></i>
                     </button>
                   </div>
                 </div>
@@ -575,12 +576,12 @@
                      Под блоком ввода, видим всегда. -->
                 <div id="agentStatusBar" class="agent-status-bar">
                   <span class="asb-dot" id="asbDot"></span>
-                  <span class="asb-item" id="asbSteps" title="Ходы агента">🔄 Ходов: 0</span>
-                  <span class="asb-item" id="asbRead" title="Прочитано файлов">📖 0</span>
-                  <span class="asb-item" id="asbWritten" title="Изменено файлов">✏️ 0</span>
+                  <span class="asb-item" id="asbSteps" title="Ходы агента"><i class="ti ti-refresh"></i> Ходов: 0</span>
+                  <span class="asb-item" id="asbRead" title="Прочитано файлов"><i class="ti ti-book"></i> 0</span>
+                  <span class="asb-item" id="asbWritten" title="Изменено файлов"><i class="ti ti-pencil"></i> 0</span>
                   <span class="asb-item" id="asbAction" title="Текущее действие"></span>
-                  <span class="asb-item" id="asbTokens" title="Оценка токенов">🗄 ~0</span>
-                  <span class="asb-item" id="asbProgress" title="Время и прогресс">🕐 0:00</span>
+                  <span class="asb-item" id="asbTokens" title="Оценка токенов"><i class="ti ti-database"></i> ~0</span>
+                  <span class="asb-item" id="asbProgress" title="Время и прогресс"><i class="ti ti-clock"></i> 0:00</span>
                 </div>
               </div>
             </div>
@@ -632,7 +633,7 @@
     >
       <div class="dialog-content">
         <div class="dialog-header">
-          <span class="dialog-icon" id="alertModalIcon">ℹ️</span>
+          <span class="dialog-icon" id="alertModalIcon">ℹ</span>
           <span class="dialog-title" id="alertModalTitle">Уведомление</span>
         </div>
         <div class="dialog-body">
@@ -640,7 +641,7 @@
         </div>
         <div class="dialog-footer">
           <button class="dialog-btn" id="alertModalCopy" type="button">
-            📋 Копировать
+            <i class="ti ti-clipboard"></i> Копировать
           </button>
           <button class="dialog-btn primary" id="alertModalOk" type="button">
             OK
@@ -657,7 +658,7 @@
     >
       <div class="dialog-content">
         <div class="dialog-header">
-          <span class="dialog-icon" id="confirmModalIcon">⚠️️</span>
+          <span class="dialog-icon" id="confirmModalIcon"><i class="ti ti-alert-triangle"></i></span>
           <span class="dialog-title" id="confirmModalTitle">Подтверждение</span>
         </div>
         <div class="dialog-body">
@@ -682,7 +683,7 @@
     >
       <div class="dialog-content">
         <div class="dialog-header">
-          <span class="dialog-icon" id="promptModalIcon">✏️</span>
+          <span class="dialog-icon" id="promptModalIcon"><i class="ti ti-pencil"></i></span>
           <span class="dialog-title" id="promptModalTitle">Ввод</span>
         </div>
         <div class="dialog-body">
@@ -714,35 +715,35 @@
 
     <script src="sources/js/highlight.min.js?v=4"></script>
     <script src="sources/js/utils.js?v=1"></script>
-    <script src="sources/js/plugin-registry.js?v=8"></script>
+    <script src="sources/js/plugin-registry.js?v=11"></script>
     <script src="sources/js/core-dom.js?v=2"></script>
     <script src="sources/js/core-state.js?v=5"></script>
-    <script src="sources/js/core-helpers.js?v=6"></script>
+    <script src="sources/js/core-helpers.js?v=7"></script>
     <script src="sources/js/core-ipc.js?v=2"></script>
-    <script src="sources/js/core-sessions.js?v=2"></script>
+    <script src="sources/js/core-sessions.js?v=3"></script>
     <script src="sources/js/core-storage.js?v=4"></script>
-    <script src="sources/js/dialogs.js?v=2"></script>
-    <script src="sources/js/editor.js?v=24"></script>
+    <script src="sources/js/dialogs.js?v=4"></script>
+    <script src="sources/js/editor.js?v=25"></script>
     <script src="sources/js/editor-tabs.js?v=12"></script>
     <script src="sources/js/file-ops.js?v=2"></script>
-    <script src="sources/js/sidebar.js?v=19"></script>
-    <script src="sources/js/chat-markdown.js?v=1"></script>
-    <script src="sources/js/chat-render.js?v=13"></script>
-    <script src="sources/js/chat-actions.js?v=12"></script>
-    <script src="sources/js/chat.js?v=34"></script>
+    <script src="sources/js/sidebar.js?v=20"></script>
+    <script src="sources/js/chat-markdown.js?v=2"></script>
+    <script src="sources/js/chat-render.js?v=17"></script>
+    <script src="sources/js/chat-actions.js?v=13"></script>
+    <script src="sources/js/chat.js?v=35"></script>
     <script src="sources/js/agent-context.js?v=2"></script>
-    <script src="sources/js/agent-ui.js?v=20"></script>
-    <script src="sources/js/actions.js?v=17"></script>
+    <script src="sources/js/agent-ui.js?v=22"></script>
+    <script src="sources/js/actions.js?v=18"></script>
     <script src="sources/js/agent-run-queue.js?v=1"></script>
     <script src="sources/js/agent-run-guards.js?v=1"></script>
-    <script src="sources/js/agent-run.js?v=40"></script>
-    <script src="sources/js/send.js?v=19"></script>
-    <script src="sources/js/palette.js?v=11"></script>
+    <script src="sources/js/agent-run.js?v=41"></script>
+    <script src="sources/js/send.js?v=20"></script>
+    <script src="sources/js/palette.js?v=12"></script>
     <script src="sources/js/sessions.js?v=8"></script>
-    <script src="sources/js/shortcuts.js?v=24"></script>
+    <script src="sources/js/shortcuts.js?v=27"></script>
     <script src="sources/js/layout.js?v=11"></script>
     <script src="sources/js/ide-settings-core.js?v=7"></script>
-    <script src="sources/js/ide-settings-ui.js?v=4"></script>
+    <script src="sources/js/ide-settings-ui.js?v=5"></script>
     <script src="sources/js/theme.js?v=8"></script>
     <script src="sources/js/boot.js?v=20"></script>
     <script type="module" src="sources/js/editor-codemirror.js?v=13"></script>

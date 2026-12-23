@@ -160,7 +160,7 @@ function _renderPendingBlock(m) {
         m._thinkingOpen = det.open;
       });
       const sum = document.createElement("summary");
-      sum.textContent = "💭 Размышления";
+      sum.innerHTML = '<i class="ti ti-message-circle"></i> Размышления';
       det.appendChild(sum);
       const tc = document.createElement("div");
       tc.className = "thinking-content";
@@ -189,7 +189,7 @@ function _renderPendingBlock(m) {
     });
     const sum = document.createElement("summary");
     sum.className = "progress-log-summary";
-    sum.textContent = `🛠 Выполняется… (${m.progressLog.length} шагов)`;
+    sum.innerHTML = `<i class="ti ti-tool"></i> Выполняется… (${m.progressLog.length} шагов)`;
     det.appendChild(sum);
 
     const list = document.createElement("div");
@@ -214,7 +214,7 @@ function _renderPendingBlock(m) {
       } else {
         const check = document.createElement("span");
         check.className = "check";
-        check.textContent = "✓";
+        check.innerHTML = '<i class="ti ti-check"></i>';
         itemEl.appendChild(check);
       }
       const textEl = document.createElement("span");
@@ -287,7 +287,7 @@ function updatePendingLog(pendingMsg) {
           pendingMsg._thinkingOpen = det.open;
         });
         const sum = document.createElement("summary");
-        sum.textContent = "💭 Размышления";
+        sum.innerHTML = '<i class="ti ti-message-circle"></i> Размышления';
         det.appendChild(sum);
         const tc = document.createElement("div");
         tc.className = "thinking-content";
@@ -525,10 +525,10 @@ function _getUserAttachedFiles(msg) {
 }
 
 const _USER_MODE_LABELS = {
-  chat: "💬 Чат",
-  ask: "❓ Вопрос",
-  plan: "📋 План",
-  agent: "🤖 Агент",
+  chat: "Чат",
+  ask: "Вопрос",
+  plan: "План",
+  agent: "Агент",
 };
 
 function renderMessage(msg, idx) {
@@ -571,14 +571,14 @@ function renderMessage(msg, idx) {
 
     const saveBtn = document.createElement("button");
     saveBtn.className = "msg-action-btn primary";
-    saveBtn.textContent = "💾 Сохранить и отправить";
+    saveBtn.innerHTML = '<i class="ti ti-device-floppy"></i> Сохранить и отправить';
     saveBtn.title = "Ctrl+Enter";
     saveBtn.onclick = () => saveEditedMessage(idx, ta.value);
     actions.appendChild(saveBtn);
 
     const cancelBtnEl = document.createElement("button");
     cancelBtnEl.className = "msg-action-btn";
-    cancelBtnEl.textContent = "❌ Отмена";
+    cancelBtnEl.innerHTML = '<i class="ti ti-x"></i> Отмена';
     cancelBtnEl.title = "Esc";
     cancelBtnEl.onclick = () => cancelEditMessage();
     actions.appendChild(cancelBtnEl);
@@ -602,16 +602,16 @@ function renderMessage(msg, idx) {
   if (msg.role === "assistant" && !msg.isPending) {
     meta.classList.add("meta-top");
     const parts = [];
-    if (msg.isError) parts.push("⚠️ Ошибка");
-    else parts.push("🤖 AI");
+    if (msg.isError) parts.push("Ошибка");
+    else parts.push("AI");
     const modelLabel = msg.model || msg.providerName || msg.provider;
     if (modelLabel) parts.push(modelLabel);
     if (msg.providerName && msg.providerName !== modelLabel)
       parts.push(msg.providerName);
     if (msg.filesUsed && msg.filesUsed.length)
       parts.push(msg.filesUsed.length + " файлов");
-    if (msg.reasoning) parts.push("🧠");
-    if (msg.isSummary) parts.push("📦 summary");
+    if (msg.reasoning) parts.push("размышления");
+    if (msg.isSummary) parts.push("summary");
     const left = document.createElement("span");
     left.className = "meta-left";
     left.textContent = parts.join(" · ");
@@ -622,7 +622,7 @@ function renderMessage(msg, idx) {
     meta.appendChild(right);
   } else {
     const parts = [msg.role === "user" ? "Вы" : "AI"];
-    if (msg.isQueued) parts.push("⏳ в очереди");
+    if (msg.isQueued) parts.push("в очереди");
     if (msg.role === "user" && msg.taskKind) {
       const lbl = _USER_MODE_LABELS[msg.taskKind];
       if (lbl) parts.push(lbl);
@@ -642,7 +642,7 @@ function renderMessage(msg, idx) {
         const chip = document.createElement("span");
         chip.className = "chat-msg-attachment";
         const name = String(p).split(/[\\/]/).pop() || String(p);
-        chip.textContent = "📎 " + name;
+        chip.innerHTML = '<i class="ti ti-paperclip"></i> ' + name;
         chip.title = p;
         attWrap.appendChild(chip);
       }
@@ -661,7 +661,7 @@ function renderMessage(msg, idx) {
       msg._thinkingOpen = details.open;
     });
     const summary = document.createElement("summary");
-    summary.textContent = "💭 Размышления";
+    summary.innerHTML = '<i class="ti ti-message-circle"></i> Размышления';
     details.appendChild(summary);
     const thinkContent = document.createElement("div");
     thinkContent.className = "thinking-content";
@@ -697,9 +697,9 @@ function renderMessage(msg, idx) {
     const summary = document.createElement("summary");
     summary.className = "progress-log-summary";
     const stepCount = msg.progressLog.length;
-    summary.textContent = msg.isPending
-      ? `🛠 Выполняется… (${stepCount} шагов)`
-      : `🛠 История шагов (${stepCount})`;
+    summary.innerHTML = msg.isPending
+      ? `<i class="ti ti-tool"></i> Выполняется… (${stepCount} шагов)`
+      : `<i class="ti ti-tool"></i> История шагов (${stepCount})`;
     logWrap.appendChild(summary);
 
     const listWrap = document.createElement("div");
@@ -729,7 +729,7 @@ function renderMessage(msg, idx) {
       } else {
         const check = document.createElement("span");
         check.className = "check";
-        check.textContent = "✓";
+        check.innerHTML = '<i class="ti ti-check"></i>';
         item.appendChild(check);
       }
 
@@ -748,7 +748,7 @@ function renderMessage(msg, idx) {
   if (msg.filesUsed && msg.filesUsed.length) {
     const fu = document.createElement("div");
     fu.className = "files-used";
-    fu.textContent = "📁 " + msg.filesUsed.join(", ");
+    fu.innerHTML = '<i class="ti ti-folder"></i> ' + msg.filesUsed.join(", ");
     el.appendChild(fu);
   }
 
@@ -758,27 +758,27 @@ function renderMessage(msg, idx) {
 
     const resendBtn = document.createElement("button");
     resendBtn.className = "msg-action-btn";
-    resendBtn.textContent = "↻ Повторить";
+    resendBtn.innerHTML = '<i class="ti ti-refresh"></i> Повторить';
     resendBtn.title = "Отправить этот запрос ещё раз";
     resendBtn.onclick = () => resendUserMessage(idx);
     actions.appendChild(resendBtn);
 
     const copyBtn = document.createElement("button");
     copyBtn.className = "msg-action-btn";
-    copyBtn.textContent = "📋 Копировать";
+    copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать';
     copyBtn.title = "Скопировать текст в буфер обмена";
     copyBtn.onclick = async () => {
       try {
         await navigator.clipboard.writeText(msg.content);
-        copyBtn.textContent = "✓";
-        setTimeout(() => (copyBtn.textContent = "📋 Копировать"), 1200);
+        copyBtn.innerHTML = '<i class="ti ti-check"></i>';
+        setTimeout(() => (copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать'), 1200);
       } catch {}
     };
     actions.appendChild(copyBtn);
 
     const editBtn = document.createElement("button");
     editBtn.className = "msg-action-btn";
-    editBtn.textContent = "✏️ Редактировать";
+    editBtn.innerHTML = '<i class="ti ti-pencil"></i> Редактировать';
     editBtn.title = "Изменить текст и отправить заново";
     editBtn.onclick = () => {
       if (busy) return;
@@ -802,19 +802,19 @@ function renderMessage(msg, idx) {
 
     const copyBtn = document.createElement("button");
     copyBtn.className = "msg-action-btn";
-    copyBtn.textContent = "📋 Копировать";
+    copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать';
     copyBtn.onclick = async () => {
       try {
         await navigator.clipboard.writeText(msg.content);
-        copyBtn.textContent = "✓";
-        setTimeout(() => (copyBtn.textContent = "📋 Копировать"), 1200);
+        copyBtn.innerHTML = '<i class="ti ti-check"></i>';
+        setTimeout(() => (copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать'), 1200);
       } catch {}
     };
     actions.appendChild(copyBtn);
 
     const regenBtn = document.createElement("button");
     regenBtn.className = "msg-action-btn";
-    regenBtn.textContent = "↻ Регенерировать";
+    regenBtn.innerHTML = '<i class="ti ti-refresh"></i> Регенерировать';
     regenBtn.onclick = () => regenerateMessage(idx);
     actions.appendChild(regenBtn);
 

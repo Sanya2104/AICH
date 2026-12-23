@@ -839,7 +839,7 @@ function xmlRenderSimpleView(el, short, style, styleHints) {
       (s) => s.includes("width:") && !s.includes("100%"),
     );
     if (!hasWidth) style.push("width: 24px", "height: 24px");
-    return `<div class="${viewClass} xml-view-image"${styleStr}>🖼<div class="xml-image-label">${xmlEscapeHtml(label)}</div></div>`;
+    return `<div class="${viewClass} xml-view-image"${styleStr}><i class="ti ti-photo"></i><div class="xml-image-label">${xmlEscapeHtml(label)}</div></div>`;
   }
 
   if (short === "ProgressBar" || short === "CircularProgressIndicator") {
@@ -854,7 +854,7 @@ function xmlRenderSimpleView(el, short, style, styleHints) {
     short === "ViewPager2" ||
     short === "NavHostFragment"
   ) {
-    return `<div class="${viewClass}"${styleStr}><div class="xml-placeholder-box">📋 ${xmlEscapeHtml(short)} (данные не загружены)</div></div>`;
+    return `<div class="${viewClass}"${styleStr}><div class="xml-placeholder-box"><i class="ti ti-clipboard"></i> ${xmlEscapeHtml(short)} (данные не загружены)</div></div>`;
   }
 
   if (short === "CardView" || short === "MaterialCardView") {
@@ -897,11 +897,11 @@ function xmlRenderSimpleView(el, short, style, styleHints) {
 
   if (short === "include") {
     const layout = xmlGetAttr(el, "layout") || "";
-    return `<div class="${viewClass}"${styleStr}><div class="xml-placeholder-box">📎 include ${xmlEscapeHtml(layout)}</div></div>`;
+    return `<div class="${viewClass}"${styleStr}><div class="xml-placeholder-box"><i class="ti ti-paperclip"></i> include ${xmlEscapeHtml(layout)}</div></div>`;
   }
   if (short === "fragment") {
     const name = xmlGetAttr(el, "name") || "fragment";
-    return `<div class="${viewClass}"${styleStr}><div class="xml-placeholder-box">🧩 ${xmlEscapeHtml(name)}</div></div>`;
+    return `<div class="${viewClass}"${styleStr}><div class="xml-placeholder-box"><i class="ti ti-puzzle"></i> ${xmlEscapeHtml(name)}</div></div>`;
   }
   if (short === "ViewStub") {
     return `<div class="${viewClass}"${styleStr}><div class="xml-placeholder-box">ViewStub</div></div>`;

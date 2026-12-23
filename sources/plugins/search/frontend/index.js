@@ -172,7 +172,7 @@ function renderSearchResults(results, query) {
 
     const replaceBtn = document.createElement("button");
     replaceBtn.className = "search-result-replace-btn";
-    replaceBtn.textContent = "🔄 Заменить в файле";
+    replaceBtn.innerHTML = '<i class="ti ti-refresh"></i> Заменить в файле';
     replaceBtn.title = "Заменить все вхождения в этом файле";
     replaceBtn.onclick = (e) => {
       e.stopPropagation();
@@ -390,7 +390,7 @@ if (window.AICH && window.AICH.plugins) {
     // Палитра команд
     paletteCommands: [
       {
-        label: "🔍 Поиск по проекту",
+        label: '<i class="ti ti-search"></i> Поиск по проекту',
         hint: "Ctrl+Shift+F",
         action: () => {
           if (!currentRoot) {

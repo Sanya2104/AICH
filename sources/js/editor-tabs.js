@@ -50,7 +50,7 @@ function renderTabBar() {
     if (tab.kind === "image") {
       const img = document.createElement("span");
       img.className = "tab-image-mark";
-      img.textContent = "🖼";
+      img.innerHTML = '<i class="ti ti-photo"></i>';
       el.appendChild(img);
     }
     if (tab.isDirty) {

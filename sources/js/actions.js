@@ -307,7 +307,7 @@ function showAbout() {
       "Десктопный AI-помощник для анализа и редактирования кода.\n" +
       "Работает на Windows через WebView2.\n\n" +
       "© Alex_Kuzmi444, 2026",
-    { title: "О программе", icon: "ℹ️", type: "info" },
+    { title: "О программе", icon: '<i class="ti ti-info-circle"></i>', type: "info" },
   );
 }
 

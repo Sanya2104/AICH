@@ -75,7 +75,7 @@ function _makeAttachmentChip({ path, isActive, isDetached }) {
 
   const label = document.createElement("span");
   label.className = "chat-attach-label";
-  label.textContent = "📎 " + name;
+  label.innerHTML = '<i class="ti ti-paperclip"></i> ' + name;
   label.title = isDetached
     ? `Файл «${path}» откреплён. Кликните, чтобы прикрепить.`
     : `Файл «${path}» прикреплён. Нажмите × чтобы открепить.`;
@@ -215,7 +215,7 @@ function openAttachFilesPopover() {
   const externalBtn = document.createElement("button");
   externalBtn.type = "button";
   externalBtn.className = "chat-attach-action";
-  externalBtn.textContent = "📂 Внешние файлы…";
+  externalBtn.innerHTML = '<i class="ti ti-folder-open"></i> Внешние файлы…';
   externalBtn.title = "Выбрать файлы вне проекта";
   externalBtn.onclick = () => {
     closeAttachFilesPopover();
@@ -229,9 +229,9 @@ function openAttachFilesPopover() {
     activeBtn.type = "button";
     activeBtn.className = "chat-attach-action";
     const isAttached = !isFileDetachedFromChat(activeFile);
-    activeBtn.textContent = isAttached
-      ? "📄 Активный файл (откреплён)"
-      : "📄 Активный файл (прикреплён)";
+    activeBtn.innerHTML = isAttached
+      ? '<i class="ti ti-file-text"></i> Активный файл (откреплён)'
+      : '<i class="ti ti-file-text"></i> Активный файл (прикреплён)';
     activeBtn.title = activeFile;
     activeBtn.onclick = () => {
       if (isFileDetachedFromChat(activeFile)) attachFileToChat(activeFile);
@@ -373,7 +373,7 @@ async function restartApp() {
   } catch (e) {
     showAlert("Ошибка: " + (e.message || e));
     restartBtn.disabled = false;
-    restartBtn.textContent = "🔄 Перезапустить";
+    restartBtn.innerHTML = '<i class="ti ti-refresh"></i> Перезапустить';
   }
 }
 

@@ -222,9 +222,9 @@ function populateModelSelect(providersList) {
       btn.type = "button";
       btn.className = "dd-item";
       btn.dataset.value = "auto";
-      btn.dataset.base = "🤖 Авто (fallback)";
+      btn.dataset.base = "Авто (fallback)";
       btn.setAttribute("role", "option");
-      btn.textContent = "🤖 Авто (fallback)";
+      btn.innerHTML = '<i class="ti ti-robot"></i> Авто (fallback)';
       return btn;
     })();
 
@@ -241,7 +241,8 @@ function populateModelSelect(providersList) {
     item.className = "dd-item";
     item.dataset.value = p.id;
     item.dataset.base = p.name;
-    item.textContent = p.name;
+    // Иконка модели (Tabler <i>) + название; data-base — чистый текст.
+    item.innerHTML = (p.icon ? p.icon + " " : "") + Utils.escapeHtml(p.name);
     item.setAttribute("role", "option");
     if (p.configurable && p.configurable.key) {
       item.dataset.configurable = p.configurable.key;
@@ -312,7 +313,7 @@ async function pingProvidersNow() {
   const prevText = btn ? btn.textContent : "";
   if (btn) {
     btn.disabled = true;
-    btn.textContent = "⏳";
+    btn.innerHTML = '<i class="ti ti-hourglass"></i>';
   }
 
   try {
@@ -356,8 +357,8 @@ function renderAgentStatusList(providers) {
     item.className = "agent-status-item";
     const name = document.createElement("span");
     name.className = "agent-status-name";
-    name.textContent = p.name;
-    name.title = p.name;
+    name.innerHTML = p.name;
+    name.title = p.name.replace(/<[^>]*>/g, "").trim();
     const badge = document.createElement("span");
     badge.className = "status-badge";
     if (p.isActive) {
@@ -500,14 +501,14 @@ function renderAILogs(logs) {
 
     const statusIcon =
       {
-        ok: "✅",
-        error: "❌",
-        timeout: "🕒",
-        empty: "⚪",
-        cooldown: "🔃",
-        network: "🌍",
-        aborted: "🚫",
-      }[log.status] || "❓";
+        ok: "circle-check",
+        error: "circle-x",
+        timeout: "clock",
+        empty: "circle",
+        cooldown: "refresh",
+        network: "world",
+        aborted: "circle-off",
+      }[log.status] || "help-hexagon";
 
     const line1 = document.createElement("div");
     line1.className = "agent-log-line1";
@@ -519,7 +520,7 @@ function renderAILogs(logs) {
 
     const iconEl = document.createElement("span");
     iconEl.className = "agent-log-icon";
-    iconEl.textContent = statusIcon;
+    iconEl.innerHTML = `<i class="ti ti-${statusIcon}"></i>`;
     line1.appendChild(iconEl);
 
     const provEl = document.createElement("span");
@@ -616,7 +617,7 @@ async function copyAILogs() {
     }
     if (btn) {
       const orig = btn.textContent;
-      btn.textContent = "✓";
+      btn.innerHTML = '<i class="ti ti-check"></i>';
       setTimeout(() => (btn.textContent = orig), 1200);
     }
   } catch {}

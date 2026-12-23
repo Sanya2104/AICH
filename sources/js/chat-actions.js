@@ -398,7 +398,7 @@ async function summarizeHistory() {
     }
     const summaryMsg = {
       role: "assistant",
-      content: `📦 **Сжатая история** (${toSummarize.length}):\n\n${summaryText}`,
+      content: `<i class="ti ti-package"></i> **Сжатая история** (${toSummarize.length}):\n\n${summaryText}`,
       timestamp: Date.now(),
       isSummary: true,
     };
@@ -556,7 +556,7 @@ async function copyFullChatHistory() {
   try {
     await navigator.clipboard.writeText(text);
     if (btn) {
-      btn.textContent = "✓";
+      btn.innerHTML = '<i class="ti ti-check"></i>';
       btn.title = "Скопировано в буфер обмена";
       setTimeout(() => {
         btn.textContent = original;
@@ -579,7 +579,7 @@ async function copyFullChatHistory() {
     document.body.removeChild(ta);
     if (ok) {
       if (btn) {
-        btn.textContent = "✓";
+        btn.innerHTML = '<i class="ti ti-check"></i>';
         setTimeout(() => (btn.textContent = original), 1500);
       }
       return;
@@ -599,7 +599,7 @@ async function copyFullChatHistory() {
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 2000);
     if (btn) {
-      btn.textContent = "💾";
+      btn.innerHTML = '<i class="ti ti-device-floppy"></i>';
       setTimeout(() => (btn.textContent = original), 1500);
     }
   } catch (e) {

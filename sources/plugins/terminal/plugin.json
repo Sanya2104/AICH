@@ -2,7 +2,7 @@
   "id": "terminal",
   "name": "Терминал",
   "label": "Терминал",
-  "icon": "💻",
+  "icon": "<i class=\"ti ti-terminal-2\"></i>",
   "section": "terminal",
   "order": 40,
   "description": "Встроенный терминал (запуск shell-команд в корне проекта)",

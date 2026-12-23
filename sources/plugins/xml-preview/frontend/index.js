@@ -81,7 +81,7 @@
 
     _ctrl = window.AICH.plugins.addEditorPreviewPanel({
       id: "xml",
-      title: "📐 XML Preview",
+      title: '<i class="ti ti-code"></i> XML Preview',
       isAvailable: isXmlPath,
       render: renderBody,
       _plugin: "xml-preview",

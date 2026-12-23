@@ -276,67 +276,67 @@ function onTreeContextMenu(e) {
   const hasClipboard = !!clipboardEntry;
 
   if (target.kind === "root") {
-    items.push({ label: "📄 Новый файл", action: () => promptCreateFile("") });
+    items.push({ label: '<i class="ti ti-file-text"></i> Новый файл', action: () => promptCreateFile("") });
     items.push({
-      label: "📁 Новая папка",
+      label: '<i class="ti ti-folder"></i> Новая папка',
       action: () => promptCreateFolder(""),
     });
     if (hasClipboard) {
       items.push({ sep: true });
       items.push({
-        label: `📋 Вставить "${basename(clipboardEntry.path)}"`,
+        label: `<i class="ti ti-clipboard"></i> Вставить "${basename(clipboardEntry.path)}"`,
         action: () => doPaste(""),
       });
     }
   } else if (target.kind === "folder") {
     items.push({
-      label: "📄 Новый файл",
+      label: '<i class="ti ti-file-text"></i> Новый файл',
       action: () => promptCreateFile(target.path),
     });
     items.push({
-      label: "📁 Новая папка",
+      label: '<i class="ti ti-folder"></i> Новая папка',
       action: () => promptCreateFolder(target.path),
     });
     items.push({ sep: true });
     items.push({
-      label: "✏️ Переименовать",
+      label: '<i class="ti ti-pencil"></i> Переименовать',
       action: () => promptRename(target.path, "folder"),
     });
     items.push({
-      label: "📋 Копировать",
+      label: '<i class="ti ti-clipboard"></i> Копировать',
       action: () => doCopy(target.path, "folder"),
     });
     items.push({
-      label: "✂️ Вырезать",
+      label: '<i class="ti ti-scissors"></i> Вырезать',
       action: () => doCut(target.path, "folder"),
     });
     if (hasClipboard) {
       items.push({
-        label: `📋 Вставить "${basename(clipboardEntry.path)}"`,
+        label: `<i class="ti ti-clipboard"></i> Вставить "${basename(clipboardEntry.path)}"`,
         action: () => doPaste(target.path),
       });
     }
     items.push({ sep: true });
     items.push({
-      label: "🗑️ Удалить",
+      label: '<i class="ti ti-trash"></i> Удалить',
       action: () => doDelete(target.path, "folder"),
     });
   } else {
     items.push({
-      label: "✏️ Переименовать",
+      label: '<i class="ti ti-pencil"></i> Переименовать',
       action: () => promptRename(target.path, "file"),
     });
     items.push({
-      label: "📋 Копировать",
+      label: '<i class="ti ti-clipboard"></i> Копировать',
       action: () => doCopy(target.path, "file"),
     });
     items.push({
-      label: "✂️ Вырезать",
+      label: '<i class="ti ti-scissors"></i> Вырезать',
       action: () => doCut(target.path, "file"),
     });
     items.push({ sep: true });
     items.push({
-      label: "🗑️ Удалить",
+      label: '<i class="ti ti-trash"></i> Удалить',
       action: () => doDelete(target.path, "file"),
     });
   }
@@ -351,7 +351,7 @@ function onTreeContextMenu(e) {
     }
     const btn = document.createElement("button");
     btn.className = "tree-context-menu-item";
-    btn.textContent = it.label;
+    btn.innerHTML = it.label;
     btn.onclick = () => {
       hideTreeContextMenu();
       it.action();

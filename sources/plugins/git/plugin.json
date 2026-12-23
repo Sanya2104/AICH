@@ -2,7 +2,7 @@
   "id": "git",
   "name": "Git — изменения",
   "label": "Git",
-  "icon": "🌿",
+  "icon": "<i class=\"ti ti-git-branch\"></i>",
   "section": "git",
   "order": 60,
   "description": "Git-репозиторий: статус, diff, история, коммиты и синхронизация с remote",

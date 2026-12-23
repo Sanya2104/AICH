@@ -456,7 +456,7 @@ if (window.AICH && window.AICH.plugins) {
     },
     paletteCommands: [
       {
-        label: "💻 Терминал",
+        label: '<i class="ti ti-terminal-2"></i> Терминал',
         action: () => {
           if (typeof window.switchSection === "function") {
             window.switchSection("terminal");

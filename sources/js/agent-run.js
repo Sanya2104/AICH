@@ -74,10 +74,10 @@ const _PLAN_RE =
   /(предложи|предложить|спланируй|спланировать|как\s+лучше|варианты|спроектируй|прикинь|посоветуй|какой\s+вариант|что\s+лучше|план\s+решения|подход)/i;
 
 const _TASK_KIND_LABELS = {
-  chat: "💬 Чат",
-  ask: "❓ Вопрос",
-  plan: "📋 План",
-  agent: "🤖 Агент",
+  chat: "Чат",
+  ask: "Вопрос",
+  plan: "План",
+  agent: "Агент",
 };
 
 function _classifyTaskKind(task) {
@@ -553,7 +553,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         // Режим плана: ждём подтверждения пользователя.
         // ставим паузу → цикл ждёт resumePausedAgent() или stopAgent().
         if (ctx.planMode && !ctx.planApproved) {
-          updateAgentLog("📋 План построен. Ожидаю подтверждения…");
+          updateAgentLog("План построен. Ожидаю подтверждения…");
           _agentControl.paused = true;
           _emit({ type: "stopped", reason: "awaiting_plan_approval" }, onEvent);
           
@@ -640,7 +640,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         const p = toolAction.path;
         if (p && /^[A-Za-z]:[\\/]/.test(p)) {
           // Абсолютный путь — вне проекта. Блокируем.
-          updateAgentLog(`📁 Sandbox: путь «${p}» вне проекта — заблокировано.`);
+          updateAgentLog(`<i class="ti ti-folder"></i> Sandbox: путь «${p}» вне проекта — заблокировано.`);
           ctx.history.push({
             role: "user",
             content:
@@ -673,7 +673,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       if (isCriticalSelfEdit(toolAction)) {
         const canProceed = await showConfirm(
           `⚠️ Агент хочет изменить ${toolAction.path} — часть самого AICH.\n\n` +
-            `• После применения потребуется перезапуск (🔄)\n\nПродолжить?`,
+            `• После применения потребуется перезапуск (<i class="ti ti-refresh"></i>)\n\nПродолжить?`,
           { type: "error", title: "Изменение критичного файла" },
         );
         if (!canProceed) {

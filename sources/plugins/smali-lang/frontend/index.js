@@ -390,7 +390,7 @@
     if (typeof window.AICH.plugins.addEditorPreviewPanel === "function") {
       _ctrl = window.AICH.plugins.addEditorPreviewPanel({
         id: "smali-structure",
-        title: "📋 Структура",
+        title: '<i class="ti ti-clipboard"></i> Структура',
         isAvailable: isSmaliPath,
         render: renderBody,
         _plugin: "smali-lang",

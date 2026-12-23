@@ -3,22 +3,34 @@
 
 const paletteState = { items: [], filtered: [], selectedIndex: 0 };
 
+// Экранирование текста для вставки в innerHTML (path и т.п.).
+function _escapeLabel(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+// Извлечение текста из label (без HTML-тегов) — для фильтрации поиска.
+function _labelText(label) {
+  return String(label ?? "").replace(/<[^>]*>/g, "");
+}
+
 function buildPaletteItems() {
   const items = [];
 
   items.push({
     type: "command",
-    label: "📁 Проект",
+    label: '<i class="ti ti-folder"></i> Проект',
     action: () => switchSection("project"),
   });
   items.push({
     type: "command",
-    label: "🤖 ИИ агент",
+    label: '<i class="ti ti-robot"></i> ИИ агент',
     action: () => switchSection("agent"),
   });
   items.push({
     type: "command",
-    label: "⚙️ Настройки IDE",
+    label: '<i class="ti ti-settings"></i> Настройки IDE',
     action: () => switchSection("settings"),
   });
 
@@ -42,44 +54,44 @@ function buildPaletteItems() {
 
   items.push({
     type: "command",
-    label: "📁 Открыть проект",
+    label: '<i class="ti ti-folder"></i> Открыть проект',
     action: () => pickFolder(),
   });
   items.push({
     type: "command",
-    label: "💾 Сохранить проект",
+    label: '<i class="ti ti-device-floppy"></i> Сохранить проект',
     hint: "Ctrl+Shift+S",
     action: () => saveAllOpenFiles(),
   });
 
   items.push({
     type: "command",
-    label: "🚀 Быстрый анализ проекта",
+    label: '<i class="ti ti-rocket"></i> Быстрый анализ проекта',
     action: () => runProjectAnalysis("quick"),
     disabled: !currentRoot,
   });
   items.push({
     type: "command",
-    label: "🔬 Полный анализ проекта",
+    label: '<i class="ti ti-microscope"></i> Полный анализ проекта',
     action: () => runProjectAnalysis("full"),
     disabled: !currentRoot,
   });
   items.push({
     type: "command",
-    label: "📦 Сжать историю",
+    label: '<i class="ti ti-package"></i> Сжать историю',
     action: () => summarizeHistory(),
   });
   items.push({
     type: "command",
-    label: "🗑️ Очистить чат",
+    label: '<i class="ti ti-trash"></i> Очистить чат',
     action: () => clearChat(),
   });
 
   items.push({
     type: "command",
     label: thinkingEnabled
-      ? "🧠 Отключить размышление"
-      : "🧠 Включить размышление",
+      ? '<i class="ti ti-brain"></i> Отключить размышление'
+      : '<i class="ti ti-brain"></i> Включить размышление',
     action: () => {
       thinkingEnabled = !thinkingEnabled;
       if (typeof updateReasoningUI === "function") updateReasoningUI();
@@ -97,7 +109,7 @@ function buildPaletteItems() {
     for (const lvl of ["low", "medium", "high"]) {
       items.push({
         type: "command",
-        label: `🧠 Размышление: ${levelLabels[lvl]}` + (reasoningLevel === lvl ? " (текущий)" : ""),
+        label: `<i class="ti ti-brain"></i> Размышление: ${levelLabels[lvl]}` + (reasoningLevel === lvl ? " (текущий)" : ""),
         disabled: reasoningLevel === lvl,
         action: () => {
           setReasoningLevel(lvl);
@@ -110,9 +122,9 @@ function buildPaletteItems() {
   {
     // Доступ: Полный / Только чтение + Без подтверждений.
     const accessItems = [
-      { label: "🛡 Доступ: Полный", active: accessMode === "full", action: () => setAccessMode("full") },
-      { label: "👓 Доступ: Только чтение", active: accessMode === "read", action: () => setAccessMode("read") },
-      { label: autoApproveEnabled ? "⚡ Подтверждения: выкл" : "✅ Подтверждения: вкл", active: false, action: () => setAutoApprove(!autoApproveEnabled) },
+      { label: '<i class="ti ti-shield"></i> Доступ: Полный', active: accessMode === "full", action: () => setAccessMode("full") },
+      { label: '<i class="ti ti-eye"></i> Доступ: Только чтение', active: accessMode === "read", action: () => setAccessMode("read") },
+      { label: autoApproveEnabled ? '<i class="ti ti-bolt"></i> Подтверждения: выкл' : '<i class="ti ti-circle-check"></i> Подтверждения: вкл', active: false, action: () => setAutoApprove(!autoApproveEnabled) },
     ];
     for (const it of accessItems) {
       items.push({
@@ -130,21 +142,21 @@ function buildPaletteItems() {
   if (selfEdit)
     items.push({
       type: "command",
-      label: "🔄 Перезапустить AICH",
+      label: '<i class="ti ti-refresh"></i> Перезапустить AICH',
       action: () => restartApp(),
     });
 
   if (getActiveFile()) {
     items.push({
       type: "command",
-      label: "💾 Сохранить файл",
+      label: '<i class="ti ti-device-floppy"></i> Сохранить файл',
       hint: "Ctrl+S",
       action: () => saveCurrentFile(),
       disabled: !isDirty(),
     });
     items.push({
       type: "command",
-      label: "❌ Закрыть вкладку",
+      label: '<i class="ti ti-circle-x"></i> Закрыть вкладку',
       hint: "Ctrl+W",
       action: () => closeTab(activeTabIndex),
     });
@@ -154,7 +166,7 @@ function buildPaletteItems() {
     for (const f of currentFiles) {
       items.push({
         type: "file",
-        label: "📄 " + f.path,
+        label: '<i class="ti ti-file-text"></i> ' + _escapeLabel(f.path),
         hint: `${(f.size / 1024).toFixed(0)} KB`,
         action: () => {
           switchSection("project");
@@ -193,7 +205,7 @@ function filterPalette() {
   if (!q) paletteState.filtered = paletteState.items.slice(0, 100);
   else
     paletteState.filtered = paletteState.items
-      .filter((it) => it.label.toLowerCase().includes(q))
+      .filter((it) => _labelText(it.label).toLowerCase().includes(q))
       .slice(0, 100);
   paletteState.selectedIndex = 0;
   renderPaletteList();
@@ -221,7 +233,7 @@ function renderPaletteList() {
     if (item.disabled) el.style.opacity = "0.5";
     const label = document.createElement("span");
     label.className = "pi-label";
-    label.textContent = item.label;
+    label.innerHTML = item.label;
     const hint = document.createElement("span");
     hint.className = "pi-hint";
     hint.textContent = item.hint || "";

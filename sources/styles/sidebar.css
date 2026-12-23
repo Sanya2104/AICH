@@ -64,12 +64,13 @@ body.resizing {
   flex-shrink: 0;
 }
 .sidebar-filter::before {
-  content: "🔍";
+  content: "\eb1c";
+  font-family: "tabler-icons" !important;
   position: absolute;
   left: 9px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 11px;
+  font-size: 13px;
   opacity: 0.5;
   pointer-events: none;
 }

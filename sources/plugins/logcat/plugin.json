@@ -2,7 +2,7 @@
   "id": "logcat",
   "name": "Logcat",
   "label": "Logcat",
-  "icon": "📋",
+  "icon": "<i class=\"ti ti-report-analytics\"></i>",
   "section": "logcat",
   "order": 50,
   "description": "Потоковый просмотр Android logcat через adb",
