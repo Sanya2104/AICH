@@ -143,6 +143,14 @@ window.onCmLoaded = function () {
       if (isCmActive() && tab && tab.kind !== "image" && tab.path) {
         window.cm.instance.setLanguage(tab.path);
       }
+      // Холодный старт: restoreSession открывал файлы до инициализации CM,
+      // прокрутка applyAfterOpen ушла в textarea-fallback — применяем
+      // запомненную позицию уже в CodeMirror.
+      if (typeof window.EditorScrollMemory === "object") {
+        try {
+          window.EditorScrollMemory.applyAfterOpen(getActiveTab());
+        } catch {}
+      }
     } catch {}
   }, 300);
 };

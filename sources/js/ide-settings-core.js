@@ -15,6 +15,7 @@ const DEFAULT_IDE_SETTINGS = {
   editorTabSize: 2,
   editorWordWrap: false,
   editorLineNumbers: true,
+  editorRememberScroll: true,
   agentMaxSteps: 40,
   showReasoning: true,
   disabledProviders: [],

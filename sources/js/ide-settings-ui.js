@@ -228,6 +228,16 @@ function renderEditorSettings(root) {
     ]),
   );
 
+  wrap.appendChild(
+    makeGroup("Открытие файлов", [
+      makeToggleRow(
+        "editorRememberScroll",
+        "Запоминать позицию при закрытии",
+        "При открытии файла прокручивать к строке, где работа была остановлена",
+      ),
+    ]),
+  );
+
   root.appendChild(wrap);
 }
 

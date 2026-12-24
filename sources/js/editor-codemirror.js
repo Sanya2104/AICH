@@ -318,7 +318,48 @@ function createEditor(host, opts = {}) {
       }
       view.focus();
     },
+    // Номер логической строки первой видимой (для запоминания скролла).
+    getTopVisibleLine: () => {
+      try {
+        const block = view.lineBlockAtHeight(
+          Math.max(0, view.scrollDOM.scrollTop),
+        );
+        if (!block) return 0;
+        return view.state.doc.lineAt(block.from).number;
+      } catch {
+        return 0;
+      }
+    },
+    // Прокрутить к строке так, чтобы она стала первой видимой (y:"start").
+    // Курсор НЕ трогаем — в отличие от scrollToLine.
+    scrollToTopLine: (line) => {
+      if (!(line >= 1)) return;
+      const safe = Math.min(line, view.state.doc.lines);
+      const from = view.state.doc.line(safe).from;
+      bridge._programmatic = true;
+      try {
+        view.dispatch({
+          effects: EditorView.scrollIntoView(from, { y: "start" }),
+        });
+      } finally {
+        bridge._programmatic = false;
+      }
+    },
   });
+
+  // Запоминание позиции скролла активного файла (единый store в
+  // editor-scroll-memory.js). Дебаунс внутри recordActive().
+  try {
+    view.scrollDOM.addEventListener(
+      "scroll",
+      () => {
+        try {
+          window.EditorScrollMemory?.recordActive();
+        } catch {}
+      },
+      { passive: true },
+    );
+  } catch {}
 
   return bridge;
 }

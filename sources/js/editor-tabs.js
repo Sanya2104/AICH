@@ -112,6 +112,13 @@ function restoreTabState(index) {
       codeInput.setSelectionRange(tab.cursor || 0, tab.cursor || 0);
     } catch {}
   }
+  // Запомненная позиция скролла (Настройки → Редактор). Накладывается
+  // поверх прокрутки к курсору: приоритет у строки, где работа остановились.
+  if (typeof window.EditorScrollMemory === "object") {
+    try {
+      window.EditorScrollMemory.applyAfterOpen(tab);
+    } catch {}
+  }
   updateEditorTitle();
   renderFileList();
   updateTokenCounter();

@@ -149,6 +149,32 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-24] **Запоминание позиции скролла при открытии файла**:
+  - Новый `sources/js/editor-scroll-memory.js`: единый store позиций
+    (localStorage `aich.editorScroll.v1`, ключ `root::path`, LRU ≤ 300
+    записей). Захват — дебаунс 500 мс по scroll-событиям активной вкладки
+    (CM: `getTopVisibleLine()`; fallback textarea: оценка по scrollTop).
+    Flush синхронно в `beforeunload`. Внешние файлы (root=null) и image-
+    табы не запоминаются. ПРИНЦИП: у вкладки НЕТ своей копии позиции —
+    единственный источник истины store (урок прошлого отката фичи:
+    дубль `tab.line` + localStorage давал рассинхрон).
+  - `editor-codemirror.js`: методы моста `getTopVisibleLine()` /
+    `scrollToTopLine(line)` (y:"start", курсор не трогает) + passive
+    scroll-слушатель на `view.scrollDOM` → `EditorScrollMemory.recordActive()`.
+  - `editor-tabs.js`: в `restoreTabState()` после установки курсора —
+    `EditorScrollMemory.applyAfterOpen(tab)` (двойной rAF — CM6 needs
+    measurement pass after setValue). Приоритет у запомненной строки,
+    курсор восстанавливается как прежде.
+  - `editor.js`: в safety-net onCmLoaded (300 мс) повторный applyAfterOpen —
+    холодный старт: restoreSession открывает файлы до инициализации CM.
+  - Настройки → Редактор → группа «Открытие файлов»: переключатель
+    `editorRememberScroll` (по умолчанию ВКЛ; `DEFAULT_IDE_SETTINGS`).
+    При выключении чтение игнорируется, запись прекращается; данные
+    сохраняются (обратное включение работает сразу).
+  - `index.html`: добавлен скрипт `editor-scroll-memory.js?v=1`; версии
+    подняты: editor v26, editor-tabs v14, ide-settings-core v8,
+    ide-settings-ui v9, editor-codemirror v22.
+
 - [2026-12-22] **Полная переделка агента «как часы» (v2)**:
   - `sources/js/agent-run.js`: переписан ядро цикла на чистый
     resilient-цикл без guard-стопов. Добавлены: события через
