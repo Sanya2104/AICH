@@ -1664,7 +1664,7 @@
   bottom: calc(100% + 6px);
   left: 0;
   min-width: 200px;
-  background: var(--bg-sidebar);
+  background: var(--bg-popover);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   border: 1px solid var(--glass-border);
@@ -1855,7 +1855,7 @@
   max-height: 320px;
   display: flex;
   flex-direction: column;
-  background: var(--bg-sidebar);
+  background: var(--bg-popover);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   border: 1px solid var(--glass-border);

@@ -125,7 +125,7 @@ button {
   display: flex;
 }
 .modal-content {
-  background: var(--bg-sidebar);
+  background: var(--bg-popover);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   border: 1px solid var(--glass-border);

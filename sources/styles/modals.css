@@ -10,7 +10,7 @@
   padding-top: 80px;
 }
 .palette-content {
-  background: var(--bg-sidebar);
+  background: var(--bg-popover);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   border: 1px solid var(--glass-border);
@@ -99,7 +99,7 @@
 }
 
 .dialog-modal .dialog-content {
-  background: var(--bg-sidebar);
+  background: var(--bg-popover);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   border: 1px solid var(--glass-border);

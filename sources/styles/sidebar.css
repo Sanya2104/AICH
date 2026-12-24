@@ -303,7 +303,7 @@ body.resizing {
   z-index: 200;
   min-width: 200px;
   max-width: 320px;
-  background: var(--bg-sidebar);
+  background: var(--bg-popover);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   border: 1px solid var(--glass-border);

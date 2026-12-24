@@ -83,7 +83,7 @@
   left: 0;
   min-width: 240px;
   padding: var(--sp-1);
-  background: var(--bg-sidebar);
+  background: var(--bg-popover);
   backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
   border: 1px solid var(--glass-border);

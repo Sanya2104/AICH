@@ -294,6 +294,9 @@
   font-size: 12px;
   outline: none;
   box-sizing: border-box;
+  /* Высота поля совпадает с высотой кнопок в строке настроек (.ide-settings-inline-btn) */
+  height: 28px;
+  line-height: 1.2;
 }
 .ide-settings-text-input:focus {
   border-color: var(--accent);
@@ -304,7 +307,12 @@
 
 /* Кнопки внутри строк настроек */
 .ide-settings-inline-btn {
-  padding: 5px var(--sp-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 var(--sp-3);
   background: var(--bg-raised);
   color: var(--text-main);
   border: 1px solid var(--border);
