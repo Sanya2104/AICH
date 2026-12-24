@@ -8,8 +8,50 @@ let gitStatusCache = null;
 let gitSelectedPath = null;
 let gitLoading = false;
 let gitHistoryOpen = true;
-let gitSelectedFiles = new Set();
 let gitLastHead = "";
+
+// ─── Очередь коммита: по умолчанию ВСЕ файлы включены; «игнорировать
+// очередь» (ПКМ) исключает файл из коммита до смены проекта. Набор игнора
+// персистентен (localStorage, ключ на проект). ───
+let gitIgnoredFiles = new Set();
+let _gitIgnoredLoadedFor = null;
+
+function _gitIgnoredKey() {
+  return "aich.gitIgnored.v1::" + String(currentRoot || "");
+}
+function _ensureGitIgnored() {
+  const key = _gitIgnoredKey();
+  if (_gitIgnoredLoadedFor === key) return;
+  _gitIgnoredLoadedFor = key;
+  try {
+    const raw = localStorage.getItem(key);
+    const arr = raw ? JSON.parse(raw) : [];
+    gitIgnoredFiles = new Set(Array.isArray(arr) ? arr.filter((p) => typeof p === "string") : []);
+  } catch {
+    gitIgnoredFiles = new Set();
+  }
+}
+function _persistGitIgnored() {
+  try {
+    localStorage.setItem(_gitIgnoredKey(), JSON.stringify([...gitIgnoredFiles]));
+  } catch {}
+}
+// Убрать из игнора пути, которых больше нет в статусе (закоммичены/пропали).
+function _pruneGitIgnored(validPaths) {
+  let changed = false;
+  for (const p of [...gitIgnoredFiles]) {
+    if (!validPaths.has(p)) {
+      gitIgnoredFiles.delete(p);
+      changed = true;
+    }
+  }
+  if (changed) _persistGitIgnored();
+}
+// Пути файлов, попадающих в следующий коммит (все минус игнорируемые).
+function gitCommitQueuePaths() {
+  const files = gitStatusCache && Array.isArray(gitStatusCache.files) ? gitStatusCache.files : [];
+  return files.filter((f) => !gitIgnoredFiles.has(f.path)).map((f) => f.path);
+}
 
 function _gitSyncedKey() {
   return "aich.gitSyncedHead.v1::" + String(currentRoot || "");
@@ -193,8 +235,11 @@ window.refreshEditorGitMarkers = refreshEditorGitMarkers;
 function clearGitView() {
   gitStatusCache = null;
   gitSelectedPath = null;
-  gitSelectedFiles = new Set();
   gitLastHead = "";
+  _gitIgnoredLoadedFor = null;
+  try {
+    hideGitFileContextMenu();
+  } catch {}
   _clearEditorGitMarkers();
   try {
     window._gitClearModified?.();
@@ -259,29 +304,25 @@ function renderGitCommitSection() {
   section.style.display = hasChanges || showSync ? "" : "none";
 
   updateCommitButtonState();
-  updateCommitSelectAllLabel();
 }
 
 function updateCommitButtonState() {
   const msgEl = document.getElementById("gitCommitMessage");
   const btn = document.getElementById("gitCommitBtn");
   const countEl = document.getElementById("gitCommitCount");
-  if (!btn) return;
-  const msg = msgEl ? msgEl.value.trim() : "";
-  const n = gitSelectedFiles.size;
-  if (countEl) {
-    const total = gitStatusCache?.files?.length || 0;
-    countEl.textContent = n > 0 ? `${n} из ${total}` : "";
+  const files = gitStatusCache?.files || [];
+  const total = files.length;
+  let queued = 0;
+  for (const f of files) {
+    if (!gitIgnoredFiles.has(f.path)) queued++;
   }
-  btn.disabled = !msg || n === 0;
-}
-
-function updateCommitSelectAllLabel() {
-  const btn = document.getElementById("gitCommitSelectAll");
-  if (!btn) return;
-  const total = gitStatusCache?.files?.length || 0;
-  const all = total > 0 && gitSelectedFiles.size === total;
-  btn.textContent = all ? "Снять все" : "Все";
+  const ignored = total - queued;
+  if (countEl) {
+    // В шапке поля коммита: сколько файлов в очереди / сколько пропущено.
+    countEl.textContent = ignored > 0 ? `${queued} / ${ignored}` : String(queued);
+    countEl.title = `В очереди коммита: ${queued}, игнорируется: ${ignored}`;
+  }
+  if (btn) btn.disabled = !msgEl || !msgEl.value.trim() || queued === 0;
 }
 
 async function doGitCommit() {
@@ -289,13 +330,16 @@ async function doGitCommit() {
   const msgEl = document.getElementById("gitCommitMessage");
   const btn = document.getElementById("gitCommitBtn");
   const msg = (msgEl ? msgEl.value : "").trim();
-  const paths = [...gitSelectedFiles];
+  // В коммит попадают все файлы списка, кроме игнорируемых (ПКМ → «Игнорировать очередь»).
+  const paths = gitCommitQueuePaths();
   if (!msg) {
     showAlert("Введите сообщение коммита.");
     return;
   }
   if (!paths.length) {
-    showAlert("Выберите файлы для коммита (чекбоксы в списке слева).");
+    showAlert(
+      "Все файлы исключены из коммита.\n\nВерните их в очередь через контекстное меню (ПКМ по файлу).",
+    );
     return;
   }
 
@@ -315,7 +359,6 @@ async function doGitCommit() {
       return;
     }
     if (msgEl) msgEl.value = "";
-    gitSelectedFiles.clear();
     btn.disabled = false;
     btn.innerHTML = origText;
     await refreshGit();
@@ -364,30 +407,19 @@ async function doGitSync() {
   }
 }
 
-function toggleSelectAllGitFiles() {
-  const files = gitStatusCache?.files || [];
-  if (!files.length) return;
-  if (gitSelectedFiles.size === files.length) {
-    gitSelectedFiles = new Set();
-  } else {
-    gitSelectedFiles = new Set(files.map((f) => f.path));
-  }
-  renderGitFiles();
-}
-
 async function refreshGitBadgeOnly() {
   if (!currentRoot || gitLoading) return;
   try {
     const res = await window.ipcCall("git-status", { root: currentRoot });
     if (res.ok && res.data) {
       gitStatusCache = res.data;
-      const validPaths = new Set(
-        Array.isArray(gitStatusCache.files)
-          ? gitStatusCache.files.map((f) => f.path)
-          : [],
-      );
-      gitSelectedFiles = new Set(
-        [...gitSelectedFiles].filter((p) => validPaths.has(p)),
+      _ensureGitIgnored();
+      _pruneGitIgnored(
+        new Set(
+          Array.isArray(gitStatusCache.files)
+            ? gitStatusCache.files.map((f) => f.path)
+            : [],
+        ),
       );
       updateGitBadge();
       syncGitTreeHighlight();
@@ -415,10 +447,10 @@ async function refreshGit() {
   if (!filesEl) return;
 
   const requestedRoot = currentRoot;
+  _ensureGitIgnored();
 
   if (!requestedRoot) {
     gitStatusCache = null;
-    gitSelectedFiles = new Set();
     gitLastHead = "";
     syncGitTreeHighlight();
     if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
@@ -447,7 +479,6 @@ async function refreshGit() {
       if (historyListEl) historyListEl.innerHTML = "";
       gitStatusCache = null;
       gitSelectedPath = null;
-      gitSelectedFiles = new Set();
       syncGitTreeHighlight();
       if (diffCloseBtn) diffCloseBtn.style.display = "none";
   if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
@@ -466,10 +497,8 @@ async function refreshGit() {
     gitStatusCache = res.data;
     if (!Array.isArray(gitStatusCache.files)) gitStatusCache.files = [];
 
-    const validPaths = new Set(gitStatusCache.files.map((f) => f.path));
-    gitSelectedFiles = new Set(
-      [...gitSelectedFiles].filter((p) => validPaths.has(p)),
-    );
+    // Очередь коммита: игнорируемые файлы, пропавшие из статуса, чистим.
+    _pruneGitIgnored(new Set(gitStatusCache.files.map((f) => f.path)));
     // Жёлтая подсветка изменённых файлов в дереве проекта.
     syncGitTreeHighlight();
 
@@ -525,7 +554,6 @@ async function refreshGit() {
       filesEl.innerHTML = `<div class="git-empty git-error">Ошибка: ${Utils.escapeHtml(String(e.message || e))}</div>`;
       gitStatusCache = null;
       gitSelectedPath = null;
-      gitSelectedFiles = new Set();
     }
   } finally {
     if (currentRoot === requestedRoot) {
@@ -647,27 +675,17 @@ function renderGitFiles() {
   });
 
   for (const f of sorted) {
+    const ignored = gitIgnoredFiles.has(f.path);
     const item = document.createElement("div");
     item.className =
-      "git-file-item" + (f.path === gitSelectedPath ? " selected" : "");
+      "git-file-item" +
+      (f.path === gitSelectedPath ? " selected" : "") +
+      (ignored ? " git-file-ignored" : "");
     item.dataset.path = f.path;
-
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.className = "git-file-checkbox";
-    cb.checked = gitSelectedFiles.has(f.path);
-    cb.title = "Выбрать файл для коммита";
-    cb.onclick = (e) => e.stopPropagation();
-    cb.onchange = () => {
-      if (cb.checked) gitSelectedFiles.add(f.path);
-      else gitSelectedFiles.delete(f.path);
-      updateCommitButtonState();
-      updateCommitSelectAllLabel();
-    };
-    item.appendChild(cb);
+    item.title = f.path;
 
     // Иконка типа файла (плагин file-icons): badgeFor вернёт {icon} если
-    // плагин включён, иначе дефолтный бейдж. Рендерим иконку перед статусом.
+    // плагин включён, иначе дефолтный бейдж.
     const fBadge =
       typeof badgeFor === "function" ? badgeFor(f.path) : { cls: "other", label: "·" };
     const fIcon = document.createElement("span");
@@ -676,15 +694,30 @@ function renderGitFiles() {
     else fIcon.textContent = fBadge.label;
     item.appendChild(fIcon);
 
-    const st = document.createElement("span");
-    st.className = "git-file-status git-status-" + f.status;
-    st.textContent = f.status === "?" ? "?" : f.status;
-
+    // Имя файла (без пути) — основной текст строки.
+    const sepIdx = f.path.lastIndexOf("/");
+    const baseName = sepIdx >= 0 ? f.path.slice(sepIdx + 1) : f.path;
+    const dirPart = sepIdx >= 0 ? f.path.slice(0, sepIdx) : "";
     const name = document.createElement("span");
-    name.className = "git-file-path";
-    name.textContent = f.path;
-    name.title = f.path;
+    name.className = "git-file-name";
+    name.textContent = baseName;
+    item.appendChild(name);
 
+    // Путь до директории — после имени, приглушённо. Файлы без директории
+    // получают растягивающийся спейсер, чтобы статистика и буква действия
+    // всегда были прижаты к правому краю строки.
+    if (dirPart) {
+      const dir = document.createElement("span");
+      dir.className = "git-file-dir";
+      dir.textContent = dirPart;
+      item.appendChild(dir);
+    } else {
+      const spacer = document.createElement("span");
+      spacer.className = "git-file-spacer";
+      item.appendChild(spacer);
+    }
+
+    // Цифры добавленных/удалённых строк.
     const stat = document.createElement("span");
     stat.className = "git-file-stat";
     const add = Number(f.additions) || 0;
@@ -692,30 +725,116 @@ function renderGitFiles() {
     if (add || del) {
       stat.innerHTML = `<span class="add">+${add}</span> <span class="del">−${del}</span>`;
     }
-
-    item.appendChild(st);
-    item.appendChild(name);
     item.appendChild(stat);
 
-    // Кнопка отката: справа от строки файла.
+    // Буква действия с файлом (справа).
+    const st = document.createElement("span");
+    st.className = "git-file-status git-status-" + f.status;
+    st.textContent = f.status === "?" ? "?" : f.status;
+    st.title = "Действие с файлом";
+    item.appendChild(st);
 
-    const discardBtn = document.createElement("button");
-    discardBtn.type = "button";
-    discardBtn.className = "git-file-discard-btn";
-    discardBtn.title = "Откатить изменения (вернуть к HEAD / удалить)";
-    discardBtn.setAttribute("aria-label", "Откатить изменения");
-    discardBtn.innerHTML = '<i class="ti ti-restore"></i>';
-    discardBtn.onclick = (e) => {
-      e.stopPropagation();
-      discardGitFile(f.path, f.status);
-    };
-    item.appendChild(discardBtn);
+    // Знак «вне очереди коммита» для игнорируемых файлов.
+    if (ignored) {
+      const ig = document.createElement("span");
+      ig.className = "git-file-ignored-icon";
+      ig.innerHTML = '<i class="ti ti-eye-off"></i>';
+      ig.title = "Игнорируется при коммите";
+      item.appendChild(ig);
+    }
 
     item.onclick = () => selectGitFile(f.path);
+    item.oncontextmenu = (e) => showGitFileContextMenu(e, f);
     filesEl.appendChild(item);
   }
 
   renderGitCommitSection();
+}
+
+// ─── Контекстное меню файла (ПКМ по строке в списке изменений) ───
+
+function _gitMenuEl() {
+  let menu = document.getElementById("gitContextMenu");
+  if (!menu) {
+    menu = document.createElement("div");
+    menu.id = "gitContextMenu";
+    menu.className = "tree-context-menu";
+    menu.style.display = "none";
+    document.body.appendChild(menu);
+  }
+  return menu;
+}
+
+function hideGitFileContextMenu() {
+  const menu = document.getElementById("gitContextMenu");
+  if (menu) menu.style.display = "none";
+}
+
+function showGitFileContextMenu(e, f) {
+  e.preventDefault();
+  e.stopPropagation();
+  const menu = _gitMenuEl();
+  const ignored = gitIgnoredFiles.has(f.path);
+  const items = [
+    {
+      label: '<i class="ti ti-edit"></i> Открыть файл',
+      action: () => {
+        if (typeof openFile === "function") openFile(f.path);
+      },
+    },
+    ignored
+      ? {
+          label: '<i class="ti ti-circle-check"></i> Вернуть в очередь',
+          action: () => toggleGitIgnore(f.path, false),
+        }
+      : {
+          label: '<i class="ti ti-eye-off"></i> Игнорировать очередь',
+          action: () => toggleGitIgnore(f.path, true),
+        },
+    { sep: true },
+    {
+      label: '<i class="ti ti-restore"></i> Откатить изменения',
+      action: () => discardGitFile(f.path, f.status),
+    },
+  ];
+
+  menu.innerHTML = "";
+  for (const it of items) {
+    if (it.sep) {
+      const sep = document.createElement("div");
+      sep.className = "tree-context-menu-sep";
+      menu.appendChild(sep);
+      continue;
+    }
+    const btn = document.createElement("button");
+    btn.className = "tree-context-menu-item";
+    btn.innerHTML = it.label;
+    btn.onclick = () => {
+      hideGitFileContextMenu();
+      it.action();
+    };
+    menu.appendChild(btn);
+  }
+
+  const rect = menu.getBoundingClientRect();
+  const menuW = Math.max(rect.width || 200, 200);
+  const menuH = Math.max(rect.height || items.length * 28, 80);
+  let x = e.clientX;
+  let y = e.clientY;
+  if (x + menuW > window.innerWidth) x = window.innerWidth - menuW - 4;
+  if (y + menuH > window.innerHeight) y = window.innerHeight - menuH - 4;
+  menu.style.left = Math.max(0, x) + "px";
+  menu.style.top = Math.max(0, y) + "px";
+  menu.style.display = "block";
+}
+
+// Переключение файла между очередью коммита и игнором (персистентно).
+function toggleGitIgnore(path, ignored) {
+  if (!path) return;
+  if (ignored) gitIgnoredFiles.add(path);
+  else gitIgnoredFiles.delete(path);
+  _persistGitIgnored();
+  renderGitFiles();
 }
 
 // ─── Откат изменений файла ───
@@ -946,9 +1065,21 @@ function renderGitDiff(container, diffText) {
     });
   }
 
-  const selectAllBtn = document.getElementById("gitCommitSelectAll");
-  if (selectAllBtn)
-    selectAllBtn.addEventListener("click", toggleSelectAllGitFiles);
+  // Закрытие контекстного меню git по клику вне / Escape / blur / скроллу списка.
+  document.addEventListener("click", (e) => {
+    const menu = document.getElementById("gitContextMenu");
+    if (menu && menu.style.display !== "none" && !menu.contains(e.target)) {
+      hideGitFileContextMenu();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hideGitFileContextMenu();
+  });
+  window.addEventListener("blur", () => hideGitFileContextMenu());
+  const filesListEl = document.getElementById("gitFiles");
+  if (filesListEl) {
+    filesListEl.addEventListener("scroll", () => hideGitFileContextMenu(), { passive: true });
+  }
 
   // Кнопка «Открыть в редакторе» в шапке diff-панели (левее кнопки закрытия).
   const diffOpenBtn = document.getElementById("gitDiffOpen");
@@ -1037,6 +1168,8 @@ window.doGitCommit = doGitCommit;
 window.doGitSync = doGitSync;
 window.discardGitFile = discardGitFile;
 window.syncGitTreeHighlight = syncGitTreeHighlight;
+window.hideGitFileContextMenu = hideGitFileContextMenu;
+window.toggleGitIgnore = toggleGitIgnore;
 
 try {
   _attachRailBadge();

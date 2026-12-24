@@ -180,26 +180,39 @@ function renderMainSettings(root) {
     ]),
   );
 
-  // История сессий и сниппеты файлов хранятся в localStorage
-  // без шифрования (возможны секреты). Даём пользователю кнопку очистки данных.
+  // История сессий и сниппеты файлов хранятся в localStorage без шифрования
+  // (возможны секреты). Строка «Приватность» в стиле остальных настроек:
+  // текст слева, кнопка очистки справа.
   const privacyGroup = document.createElement("div");
   privacyGroup.className = "ide-settings-group";
   const privH = document.createElement("h3");
   privH.textContent = "Приватность";
   privacyGroup.appendChild(privH);
-  const privHint = document.createElement("div");
-  privHint.className = "ide-settings-row-hint";
-  privHint.style.marginBottom = "8px";
-  privHint.textContent =
-    "История чатов, сниппеты файлов и настройки хранятся в localStorage этого профиля WebView2 без шифрования. " +
-    "«Очистить данные» удалит историю сессий и сохранённое состояние (настройки ИИ/темы останутся). Профиль WebView2 (.data/WebView2Data) можно удалить вручную.";
-  privacyGroup.appendChild(privHint);
+
+  const row = document.createElement("div");
+  row.className = "ide-settings-row";
+
+  const left = document.createElement("div");
+  left.className = "ide-settings-row-label";
+  left.innerHTML =
+    '<span class="ide-settings-row-title">Очистить сохранённые данные</span>' +
+    '<span class="ide-settings-row-hint">Удалит историю всех сессий чата и сохранённое состояние приложения. ' +
+    "Настройки ИИ, темы и пути останутся. Данные хранятся в localStorage профиля WebView2 без шифрования — " +
+    "профиль можно удалить вручную (.data/WebView2Data).</span>";
+
+  const right = document.createElement("div");
+  right.className = "ide-settings-row-control";
+
   const clearBtn = document.createElement("button");
   clearBtn.type = "button";
   clearBtn.className = "ide-settings-clear-btn";
-  clearBtn.innerHTML = '<i class="ti ti-brush"></i> Очистить данные';
+  clearBtn.innerHTML = '<i class="ti ti-trash"></i> Очистить';
   clearBtn.onclick = () => clearAppData();
-  privacyGroup.appendChild(clearBtn);
+
+  right.appendChild(clearBtn);
+  row.appendChild(left);
+  row.appendChild(right);
+  privacyGroup.appendChild(row);
   wrap.appendChild(privacyGroup);
 
   root.appendChild(wrap);
