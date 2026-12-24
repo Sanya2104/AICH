@@ -20,6 +20,8 @@ window.AICH.plugins = {
   _sidebarControllers: new Map(),
   _fileBadgeControllers: new Map(),
   _fileIconFallback: null,
+  _fileIconByName: null,
+  _folderIcon: null,
   _hotkeys: [],
   _hotkeysBound: false,
 
@@ -248,6 +250,39 @@ window.AICH.plugins = {
     if (this.getDisabledSet().has("file-icons")) return null;
     try {
       return this._fileIconFallback(String(ext || "").toLowerCase()) || null;
+    } catch {
+      return null;
+    }
+  },
+
+  // Хук «иконка файла по ИМЕНИ файла» (плагин file-icons): special-case,
+  // которые не выражаются одним расширением — package.json, package-lock.json,
+  // LICENSE, README.md и т.п. Аргумент — basename в нижнем регистре.
+  setFileIconByName(fn) {
+    this._fileIconByName = typeof fn === "function" ? fn : null;
+  },
+
+  getFileIconByName(name) {
+    if (!this._fileIconByName) return null;
+    if (this.getDisabledSet().has("file-icons")) return null;
+    try {
+      return this._fileIconByName(String(name || "").toLowerCase()) || null;
+    } catch {
+      return null;
+    }
+  },
+
+  // Хук «иконка папки по имени» (плагин file-icons): node_modules, js,
+  // images, fonts, server, styles… Аргумент — имя папки в нижнем регистре.
+  setFolderIcon(fn) {
+    this._folderIcon = typeof fn === "function" ? fn : null;
+  },
+
+  getFolderIcon(name) {
+    if (!this._folderIcon) return null;
+    if (this.getDisabledSet().has("file-icons")) return null;
+    try {
+      return this._folderIcon(String(name || "").toLowerCase()) || null;
     } catch {
       return null;
     }

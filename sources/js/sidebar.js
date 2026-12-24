@@ -209,10 +209,19 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
       const twisty = document.createElement("span");
       twisty.className = "twisty";
       twisty.innerHTML = isExpanded ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
+      li.appendChild(twisty);
+      // Иконка папки (плагин file-icons): по имени папки подбирается тип и
+      // цвет (node_modules, js, images, fonts, server, styles…).
+      const fIcon = window.AICH?.plugins?.getFolderIcon?.(child.name);
+      if (fIcon) {
+        const folderIcon = document.createElement("span");
+        folderIcon.className = "folder-icon";
+        folderIcon.innerHTML = fIcon;
+        li.appendChild(folderIcon);
+      }
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = child.name;
-      li.appendChild(twisty);
       li.appendChild(name);
       // Папки на пути к изменённым файлам (git) — мягкая подсветка.
       if (_gitFolderIsDirty(child.path)) {

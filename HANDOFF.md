@@ -149,6 +149,30 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-25] **Иконки файлов и папок в дереве — палитра Material Icon Theme**:
+  - Плагин `plugins/file-icons/frontend/index.js`: цвета иконок типов файлов
+    переведены на палитру Material Icon Theme (официальные цвета SVG 5.x):
+    js `#ffca28`, ts `#0288d1`, html `#e65100`, css `#42a5f5`, json `#f9a825`,
+    md `#42a5f5`, python `#0288d1`, react `#00bcd4`, sass `#ec407a`,
+    vue `#41b883`, svelte `#ff5722`, docker `#0288d1`, go `#00acc1`,
+    rust `#ff7043`, php `#1e88e5`, swift `#ff6e40`, c# `#0288d1`,
+    pdf `#ef5350`, xml `#8bc34a`, git `#e64a19`, terminal `#03a9f4` и др.
+  - Special-case по ИМЕНИ файла (`setFileIconByName`): `package.json` /
+    `package-lock.json` → зелёный шестиугольник (`ti-hexagon`, `#8bc34a`),
+    `LICENSE` → оранжевый (`#ff5722`), `README.md` → синяя «i»
+    (`ti-info-circle`, `#42a5f5`), `.gitignore` → красный git.
+  - Иконки папок (`setFolderIcon`): по имени подбирается цветной класс —
+    `node_modules` `#8bc34a`, `js` `#ffca28`, `images` `#009688`,
+    `fonts` `#ff5252`, `server` `#fbc02d`, `styles`/`css` `#42a5f5`,
+    `plugins` `#0288d1`, `sources` `#4caf50` и т.д. Неизвестные папки —
+    нейтральная серая `ti-folder`. Иконка папки — всегда Tabler `ti-folder`.
+  - Ядро: `plugin-registry.js` — новые хуки `setFolderIcon/getFolderIcon`,
+    `setFileIconByName/getFileIconByName`; `core-helpers.js` `badgeFor`
+    сначала спрашивает иконку по имени файла, затем по расширению;
+    `sidebar.js` рендерит иконку папки (`span.folder-icon`) между шевроном
+    и именем. CSS: `file-icons.css` (файлы + папки, классы `.folder-*`,
+    `.w4-*`) и синхронно `git.css` (иконки в списке git).
+
 - [2026-12-24] **Секция GIT — новый список файлов + очередь коммита**:
   - Строка файла (`plugins/git/frontend/index.js` → `renderGitFiles`):
     иконка типа (badgeFor) → имя файла → путь до директории (приглушённо,
@@ -173,6 +197,9 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
   - Кнопка ↺-discard в строке удалена — откат теперь только через ПКМ.
   - Заодно удалён мёртвый CSS: `.git-file-checkbox`,
     `.git-file-discard-btn`, `.git-commit-select-all`, `.git-file-path`.
+  - `.git-commit-section`: padding выровнен по кругу (`var(--sp-3)` вместо
+    `sp-2 сверху / sp-3 снизу`) — кнопка «Синхронизировать» теперь
+    отцентрирована вертикально в блоке.
 
 - [2026-12-24] **Подсветка изменённых строк в редакторе (плагин git)**:
   - БАЗА СРАВНЕНИЯ — HEAD (вариант B): подсвечиваются незакоммиченные правки

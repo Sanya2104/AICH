@@ -1,12 +1,12 @@
 /* ============================================================
    file-icons.css — плагин «Иконки файлов».
-   Стили для иконочных бейджей в дереве проекта (badge-icon).
+   Стили иконок в дереве проекта (badge-icon) и иконок папок.
+   Палитра — Material Icon Theme (как в эталонном скриншоте):
+   цвета сняты с официальных SVG Material Icon Theme 5.x.
    Автономен: токены читаются из :root (tokens.css).
    ============================================================ */
 
-/* Иконочный бейдж — крупнее текстового, с цветом по типу.
-   Сам бейдж (.badge) уже имеет фикс. ширину/высоту из sidebar.css;
-   здесь увеличиваем под иконки и обеспечиваем чёткий рендер. */
+/* ─── Иконочный бейдж файла ─── */
 .badge.badge-icon {
   display: inline-flex;
   align-items: center;
@@ -27,38 +27,114 @@
   text-rendering: optimizeLegibility;
 }
 
-/* Цветовая подсветка иконок по категориям (мягкая, в тон теме).
-   Классы задаются плагином через cls, но т.к. все иконки идут с
-   cls="icon", дифференцируем по data-attribute если понадобится.
-   Пока — единый нейтральный цвет, иконки и так различимы формой. */
-.badge.badge-icon .ti-brand-javascript { color: #f7df1e; }
-.badge.badge-icon .ti-brand-typescript { color: #3178c6; }
-.badge.badge-icon .ti-brand-python { color: #3776ab; }
-.badge.badge-icon .ti-brand-rust { color: #ce9178; }
-.badge.badge-icon .ti-brand-golang { color: #00add8; }
-.badge.badge-icon .ti-brand-php { color: #777bb4; }
-.badge.badge-icon .ti-brand-swift { color: #f05138; }
-.badge.badge-icon .ti-brand-c-sharp { color: #68217a; }
-.badge.badge-icon .ti-brand-html5 { color: #e34f26; }
-.badge.badge-icon .ti-brand-css3 { color: #264de4; }
-.badge.badge-icon .ti-brand-sass { color: #cc6699; }
-.badge.badge-icon .ti-brand-vue { color: #42b883; }
-.badge.badge-icon .ti-brand-svelte { color: #ff3e00; }
-.badge.badge-icon .ti-brand-docker { color: #2496ed; }
-.badge.badge-icon .ti-brand-react { color: #61dafb; }
-.badge.badge-icon .ti-json { color: #cbcb41; }
+/* ─── Иконка папки (sidebar.js: span.folder-icon) ─── */
+.tree-item .folder-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: var(--text-soft);
+}
+.tree-item .folder-icon .ti {
+  font-size: 17px;
+  line-height: 1;
+  vertical-align: middle;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ════════════════════════════════════════════════════════════
+   Цвета иконок файлов — палитра Material Icon Theme
+   ════════════════════════════════════════════════════════════ */
+.badge.badge-icon .ti-brand-javascript { color: #ffca28; }
+.badge.badge-icon .ti-brand-typescript { color: #0288d1; }
+.badge.badge-icon .ti-brand-python { color: #0288d1; }
+.badge.badge-icon .ti-brand-rust { color: #ff7043; }
+.badge.badge-icon .ti-brand-golang { color: #00acc1; }
+.badge.badge-icon .ti-brand-php { color: #1e88e5; }
+.badge.badge-icon .ti-brand-swift { color: #ff6e40; }
+.badge.badge-icon .ti-brand-c-sharp { color: #0288d1; }
+.badge.badge-icon .ti-brand-html5 { color: #e65100; }
+.badge.badge-icon .ti-brand-css3 { color: #42a5f5; }
+.badge.badge-icon .ti-brand-sass { color: #ec407a; }
+.badge.badge-icon .ti-brand-vue { color: #41b883; }
+.badge.badge-icon .ti-brand-svelte { color: #ff5722; }
+.badge.badge-icon .ti-brand-docker { color: #0288d1; }
+.badge.badge-icon .ti-brand-react { color: #00bcd4; }
+.badge.badge-icon .ti-json { color: #f9a825; }
 .badge.badge-icon .ti-markdown { color: #42a5f5; }
-.badge.badge-icon .ti-database { color: #f29111; }
+.badge.badge-icon .ti-database { color: #ffca28; }
 .badge.badge-icon .ti-photo { color: #ab47bc; }
-.badge.badge-icon .ti-file-zip { color: #ffa726; }
-.badge.badge-icon .ti-terminal-2 { color: #4db6ac; }
-.badge.badge-icon .ti-settings { color: #90a4ae; }
-.badge.badge-icon .ti-lock { color: #ffb74d; }
+.badge.badge-icon .ti-file-zip { color: #afb42b; }
+.badge.badge-icon .ti-terminal-2 { color: #03a9f4; }
+.badge.badge-icon .ti-settings { color: #42a5f5; }
+.badge.badge-icon .ti-lock { color: #ffd54f; }
 .badge.badge-icon .ti-vector { color: #ffb300; }
-.badge.badge-icon .ti-letter-case { color: #8d6e63; }
+.badge.badge-icon .ti-letter-case { color: #f44336; }
 .badge.badge-icon .ti-code { color: #4fc1ff; }
-.badge.badge-icon .ti-file-type-pdf { color: #f44336; }
-.badge.badge-icon .ti-file-type-docx { color: #2b579a; }
+.badge.badge-icon .ti-file-type-pdf { color: #ef5350; }
+.badge.badge-icon .ti-file-type-docx { color: #01579b; }
 .badge.badge-icon .ti-file-type-xls { color: #217346; }
-.badge.badge-icon .ti-file-type-xml { color: #8d6e63; }
-.badge.badge-icon .ti-git-branch { color: #f05138; }
+.badge.badge-icon .ti-file-type-xml { color: #8bc34a; }
+.badge.badge-icon .ti-git-branch { color: #e64a19; }
+
+/* ─── Special-case файлы по имени (FILE_NAMES в index.js) ─── */
+.badge.badge-icon .w4-npm { color: #8bc34a; }     /* package.json / package-lock.json */
+.badge.badge-icon .w4-license { color: #ff5722; } /* LICENSE */
+.badge.badge-icon .w4-readme { color: #42a5f5; }  /* README.md */
+.badge.badge-icon .w4-git { color: #e64a19; }     /* .gitignore и пр. */
+
+/* ════════════════════════════════════════════════════════════
+   Цвета иконок папок — палитра Material Icon Theme (folder-*.svg)
+   ════════════════════════════════════════════════════════════ */
+.folder-icon .folder-node { color: #8bc34a; }
+.folder-icon .folder-javascript { color: #ffca28; }
+.folder-icon .folder-typescript { color: #0288d1; }
+.folder-icon .folder-images { color: #009688; }
+.folder-icon .folder-font { color: #ff5252; }
+.folder-icon .folder-server { color: #fbc02d; }
+.folder-icon .folder-css { color: #42a5f5; }
+.folder-icon .folder-plugin { color: #0288d1; }
+.folder-icon .folder-src { color: #4caf50; }
+.folder-icon .folder-config { color: #00acc1; }
+.folder-icon .folder-dist { color: #e57373; }
+.folder-icon .folder-test { color: #00bfa5; }
+.folder-icon .folder-docs { color: #0277bd; }
+.folder-icon .folder-api { color: #fbc02d; }
+.folder-icon .folder-github { color: #546e7a; }
+.folder-icon .folder-git { color: #ff7043; }
+.folder-icon .folder-python { color: #42a5f5; }
+.folder-icon .folder-docker { color: #039be5; }
+.folder-icon .folder-database { color: #ffca28; }
+.folder-icon .folder-audio { color: #ef5350; }
+.folder-icon .folder-video { color: #ff9800; }
+.folder-icon .folder-pdf { color: #ef5350; }
+.folder-icon .folder-archive { color: #ffa726; }
+.folder-icon .folder-scripts { color: #546e7a; }
+.folder-icon .folder-utils { color: #7cb342; }
+.folder-icon .folder-tools { color: #1e88e5; }
+.folder-icon .folder-core { color: #1976d2; }
+.folder-icon .folder-shared { color: #ab47bc; }
+.folder-icon .folder-public { color: #039be5; }
+.folder-icon .folder-json { color: #f9a825; }
+.folder-icon .folder-markdown { color: #0277bd; }
+.folder-icon .folder-sass { color: #f06292; }
+.folder-icon .folder-vue { color: #009688; }
+.folder-icon .folder-svelte { color: #ff5722; }
+.folder-icon .folder-php { color: #1e88e5; }
+.folder-icon .folder-swift { color: #f4511e; }
+.folder-icon .folder-rust { color: #ff7043; }
+.folder-icon .folder-java { color: #ef5350; }
+.folder-icon .folder-kotlin { color: #9c27b0; }
+.folder-icon .folder-go { color: #00acc1; }
+.folder-icon .folder-license { color: #ff5722; }
+.folder-icon .folder-powershell { color: #03a9f4; }
+.folder-icon .folder-svg { color: #ffb300; }
+.folder-icon .folder-theme { color: #1e88e5; }
+.folder-icon .folder-ui { color: #ab47bc; }
+.folder-icon .folder-components { color: #c0ca33; }
+.folder-icon .folder-store { color: #ff7043; }
+.folder-icon .folder-routes { color: #43a047; }
+.folder-icon .folder-middleware { color: #5c6bc0; }

@@ -233,10 +233,17 @@ function isDirty() {
   return t ? t.isDirty : false;
 }
 
-// Бейджи в дереве. Сначала — плагинные (языковые плагины регистрируют свои
-// расширения через AICH.plugins.addFileBadge). Потом — встроенные.
+// Бейджи в дереве. Сначала — special-case по ИМЕНИ файла (плагин
+// file-icons: package.json, package-lock.json, LICENSE, README.md…),
+// потом плагинные по расширению (addFileBadge), потом встроенные.
 function badgeFor(p) {
   const ext = getExt(p);
+  // Special-case по имени файла (basename, lower) — перебивает расширение.
+  if (window.AICH?.plugins?.getFileIconByName) {
+    const base = String(p).split("/").pop().toLowerCase();
+    const byName = window.AICH.plugins.getFileIconByName(base);
+    if (byName) return { cls: "icon", label: "", icon: byName };
+  }
   if (ext && window.AICH?.plugins?.getFileBadge) {
     const custom = window.AICH.plugins.getFileBadge(ext);
     if (custom)

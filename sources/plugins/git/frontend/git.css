@@ -31,38 +31,43 @@
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* Цвета иконок по типу (совпадают с file-icons.css) */
-.git-file-icon .ti-brand-javascript { color: #f7df1e; }
-.git-file-icon .ti-brand-typescript { color: #3178c6; }
-.git-file-icon .ti-brand-python { color: #3776ab; }
-.git-file-icon .ti-brand-rust { color: #ce9178; }
-.git-file-icon .ti-brand-golang { color: #00add8; }
-.git-file-icon .ti-brand-php { color: #777bb4; }
-.git-file-icon .ti-brand-swift { color: #f05138; }
-.git-file-icon .ti-brand-c-sharp { color: #68217a; }
-.git-file-icon .ti-brand-html5 { color: #e34f26; }
-.git-file-icon .ti-brand-css3 { color: #264de4; }
-.git-file-icon .ti-brand-sass { color: #cc6699; }
-.git-file-icon .ti-brand-vue { color: #42b883; }
-.git-file-icon .ti-brand-svelte { color: #ff3e00; }
-.git-file-icon .ti-brand-docker { color: #2496ed; }
-.git-file-icon .ti-brand-react { color: #61dafb; }
-.git-file-icon .ti-json { color: #cbcb41; }
+/* Цвета иконок по типу (палитра Material Icon Theme, как в file-icons.css) */
+.git-file-icon .ti-brand-javascript { color: #ffca28; }
+.git-file-icon .ti-brand-typescript { color: #0288d1; }
+.git-file-icon .ti-brand-python { color: #0288d1; }
+.git-file-icon .ti-brand-rust { color: #ff7043; }
+.git-file-icon .ti-brand-golang { color: #00acc1; }
+.git-file-icon .ti-brand-php { color: #1e88e5; }
+.git-file-icon .ti-brand-swift { color: #ff6e40; }
+.git-file-icon .ti-brand-c-sharp { color: #0288d1; }
+.git-file-icon .ti-brand-html5 { color: #e65100; }
+.git-file-icon .ti-brand-css3 { color: #42a5f5; }
+.git-file-icon .ti-brand-sass { color: #ec407a; }
+.git-file-icon .ti-brand-vue { color: #41b883; }
+.git-file-icon .ti-brand-svelte { color: #ff5722; }
+.git-file-icon .ti-brand-docker { color: #0288d1; }
+.git-file-icon .ti-brand-react { color: #00bcd4; }
+.git-file-icon .ti-json { color: #f9a825; }
 .git-file-icon .ti-markdown { color: #42a5f5; }
-.git-file-icon .ti-database { color: #f29111; }
+.git-file-icon .ti-database { color: #ffca28; }
 .git-file-icon .ti-photo { color: #ab47bc; }
-.git-file-icon .ti-file-zip { color: #ffa726; }
-.git-file-icon .ti-terminal-2 { color: #4db6ac; }
-.git-file-icon .ti-settings { color: #90a4ae; }
-.git-file-icon .ti-lock { color: #ffb74d; }
+.git-file-icon .ti-file-zip { color: #afb42b; }
+.git-file-icon .ti-terminal-2 { color: #03a9f4; }
+.git-file-icon .ti-settings { color: #42a5f5; }
+.git-file-icon .ti-lock { color: #ffd54f; }
 .git-file-icon .ti-vector { color: #ffb300; }
-.git-file-icon .ti-letter-case { color: #8d6e63; }
+.git-file-icon .ti-letter-case { color: #f44336; }
 .git-file-icon .ti-code { color: #4fc1ff; }
-.git-file-icon .ti-file-type-pdf { color: #f44336; }
-.git-file-icon .ti-file-type-docx { color: #2b579a; }
+.git-file-icon .ti-file-type-pdf { color: #ef5350; }
+.git-file-icon .ti-file-type-docx { color: #01579b; }
 .git-file-icon .ti-file-type-xls { color: #217346; }
-.git-file-icon .ti-file-type-xml { color: #8d6e63; }
-.git-file-icon .ti-git-branch { color: #f05138; }
+.git-file-icon .ti-file-type-xml { color: #8bc34a; }
+.git-file-icon .ti-git-branch { color: #e64a19; }
+/* Special-case файлы по имени (package.json, LICENSE, README.md…) */
+.git-file-icon .w4-npm { color: #8bc34a; }
+.git-file-icon .w4-license { color: #ff5722; }
+.git-file-icon .w4-readme { color: #42a5f5; }
+.git-file-icon .w4-git { color: #e64a19; }
 
 /* ============ Сайдбар (остров) ============ */
 .git-sidebar {
@@ -540,7 +545,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  padding: var(--sp-3);
   background: var(--bg-panel);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
