@@ -524,6 +524,16 @@ function renderGitFiles() {
     };
     item.appendChild(cb);
 
+    // Иконка типа файла (плагин file-icons): badgeFor вернёт {icon} если
+    // плагин включён, иначе дефолтный бейдж. Рендерим иконку перед статусом.
+    const fBadge =
+      typeof badgeFor === "function" ? badgeFor(f.path) : { cls: "other", label: "·" };
+    const fIcon = document.createElement("span");
+    fIcon.className = "git-file-icon" + (fBadge.icon ? " git-file-icon-img" : "");
+    if (fBadge.icon) fIcon.innerHTML = fBadge.icon;
+    else fIcon.textContent = fBadge.label;
+    item.appendChild(fIcon);
+
     const st = document.createElement("span");
     st.className = "git-file-status git-status-" + f.status;
     st.textContent = f.status === "?" ? "?" : f.status;

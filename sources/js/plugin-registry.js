@@ -1,4 +1,4 @@
-﻿// sources/js/plugin-registry.js
+// sources/js/plugin-registry.js
 // Frontend реестр плагинов AICH.
 // Предоставляет API:
 //   register, getSectionIds, getPaletteCommands, getSettingsSections,
@@ -19,6 +19,7 @@ window.AICH.plugins = {
   _toolbarControllers: new Map(),
   _sidebarControllers: new Map(),
   _fileBadgeControllers: new Map(),
+  _fileIconFallback: null,
   _hotkeys: [],
   _hotkeysBound: false,
 
@@ -209,13 +210,14 @@ window.AICH.plugins = {
   // Плагин говорит: «для расширений X используй бейдж {label, cls}».
   // badgeFor(path) в core.js сначала спрашивает плагины, потом fallback.
 
-  addFileBadge({ extensions, label, cls, _plugin }) {
+  addFileBadge({ extensions, label, cls, icon, _plugin }) {
     if (!Array.isArray(extensions) || !extensions.length) return;
     if (!label) return;
     for (const ext of extensions) {
       this._fileBadgeControllers.set(String(ext).toLowerCase(), {
         label: String(label),
         cls: cls || "other",
+        icon: icon || "",
         _plugin: _plugin || "",
       });
     }
@@ -229,6 +231,24 @@ window.AICH.plugins = {
     if (!entry) return null;
     if (entry._plugin && this.getDisabledSet().has(entry._plugin)) return null;
     return entry;
+  },
+
+  // Хук «иконка файла по умолчанию» для расширений, не зарегистрированных
+  // через addFileBadge. Плагин задаёт функцию ext->iconHTML; ядро (badgeFor)
+  // использует её для неизвестных расширений. Возвращает null, если плагин-
+  // владелец (file-icons) отключён или хук не задан.
+  setFileIconFallback(fn) {
+    this._fileIconFallback = typeof fn === "function" ? fn : null;
+  },
+
+  getFileIconFallback(ext) {
+    if (!this._fileIconFallback) return null;
+    if (this.getDisabledSet().has("file-icons")) return null;
+    try {
+      return this._fileIconFallback(String(ext || "").toLowerCase()) || null;
+    } catch {
+      return null;
+    }
   },
 
   async onSectionActivate(section) {

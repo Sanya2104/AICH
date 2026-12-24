@@ -1,0 +1,10 @@
+{
+  "id": "file-icons",
+  "name": "Иконки файлов",
+  "label": "Иконки",
+  "icon": "<i class=\"ti ti-photo\"></i>",
+  "order": 30,
+  "description": "Заменяет цветовые бейджи типов файлов (PS/MD/JS…) в дереве проекта на шрифтовые иконки Tabler.",
+  "styles": ["frontend/file-icons.css"],
+  "entry": ["frontend/index.js"]
+}

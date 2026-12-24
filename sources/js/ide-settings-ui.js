@@ -480,15 +480,20 @@ function renderPluginsSettings(root) {
     cb.checked = !disabled.has(m.id);
     cb.title = "Включить / отключить плагин";
     cb.onchange = () => {
+      // Сначала обновляем disabledPlugins, потом setPluginEnabled (он
+      // вызывает renderFileList) — иначе badgeFor/file-icon хук видят
+      // старое состояние и бейджи не меняются до перезагрузки.
+      const cur = new Set(window.ideSettings.disabledPlugins || []);
+      if (cb.checked) cur.delete(m.id);
+      else cur.add(m.id);
+      // Присваиваем НОВОЕ состояние ДО setPluginEnabled — иначе
+      // getDisabledSet()/badgeFor видят старое состояние при renderFileList.
+      window.ideSettings.disabledPlugins = [...cur];
       const ok = window.AICH?.plugins?.setPluginEnabled?.(m.id, cb.checked);
       if (ok === false) {
         cb.checked = !cb.checked;
         return;
       }
-      const cur = new Set(window.ideSettings.disabledPlugins || []);
-      if (cb.checked) cur.delete(m.id);
-      else cur.add(m.id);
-      window.ideSettings.disabledPlugins = [...cur];
       saveIdeSettings();
       const newEnabled = manifests.length - cur.size;
       h.textContent = `Подключено ${newEnabled} из ${manifests.length}`;

@@ -239,7 +239,14 @@ function badgeFor(p) {
   const ext = getExt(p);
   if (ext && window.AICH?.plugins?.getFileBadge) {
     const custom = window.AICH.plugins.getFileBadge(ext);
-    if (custom) return custom;
+    if (custom)
+      return { cls: custom.cls, label: custom.label, icon: custom.icon || "" };
+    // Хук «иконка по умолчанию» (плагин file-icons): для неизвестных
+    // расширений, не зарегистрированных через addFileBadge.
+    if (window.AICH.plugins.getFileIconFallback) {
+      const fb = window.AICH.plugins.getFileIconFallback(ext);
+      if (fb) return { cls: "icon", label: "", icon: fb };
+    }
   }
   if (ext === ".js" || ext === ".mjs" || ext === ".cjs")
     return { cls: "js", label: "JS" };

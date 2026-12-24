@@ -16,6 +16,9 @@
   text-transform: none;
   line-height: 1;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-smooth: always;
+  text-rendering: optimizeLegibility;
   display: inline-block;
   vertical-align: -0.125em;
   flex-shrink: 0;
@@ -137,3 +140,29 @@ button .ti,
 .ti-caret-down:before{content:"\eb5d"}
 .ti-caret-up:before{content:"\eb60"}
 .ti-player-pause:before{content:"\ed45"}
+.ti-brand-javascript:before{content:"\ef0c"}
+.ti-brand-react:before{content:"\f34c"}
+.ti-brand-typescript:before{content:"\f5f1"}
+.ti-brand-python:before{content:"\ed01"}
+.ti-brand-rust:before{content:"\fa53"}
+.ti-brand-php:before{content:"\ef72"}
+.ti-brand-swift:before{content:"\fa55"}
+.ti-brand-golang:before{content:"\f78d"}
+.ti-brand-html5:before{content:"\ed6c"}
+.ti-brand-css3:before{content:"\ed6b"}
+.ti-brand-sass:before{content:"\edd4"}
+.ti-brand-vue:before{content:"\f0e0"}
+.ti-brand-svelte:before{content:"\f0df"}
+.ti-brand-docker:before{content:"\edca"}
+.ti-brand-c-sharp:before{content:"\f4e0"}
+.ti-vector:before{content:"\eca9"}
+.ti-json:before{content:"\f7b2"}
+.ti-lock:before{content:"\eae2"}
+.ti-file-type-pdf:before{content:"\fb10"}
+.ti-file-type-docx:before{content:"\fb0b"}
+.ti-file-type-xls:before{content:"\fb1b"}
+.ti-file-type-xml:before{content:"\f7a4"}
+.ti-file-zip:before{content:"\ed4e"}
+.ti-letter-case:before{content:"\eea5"}
+.ti-code:before{content:"\ea77"}
+.ti-file:before{content:"\eaa4"}

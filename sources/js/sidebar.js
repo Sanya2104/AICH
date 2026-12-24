@@ -1,4 +1,4 @@
-﻿// sources/js/sidebar.js
+// sources/js/sidebar.js
 // Проводник проекта: дерево файлов, ресайзеры панелей, контекстное меню,
 // обновление с диска. Файловые операции — в file-ops.js.
 
@@ -181,7 +181,12 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
       const badge = badgeFor(child.path);
       const b = document.createElement("span");
       b.className = "badge " + badge.cls;
-      b.textContent = badge.label;
+      if (badge.icon) {
+        b.innerHTML = badge.icon;
+        b.classList.add("badge-icon");
+      } else {
+        b.textContent = badge.label;
+      }
       li.appendChild(b);
       const name = document.createElement("span");
       name.className = "name";

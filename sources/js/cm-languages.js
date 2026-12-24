@@ -40,6 +40,11 @@ export function getLanguageForPath(path) {
     case ".html":
     case ".htm":
       return html();
+    // Vue SFC / Svelte: отдельного парсера в bundle нет — template
+    // доминирует, рендерим как HTML (теги/атрибуты подсвечиваются).
+    case ".vue":
+    case ".svelte":
+      return html();
     case ".css":
     case ".scss":
     case ".sass":

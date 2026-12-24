@@ -19,7 +19,7 @@ const DEFAULT_IDE_SETTINGS = {
   showReasoning: true,
   disabledProviders: [],
   providerConfigs: {},
-  disabledPlugins: [],
+  disabledPlugins: ["file-icons"],
   adbPath: "",
 };
 

@@ -1,0 +1,64 @@
+/* ============================================================
+   file-icons.css — плагин «Иконки файлов».
+   Стили для иконочных бейджей в дереве проекта (badge-icon).
+   Автономен: токены читаются из :root (tokens.css).
+   ============================================================ */
+
+/* Иконочный бейдж — крупнее текстового, с цветом по типу.
+   Сам бейдж (.badge) уже имеет фикс. ширину/высоту из sidebar.css;
+   здесь увеличиваем под иконки и обеспечиваем чёткий рендер. */
+.badge.badge-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--text-soft);
+  width: 22px;
+  height: 18px;
+  flex: 0 0 22px;
+}
+.badge.badge-icon .ti {
+  font-size: 17px;
+  line-height: 1;
+  vertical-align: middle;
+  /* Чёткий рендер шрифтовой иконки: отключаем дробное смещение
+     базового .ti (vertical-align: -0.125em) и субпиксельное мыло. */
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Цветовая подсветка иконок по категориям (мягкая, в тон теме).
+   Классы задаются плагином через cls, но т.к. все иконки идут с
+   cls="icon", дифференцируем по data-attribute если понадобится.
+   Пока — единый нейтральный цвет, иконки и так различимы формой. */
+.badge.badge-icon .ti-brand-javascript { color: #f7df1e; }
+.badge.badge-icon .ti-brand-typescript { color: #3178c6; }
+.badge.badge-icon .ti-brand-python { color: #3776ab; }
+.badge.badge-icon .ti-brand-rust { color: #ce9178; }
+.badge.badge-icon .ti-brand-golang { color: #00add8; }
+.badge.badge-icon .ti-brand-php { color: #777bb4; }
+.badge.badge-icon .ti-brand-swift { color: #f05138; }
+.badge.badge-icon .ti-brand-c-sharp { color: #68217a; }
+.badge.badge-icon .ti-brand-html5 { color: #e34f26; }
+.badge.badge-icon .ti-brand-css3 { color: #264de4; }
+.badge.badge-icon .ti-brand-sass { color: #cc6699; }
+.badge.badge-icon .ti-brand-vue { color: #42b883; }
+.badge.badge-icon .ti-brand-svelte { color: #ff3e00; }
+.badge.badge-icon .ti-brand-docker { color: #2496ed; }
+.badge.badge-icon .ti-brand-react { color: #61dafb; }
+.badge.badge-icon .ti-json { color: #cbcb41; }
+.badge.badge-icon .ti-markdown { color: #42a5f5; }
+.badge.badge-icon .ti-database { color: #f29111; }
+.badge.badge-icon .ti-photo { color: #ab47bc; }
+.badge.badge-icon .ti-file-zip { color: #ffa726; }
+.badge.badge-icon .ti-terminal-2 { color: #4db6ac; }
+.badge.badge-icon .ti-settings { color: #90a4ae; }
+.badge.badge-icon .ti-lock { color: #ffb74d; }
+.badge.badge-icon .ti-vector { color: #ffb300; }
+.badge.badge-icon .ti-letter-case { color: #8d6e63; }
+.badge.badge-icon .ti-code { color: #4fc1ff; }
+.badge.badge-icon .ti-file-type-pdf { color: #f44336; }
+.badge.badge-icon .ti-file-type-docx { color: #2b579a; }
+.badge.badge-icon .ti-file-type-xls { color: #217346; }
+.badge.badge-icon .ti-file-type-xml { color: #8d6e63; }
+.badge.badge-icon .ti-git-branch { color: #f05138; }
