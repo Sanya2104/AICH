@@ -142,7 +142,7 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
       const isExpanded = autoExpand || expandedFolders.has(child.path);
       const li = document.createElement("li");
       li.className = "tree-item tree-folder";
-      li.style.paddingLeft = 6 + depth * 14 + "px";
+      li.style.paddingLeft = 6 + depth * 12 + "px";
       li.title = child.path;
       li.dataset.path = child.path;
       const twisty = document.createElement("span");
@@ -173,11 +173,15 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
     } else {
       const li = document.createElement("li");
       li.className = "tree-item tree-file";
-      li.style.paddingLeft = 6 + depth * 14 + 14 + "px";
+      li.style.paddingLeft = 6 + depth * 6 + "px";
       li.dataset.path = child.path;
-      const spacer = document.createElement("span");
-      spacer.className = "twisty invisible";
-      li.appendChild(spacer);
+      // Файлы верхнего уровня выравниваем по шеврону папок того же уровня,
+      // вложенные — по шевронам вложенных папок (спейсер под отступ).
+      if (depth > 0) {
+        const spacer = document.createElement("span");
+        spacer.className = "twisty invisible";
+        li.appendChild(spacer);
+      }
       const badge = badgeFor(child.path);
       const b = document.createElement("span");
       b.className = "badge " + badge.cls;

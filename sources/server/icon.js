@@ -17,13 +17,17 @@ export function parseIco(buf) {
     const h = buf[off + 1] || 256;
     const size = buf.readUInt32LE(off + 8);
     const offset = buf.readUInt32LE(off + 12);
-    if (!best || w * h > best.w * best.h) best = { w, h, size, offset };
+    const entry = { w, h, size, offset };
+    const data = buf.subarray(offset, offset + size);
+    // PNG-встроенные записи не поддерживаются — пропускаем их,
+    // выбираем самую крупную BMP 32bpp-запись.
+    if (data[0] === 0x89 && data[1] === 0x50) continue;
+    if (data.length < 40) continue;
+    if (data.readUInt16LE(14) !== 32) continue;
+    if (!best || w * h > best.w * best.h) best = entry;
   }
-  if (!best) throw new Error("Нет записей в ICO");
+  if (!best) throw new Error("Нет подходящих BMP 32bpp записей в ICO");
   const data = buf.subarray(best.offset, best.offset + best.size);
-
-  if (data[0] === 0x89 && data[1] === 0x50)
-    throw new Error("PNG-embedded icon не поддерживается");
 
   if (data.length < 40) throw new Error("BMP: заголовок обрезан");
   const bpp = data.readUInt16LE(14);

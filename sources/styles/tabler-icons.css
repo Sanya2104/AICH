@@ -181,3 +181,6 @@ button .ti,
 .ti-letter-case:before{content:"\eea5"}
 .ti-code:before{content:"\ea77"}
 .ti-file:before{content:"\eaa4"}
+.ti-restore:before{content:"\fafd"}
+.ti-arrow-forward-up:before{content:"\eb78"}
+.ti-edit:before{content:"\ea98"}

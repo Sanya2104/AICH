@@ -88,6 +88,7 @@ function clearGitView() {
       '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
   }
   if (diffCloseBtn) diffCloseBtn.style.display = "none";
+  if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
   if (historyListEl) {
     historyListEl.innerHTML = '<div class="git-empty">История пуста</div>';
   }
@@ -297,6 +298,7 @@ async function refreshGit() {
     if (diffContentEl) diffContentEl.innerHTML = "";
     if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
     if (diffCloseBtn) diffCloseBtn.style.display = "none";
+  if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
     if (historyListEl) historyListEl.innerHTML = "";
     renderGitCommitSection();
     updateGitBadge();
@@ -319,6 +321,7 @@ async function refreshGit() {
       gitSelectedPath = null;
       gitSelectedFiles = new Set();
       if (diffCloseBtn) diffCloseBtn.style.display = "none";
+  if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
       renderGitCommitSection();
       updateGitBadge();
       return;
@@ -345,6 +348,7 @@ async function refreshGit() {
       if (diffContentEl) diffContentEl.innerHTML = "";
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
       if (diffCloseBtn) diffCloseBtn.style.display = "none";
+  if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
       if (historyListEl)
         historyListEl.innerHTML = '<div class="git-empty">Git недоступен</div>';
       renderGitCommitSection();
@@ -358,6 +362,7 @@ async function refreshGit() {
       if (diffContentEl) diffContentEl.innerHTML = "";
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
       if (diffCloseBtn) diffCloseBtn.style.display = "none";
+  if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
       if (historyListEl)
         historyListEl.innerHTML = '<div class="git-empty">Нет коммитов</div>';
       renderGitCommitSection();
@@ -375,6 +380,7 @@ async function refreshGit() {
       gitSelectedPath = null;
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
       if (diffCloseBtn) diffCloseBtn.style.display = "none";
+  if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
       if (diffContentEl) {
         diffContentEl.innerHTML =
           '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
@@ -556,12 +562,13 @@ function renderGitFiles() {
     item.appendChild(stat);
 
     // Кнопка отката: справа от строки файла.
+
     const discardBtn = document.createElement("button");
     discardBtn.type = "button";
     discardBtn.className = "git-file-discard-btn";
     discardBtn.title = "Откатить изменения (вернуть к HEAD / удалить)";
     discardBtn.setAttribute("aria-label", "Откатить изменения");
-    discardBtn.innerHTML = '<i class="ti ti-refresh"></i>';
+    discardBtn.innerHTML = '<i class="ti ti-restore"></i>';
     discardBtn.onclick = (e) => {
       e.stopPropagation();
       discardGitFile(f.path, f.status);
@@ -628,6 +635,7 @@ async function discardGitFile(path, status) {
       const diffCloseBtn = document.getElementById("gitDiffClose");
       if (diffTitleEl) diffTitleEl.textContent = "Выберите файл слева";
       if (diffCloseBtn) diffCloseBtn.style.display = "none";
+  if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
       if (diffContentEl) {
         diffContentEl.innerHTML =
           '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
@@ -662,6 +670,8 @@ async function selectGitFile(path) {
   const diffCloseBtn = document.getElementById("gitDiffClose");
   if (diffTitleEl) diffTitleEl.textContent = path;
   if (diffCloseBtn) diffCloseBtn.style.display = "";
+  const diffOpenBtnSel = document.getElementById("gitDiffOpen");
+  if (diffOpenBtnSel) { diffOpenBtnSel.style.display = ""; diffOpenBtnSel.dataset.path = path; }
   if (diffContentEl) {
     diffContentEl.innerHTML = '<div class="git-empty">Загрузка diff…</div>';
   }
@@ -679,7 +689,7 @@ async function selectGitFile(path) {
       }
       return;
     }
-    if (diffContentEl) renderGitDiff(diffContentEl, res.data || "");
+    if (diffContentEl) { renderGitDiff(diffContentEl, res.data || ""); applyGitDiffSettings(); }
   } catch (e) {
     if (currentRoot === requestedRoot && gitSelectedPath === requestedPath) {
       if (diffContentEl) {
@@ -804,6 +814,14 @@ function renderGitDiff(container, diffText) {
   if (selectAllBtn)
     selectAllBtn.addEventListener("click", toggleSelectAllGitFiles);
 
+  // Кнопка «Открыть в редакторе» в шапке diff-панели (левее кнопки закрытия).
+  const diffOpenBtn = document.getElementById("gitDiffOpen");
+  if (diffOpenBtn)
+    diffOpenBtn.addEventListener("click", () => {
+      const p = diffOpenBtn.dataset.path || gitSelectedPath;
+      if (p && typeof openFile === "function") openFile(p);
+    });
+
   const diffCloseBtn = document.getElementById("gitDiffClose");
   if (diffCloseBtn)
     diffCloseBtn.addEventListener("click", () => {
@@ -817,6 +835,8 @@ function renderGitDiff(container, diffText) {
           '<div class="git-empty">Выберите файл в списке изменённых слева</div>';
       }
       if (closeBtn) closeBtn.style.display = "none";
+      const openB = document.getElementById("gitDiffOpen");
+      if (openB) openB.style.display = "none";
       document.querySelectorAll(".git-file-item").forEach((el) => {
         el.classList.remove("selected");
       });
@@ -889,6 +909,24 @@ try {
   console.warn("[git plugin] init failed:", e);
 }
 
+// Настройки редактора (размер шрифта, ширина табов/отступов, перенос строк, номера строк)
+// применяются и к diff-панели GIT: вешаем классы на .git-diff-content.
+function applyGitDiffSettings() {
+  const el = document.getElementById("gitDiffContent");
+  if (!el) return;
+  const cfg = window.ideSettings || {};
+  const size = Number(cfg.editorFontSize) || 13;
+  const tabSize = Math.max(1, Math.min(16, Number(cfg.editorTabSize) || 2));
+  // Ширина колонки номеров ≈ символ + отступ; масштабируется вместе со шрифтом.
+  const charWidth = size * 0.6;
+  const numWidth = Math.round(charWidth * tabSize * 2 + 14);
+  el.style.setProperty("--git-diff-font-size", size + "px");
+  el.style.setProperty("--git-diff-num-width", numWidth + "px");
+  el.classList.toggle("git-no-line-numbers", !cfg.editorLineNumbers);
+  el.classList.toggle("git-wrap-lines", !!cfg.editorWordWrap);
+}
+window.applyGitDiffSettings = applyGitDiffSettings;
+
 if (window.AICH && window.AICH.plugins) {
   window.AICH.plugins.register("git", {
     onProjectLoaded() {
@@ -905,9 +943,13 @@ if (window.AICH && window.AICH.plugins) {
     },
 
     async onActivate() {
+      applyGitDiffSettings();
       try {
         await refreshGit();
       } catch {}
+    },
+    onIdeSettingsChanged() {
+      applyGitDiffSettings();
     },
 
     paletteCommands: [

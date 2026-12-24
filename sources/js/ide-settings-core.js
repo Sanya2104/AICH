@@ -163,6 +163,11 @@ function applyIdeSettings() {
   }
   applyEditorSettingsToCM();
   applyProviderVisibility();
+  try {
+    window.AICH?.plugins?.dispatch?.("onIdeSettingsChanged", window.ideSettings);
+  } catch (e) {
+    console.warn("onIdeSettingsChanged:", e);
+  }
 }
 
 function applyEditorSettingsToCM() {
