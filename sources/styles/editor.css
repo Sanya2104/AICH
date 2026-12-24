@@ -41,8 +41,6 @@
   min-height: 36px;
   gap: var(--sp-1);
   padding: var(--sp-1) var(--sp-2) var(--sp-1);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scroll-thumb) transparent;
 }
 .editor-tab-bar:empty {
   display: none;

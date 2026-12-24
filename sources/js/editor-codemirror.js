@@ -278,7 +278,12 @@ function createEditor(host, opts = {}) {
       bridge._programmatic = true;
       try {
         const clamped = Math.min(pos, view.state.doc.length);
-        view.dispatch({ selection: { anchor: clamped, head: clamped } });
+        // Прокрутка к курсору — иначе при переключении вкладок
+        // остаётся прокрутка предыдущего файла (общий EditorView).
+        view.dispatch({
+          selection: { anchor: clamped, head: clamped },
+          effects: EditorView.scrollIntoView(clamped, { y: "nearest" }),
+        });
       } finally {
         bridge._programmatic = false;
       }
