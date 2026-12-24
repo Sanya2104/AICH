@@ -16,6 +16,7 @@
     "git-log",
     "git-commit",
     "git-sync",
-    "git-discard"
+    "git-discard",
+    "git-changed-lines"
   ]
 }

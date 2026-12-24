@@ -228,6 +228,18 @@ body.resizing {
   line-height: 1;
 }
 
+/* ─── Git: изменённые файлы и папки на их пути (плагин git) ─── */
+/* Цвет совпадает с полоской гуттера в редакторе (#e8b543). */
+.tree-item.tree-git-modified .name {
+  color: #e8b543;
+}
+.tree-item.tree-git-modified .badge {
+  filter: sepia(0.6) saturate(1.4);
+}
+.tree-item.tree-git-folder .name {
+  color: rgba(232, 181, 67, 0.85);
+}
+
 .twisty {
   display: inline-flex;
   align-items: center;

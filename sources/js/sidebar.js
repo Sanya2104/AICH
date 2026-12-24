@@ -91,6 +91,67 @@ function setupIdeSettingsResizer() {
   });
 }
 
+// ═══ Git-статус файлов для подсветки в дереве ═══
+// Плагин git выставляет эти хуки (window.updateGitTreeModified /
+// window.clearGitTreeModified); sidebar.js только рендерит классы и
+// следит, чтобы renderFileList не терял их при перерисовке (фильтр,
+// открытие/закрытие папок, F5).
+
+let _gitModifiedPaths = null; // Set<string> | null
+let _gitDirtyPaths = null; // Set<string> | null (папки с изменёнными файлами внутри)
+
+// Живой гейт: подсветка рендерится ТОЛЬКО если плагин git включён.
+// Это защита от гонки: асинхронные хуки плагина могут завершиться позже
+// выключения и попытаться вернуть классы — рендер их просто проигнорирует.
+function _gitColoringAllowed() {
+  try {
+    const d = window.AICH?.plugins?.getDisabledSet?.();
+    return !(d && d.has("git"));
+  } catch {
+    return false;
+  }
+}
+
+function _gitIsModified(path) {
+  return !!(path && _gitColoringAllowed() && _gitModifiedPaths && _gitModifiedPaths.has(path));
+}
+
+function _gitFolderIsDirty(path) {
+  return !!(_gitColoringAllowed() && _gitDirtyPaths && _gitDirtyPaths.has(path));
+}
+
+function _gitMarkModified(paths) {
+  const set = new Set(Array.isArray(paths) ? paths : []);
+  if (!set.size) {
+    _gitClearModified();
+    return;
+  }
+  _gitModifiedPaths = set;
+  _gitDirtyPaths = new Set();
+  for (const p of set) {
+    const parts = p.split("/");
+    let acc = "";
+    for (let i = 0; i < parts.length - 1; i++) {
+      acc = acc ? acc + "/" + parts[i] : parts[i];
+      _gitDirtyPaths.add(acc);
+    }
+  }
+  try {
+    scheduleRenderFileList();
+  } catch {}
+}
+
+function _gitClearModified() {
+  _gitModifiedPaths = null;
+  _gitDirtyPaths = null;
+  try {
+    scheduleRenderFileList();
+  } catch {}
+}
+
+window._gitMarkModified = _gitMarkModified;
+window._gitClearModified = _gitClearModified;
+
 function buildTree(files) {
   const root = { children: new Map() };
   for (const file of files) {
@@ -153,6 +214,10 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
       name.textContent = child.name;
       li.appendChild(twisty);
       li.appendChild(name);
+      // Папки на пути к изменённым файлам (git) — мягкая подсветка.
+      if (_gitFolderIsDirty(child.path)) {
+        li.classList.add("tree-git-folder");
+      }
       li.onclick = (e) => {
         e.stopPropagation();
         if (expandedFolders.has(child.path)) expandedFolders.delete(child.path);
@@ -209,6 +274,11 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
       li.title = `${child.path}\n${(child.size / 1024).toFixed(1)} KB`;
       if (child.path === activeFile) li.classList.add("active");
       if (usedFiles.has(child.path)) li.classList.add("used");
+      // Изменённые файлы (git, относительно HEAD) — жёлтая подсветка.
+      if (_gitIsModified(child.path)) {
+        li.classList.add("tree-git-modified");
+        li.title = `${child.path}\nИзменён (git)`;
+      }
       li.onclick = (e) => {
         e.stopPropagation();
         openFile(child.path);

@@ -105,7 +105,9 @@ window.AICH.plugins = {
 
     const entries = Array.isArray(m.entry) ? m.entry : m.entry ? [m.entry] : [];
     for (const entry of entries) {
-      await this._loadScript(`sources/plugins/${m.id}/${entry}`);
+      await this._loadScript(
+        `sources/plugins/${m.id}/${entry}?v=${Date.now()}`,
+      );
     }
   },
 
@@ -382,6 +384,46 @@ window.AICH.plugins = {
     const m = this._manifests.find((x) => x.id === id);
     if (!m) return false;
     this._applyPluginVisibility(m, !!enabled);
+    // Уведомление о переключении — БЕЗ фильтра disabled: выключенный плагин
+    // должен получить событие, чтобы убрать свои следы из UI/редактора
+    // (например, гуттер изменённых строк в CodeMirror).
+    // ВАЖНО: Function.prototype.apply требует ВТОРОЙ аргумент массивом —
+    // apply(rt, [id, enabled]), иначе TypeError «CreateListFromArrayLike».
+    for (const [pid, rt] of this._registry) {
+      if (typeof rt.onPluginToggled === "function") {
+        try {
+          rt.onPluginToggled.apply(rt, [id, !!enabled]);
+        } catch (e) {
+          console.error(`[plugins] ${pid}.onPluginToggled:`, e);
+        }
+      }
+    }
+    // ГАРАНТИЯ для гуттера «изменённые строки» (плагин git): при ВЫКЛЮЧЕНИИ
+    // полоски обязанно исчезнуть, даже если хук плагина не сработал или его
+    // async-цепочка вернулась позже. Дешёвая проверка по наличию маркеров.
+    if (!enabled && id === "git") {
+      try {
+        window.cm?.instance?.setGitLines?.(null);
+      } catch {}
+    }
+    // Симметричная гарантия ВКЛЮЧЕНИЯ: сразу обновить дерево и запросить
+    // маркеры активной вкладки (повтор через 300 мс — страховка от гонок
+    // холодного кэша статуса внутри самого refreshEditorGitMarkers).
+    if (enabled && id === "git") {
+      try {
+        window.syncGitTreeHighlight?.();
+      } catch {}
+      try {
+        window.refreshEditorGitMarkers?.();
+      } catch {}
+      setTimeout(() => {
+        try {
+          window.refreshEditorGitMarkers?.();
+        } catch {}
+      }, 300);
+    }
+    // Перерисовка дерева — сбросить POSSIBLE晚ние git-классы: рендер сам
+    // проверяет живой гейт disabled (sidebar._gitColoringAllowed).
     try {
       if (typeof renderFileList === "function") renderFileList();
     } catch {}

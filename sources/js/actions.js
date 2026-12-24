@@ -116,6 +116,11 @@ async function loadRoot(root, opts = {}) {
   activeTabIndex = -1;
   usedFiles.clear();
   expandedFolders.clear();
+  // Смена проекта — снять git-подсветку дерева (плагин пересчитает статус
+  // сам через onProjectLoaded; если плагин выключен — подсветки не будет).
+  try {
+    window._gitClearModified?.();
+  } catch {}
   fileListEl.innerHTML = "";
   renderTabBar();
   if (typeof hideImageViewer === "function") hideImageViewer();
@@ -266,6 +271,10 @@ async function closeProject() {
   activeTabIndex = -1;
   usedFiles.clear();
   expandedFolders.clear();
+  // Закрытие проекта — убрать git-подсветку дерева.
+  try {
+    window._gitClearModified?.();
+  } catch {}
   fileListEl.innerHTML = "";
   fileCountEl.textContent = "";
 

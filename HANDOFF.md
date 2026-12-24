@@ -149,6 +149,133 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-24] **Подсветка изменённых строк в редакторе (плагин git)**:
+  - БАЗА СРАВНЕНИЯ — HEAD (вариант B): подсвечиваются незакоммиченные правки
+    (staged + unstaged), т.е. всё, что уйдёт в следующий push. Работает
+    только при активном плагине git и текстовой вкладке внутри проекта.
+  - Backend (`plugins/git/backend/index.js`): новый IPC `git-changed-lines`
+    → `getGitChangedLines(root, path)` — парсит хунки `git diff -U0 HEAD --
+    <path>` в номера строк нового файла; untracked → все строки (лимит
+    200000); бинарные/битые репозитории → []. Проверено живьём на этом же
+    репозитории (modified/untracked/clean/missing).
+  - Frontend плагина: `refreshEditorGitMarkers()` — гейты (плагин включён →
+    вкладка text/root есть → isRepo → файл есть в status-списке, иначе
+    ноль IPC-вызовов) → `cm.instance.setGitLines(Set)`. Защита от гонки:
+    `_gitMarkersReqKey`, устаревшие ответы игнорируются. Вызывается из
+    хуков onTabChanged / onFilesSaved / onPluginToggled и из finally
+    refreshGit (покрывает commit/discard/sync/manual refresh). Очистка —
+    clearGitView/onProjectClosed и при выключении плагина.
+  - CodeMirror (`editor-codemirror.js`): класс `GitLineBarMarker` (GutterMarker)
+    + компартмент `gitGutterCompartment` с `gutter({class:"cm-git-gutter"})`;
+    ВАЖНО: компартмент объявлен ДО `lineNumbersCompartment` в extensions —
+    порядок гуттеров = порядок extensions, поэтому полоска рендерится ЛЕВЕЕ
+    номеров строк. Методы моста: `setGitLines(Set|null)`.
+  - КРИТИЧЕСКИЙ УРОК (исправлено после бага «пропали номера строк»):
+    `gutter().config.markers` — это `(view) => RangeSet<GutterMarker>` (как
+    у foldGutter: `RangeSetBuilder.add(lineFrom, lineFrom, marker)`), а НЕ
+    per-line функция `(view, lineNo) => marker|null`. При неверной сигнатуре
+    внутренности syncGutters падают («Cannot read properties of null
+    (reading 'isEmpty')») и гуттер ломает renders ВСЕХ гуттеров — номера
+    строк исчезают. Проверено headless-тестом на jsdom (@codemirror/view
+    6.34.1 + vendor-бандл): без маркеров/с маркерами/после сброса
+    lineNumbers=6 стабильно, полоски рендерятся по числу строк в Set.
+  - CSS (`plugins/git/frontend/git.css`): `.cm-git-gutter` — padding/min-width
+    0 (без маркеров колонка схлопывается, сдвига нет); `.cm-git-line-bar` —
+    3px полоса #e8b543, высота `1lh` (+min-height фолбэк; height:100% не
+    работал бы — auto-родитель).
+  - `plugin-registry.js`: (1) `setPluginEnabled` диспетчеризует новое событие
+    `onPluginToggled(id, enabled)` БЕЗ фильтра disabled — иначе выключенный
+    плагин не смог бы убрать свои следы из UI/редактора; (2) entry-скрипты
+    плагинов теперь грузятся с кешбастом `?v=Date.now()` (раньше без него —
+    WebView2 мог отдать старый index.js плагина после обновления).
+  - Версии: plugin-registry v15, editor-codemirror v24. Стили/скрипты плагина
+    кешбастятся автоматически.
+  - Нюанс: подсветка отражает состояние файла НА ДИСКЕ (обновление по
+    сохранению); несохранённые правки в буфере не подсвечиваются до Ctrl+S.
+
+- [2026-12-24] **Жёлтая подсветка изменённых файлов в дереве проекта +
+  мгновенное снятие следов плагина git**:
+  - `sidebar.js`: глобальное состояние `_gitModifiedPaths` / `_gitDirtyPaths`
+    и хелперы `window._gitMarkModified(paths)` / `window._gitClearModified()`
+    (папки на пути к изменённому файлу строятся автоматически). В
+    `renderNode()` файлам даётся класс `tree-git-modified`, папкам —
+    `tree-git-folder`. Классы живут в DOM-состоянии, а renderFileList
+    перерисовывается часто (фильтр/папки/F5) — состояние держится в sidebar.
+  - `styles/sidebar.css`: `.tree-git-modified .name` → #e8b543 (тот же цвет,
+    что гуттер), badge сепия-фильтр; `.tree-git-folder .name` → тот же цвет
+    с альфой 0.85. Активная вкладка/used перекрывают подсветку (CSS-порядок).
+  - Плагин git: `syncGitTreeHighlight()` вызывается из refreshGit после
+    КАЖДОГО изменения gitStatusCache (все ветки, включая ошибки/не-repo/
+    git недоступен) и из refreshGitBadgeOnly. При включении плагина
+    (`onPluginToggled` enabled=true) дополнительно запускает refreshGit()
+    со свежим статусом.
+  - МГНОВЕННОЕ ВЫКЛЮЧЕНИЕ без перезагрузки IDE: `clearGitUiTraces()` (гуттер
+    + дерево) вызывается из `onPluginToggled` при disabled=true — событие
+    диспетчеризированное через setPluginEnabled БЕЗ фильтра disabled.
+    Дополнительно: сброс `_gitClearModified()` в loadRoot (смена проекта) и
+    в закрытии проекта (actions.js) — защита от «залипшей» подсветки чужого
+    проекта; гейт getDisabledSet внутри refreshEditorGitMarkers чистит оба
+    следа даже если хук не сработал.
+  - Версии: sidebar v28, actions v19 (plugin-registry/editor-codemirror —
+    как в предыдущем пункте, entry/CSS плагина кешбастятся автоматически).
+
+- [2026-12-24] **Исправлены гонки git-подсветки (баги пользователя)**:
+  - БАГ 1 «при выключении плагина полоски/жёлтые файлы остаются»: синхронная
+    очистка по onPluginToggled ПРОИГРЫВАЛА гонку — уже запущенные async-цепочки
+    (refreshEditorGitMarkers после await ipcCall, фоновый refreshGit)
+    завершались ПОСЛЕ очистки и возвращали следы. ФИКС: пост-гейт `_isDisabled()`
+    после КАЖДОГО await внутри refreshEditorGitMarkers (результат не применяется,
+    если плагин выключили во время запроса); ДРУГОЙ слой защиты — sidebar сам
+    не рендерит git-классы при выключенном плагине (`_gitColoringAllowed()`,
+    живой гейт через getDisabledSet в _gitIsModified/_gitFolderIsDirty), т.е.
+    даже «поздний» вызов _gitMarkModified ничего не отрисует.
+  - БАГ 2 «бейдж/полоски/дерево появляются только после захода в раздел Git /
+    редактор»: при включении плагина onPluginToggled запускает полный
+    refreshGit() (badge+дерево сразу) + syncGitTreeHighlight() +
+    refreshEditorGitMarkers(); refreshEditorGitMarkers при догрузке статуса
+    теперь тоже вызывает syncGitTreeHighlight(). Полоски в редакторе всё же
+    требуют активной текстовой вкладки (onTabChanged) — это by design.
+  - clearGitView (onProjectClosed) дополнительно чистит дерево.
+  - Версия: sidebar v29.
+
+- [2026-12-24] **Гарантия исчезновения гуттера при выключении git** (баг
+  «деревo очистилось, а полоски остались»): headless-тест кода гуттера
+  показал, что setGitLines(null) работает корректно (bar 3→0) — значит
+  хук плагина/async-цепочка не дошли до очистки. УСИЛЕНО:
+  - `clearGitUiTraces()` в плагине: каждый шаг изолирован try/catch с
+    console.error (сбой одного не блокирует остальные);
+  - plugin-registry.setPluginEnabled: при disabled id==="git" вызывается
+    window.cm?.instance?.setGitLines?.(null) ПРЯМО из диспетчера — гарантия
+    независима от хуков плагина и его async-гонок; затем renderFileList()
+    (перерисовка дерева со сбросом晚ных классов через живой гейт).
+  Если после этого полоски ВСЁ РАВНО остаются — проблема в кешe WebView2
+  (старый editor-codemirror без setGitLines или старый плагин): нужен полный
+  перезапуск приложения (_restart.ps1), не Ctrl+R.
+
+- [2026-12-24] **Мгновенное появление маркеров при ВКЛЮЧЕНИИ git-плагина**
+  (баг: полоски появлялись только после захода в раздел Git): выключение
+  чинилось гарантией диспетчера, включение полагалось только на хук — и не
+  дотягивало. ФИКС (plugin-registry.setPluginEnabled, симметрично выключению):
+  при enabled && id==="git" диспетчер сам вызывает window.syncGitTreeHighlight()
+  и window.refreshEditorGitMarkers() + повторный refreshEditorGitMarkers через
+  300 мс (страховка от гонок холодного кэша статуса). Плюс точечная диагностика
+  console.info/warn в refreshEditorGitMarkers: каждая ранняя ветка логирует
+  причину («плагин выключен», «нет активной текстовой вкладки», «не repo»,
+  «файл не изменён», «устаревший ответ», «git-changed-lines вернул пусто») либо
+  успех («маркеры применены: путь, N строк») — при баге смотреть консоль F12.
+  Версия: plugin-registry v16.
+
+- [2026-12-24] **Исправлен TypeError в onPluginToggled (корень бага «полоски
+  при включении появляются только после захода в Git»)** — лог консоли дал
+  точный ответ: `rt.onPluginToggled.apply(rt, id, !!enabled)` бросал
+  «CreateListFromArrayLike called on non-object», потому что apply требует
+  ВТОРОЙ аргумент МАССИВОМ (`apply(rt, [id, enabled])`). Исключение роняло
+  весь блок гарантированного включения в setPluginEnabled ДО вызова
+  syncGitTreeHighlight()/refreshEditorGitMarkers — гарантии не срабатывали,
+  хук плагина работал сам по себе (виден лог «маркеры применены»). ФИКС —
+  массив в apply; аналогичных мест больше нет (grep по .apply). Проверка:
+  лог должен показывать «[git] markers применены» сразу после включения.
+
 - [2026-12-24] **Запоминание позиции скролла при открытии файла**:
   - Новый `sources/js/editor-scroll-memory.js`: единый store позиций
     (localStorage `aich.editorScroll.v1`, ключ `root::path`, LRU ≤ 300

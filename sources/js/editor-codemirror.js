@@ -28,6 +28,11 @@ import {
   foldKeymap,
   indentUnit,
 } from "./vendor/codemirror-bundle.js";
+import {
+  gutter,
+  GutterMarker,
+  RangeSetBuilder,
+} from "./vendor/codemirror-bundle.js";
 import { StreamLanguage } from "./vendor/codemirror-bundle.js";
 import {
   closeBrackets,
@@ -97,6 +102,51 @@ function createEditor(host, opts = {}) {
   const lineWrapCompartment = new Compartment();
   const lineNumbersCompartment = new Compartment();
 
+  // Гуттер «изменённые строки» (плагин git): номера строк изменённых
+  // относительно HEAD. Компартмент объявлен ДО lineNumbers — поэтому его
+  // колонка рендерится ЛЕВЕЕ номеров (порядок гуттеров = порядок
+  // extensions). Пустой маркер → нулевая ширина, сдвига нет.
+  const gitGutterCompartment = new Compartment();
+  let _gitLines = null; // Set<number> | null
+  class GitLineBarMarker extends GutterMarker {
+    eq(other) {
+      return other instanceof GitLineBarMarker;
+    }
+    toDOM() {
+      const s = document.createElement("span");
+      s.className = "cm-git-line-bar";
+      return s;
+    }
+  }
+  const _gitMarker = new GitLineBarMarker();
+  // ВАЖНО: gutter().markers — это (view) => RangeSet<GutterMarker>, а НЕ
+  // per-line функция (иначе внутренности гуттера падают и рендер всех
+  // гуттеров, включая номера строк, отключается). Паттерн — как у
+  // foldGutter: RangeSetBuilder + add(lineFrom, lineFrom, marker).
+  function _gitGutterMarkers(view) {
+    try {
+      const b = new RangeSetBuilder();
+      if (_gitLines && _gitLines.size) {
+        const total = view.state.doc.lines;
+        for (const n of _gitLines) {
+          if (n >= 1 && n <= total) {
+            const from = view.state.doc.line(n).from;
+            b.add(from, from, _gitMarker);
+          }
+        }
+      }
+      return b.finish();
+    } catch {
+      return new RangeSetBuilder().finish();
+    }
+  }
+  function _gitGutterExtension() {
+    return gutter({
+      class: "cm-git-gutter",
+      markers: _gitGutterMarkers,
+    });
+  }
+
   const initialLang = getLanguageForPath(opts.initialPath || "");
   const bridge = {
     _programmatic: false,
@@ -108,6 +158,9 @@ function createEditor(host, opts = {}) {
   const startState = EditorState.create({
     doc: opts.initialText || "",
     extensions: [
+      // Порядок гуттеров = порядок extensions: наш гуттер ДО lineNumbers,
+      // чтобы полоска рендерилась левее номеров строк.
+      gitGutterCompartment.of(_gitGutterExtension()),
       lineNumbersCompartment.of(initialLineNumbers ? lineNumbers() : []),
       highlightActiveLineGutter(),
       highlightSpecialChars(),
@@ -328,6 +381,19 @@ function createEditor(host, opts = {}) {
         return view.state.doc.lineAt(block.from).number;
       } catch {
         return 0;
+      }
+    },
+    // Внешние маркеры строк (плагин git): Set<number> номеров строк или
+    // null (сброс). Перерисовывает только гуттер-компармент.
+    setGitLines: (lines) => {
+      _gitLines = lines instanceof Set ? lines : null;
+      bridge._programmatic = true;
+      try {
+        view.dispatch({
+          effects: gitGutterCompartment.reconfigure(_gitGutterExtension()),
+        });
+      } finally {
+        bridge._programmatic = false;
       }
     },
     // Прокрутить к строке так, чтобы она стала первой видимой (y:"start").

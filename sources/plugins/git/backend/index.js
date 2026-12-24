@@ -500,6 +500,77 @@ async function gitDiscard(root, relPath) {
   return { ok: true, path: relPath, action: "delete" };
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// git-changed-lines: номера строк НОВОГО файла, изменённые относительно
+// HEAD (вариант B: незакоммиченные правки = то, что уйдёт в следующий push).
+// Для untracked — все строки файла. Бинарные файлы → [].
+// Используется гуттером CodeMirror (полоска слева от номеров строк).
+// ═══════════════════════════════════════════════════════════════════
+const GIT_MARKED_LINES_MAX = 200000;
+
+async function getGitChangedLines(root, relPath) {
+  if (!root) throw new Error("Не указан корень проекта");
+  if (!relPath) throw new Error("Не указан путь файла");
+  if (!(await checkGitAvailable())) return [];
+  if (!(await isGitRepo(root))) return [];
+
+  let tracked = false;
+  try {
+    await gitRun(root, ["ls-files", "--error-unmatch", "--", relPath]);
+    tracked = true;
+  } catch {}
+
+  if (!tracked) {
+    // Untracked: весь файл считается новым.
+    const fullPath = path.resolve(root, relPath);
+    const rootResolved = path.resolve(root);
+    if (
+      !fullPath.startsWith(rootResolved + path.sep) &&
+      fullPath !== rootResolved
+    ) {
+      throw new Error("Путь вне проекта");
+    }
+    try {
+      const content = await readFile(fullPath, "utf-8");
+      const total = Math.min(content.split("\n").length, GIT_MARKED_LINES_MAX);
+      const out = [];
+      for (let i = 1; i <= total; i++) out.push(i);
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  // diff HEAD покрывает и staged, и unstaged изменения рабочей копии.
+  let stdout = "";
+  try {
+    ({ stdout } = await gitRun(root, [
+      "diff",
+      "--no-color",
+      "-U0",
+      "HEAD",
+      "--",
+      relPath,
+    ]));
+  } catch {
+    // Нет коммитов / битый репозиторий — подсветки нет.
+    return [];
+  }
+
+  const lines = [];
+  const hunkRe = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
+  for (const raw of stdout.split("\n")) {
+    const m = raw.match(hunkRe);
+    if (!m) continue;
+    const start = parseInt(m[1], 10);
+    const count = m[2] === undefined ? 1 : parseInt(m[2], 10);
+    for (let i = start; i < start + count && lines.length < GIT_MARKED_LINES_MAX; i++) {
+      lines.push(i);
+    }
+  }
+  return lines;
+}
+
 export default {
   id: "git",
   handlers: {
@@ -509,5 +580,6 @@ export default {
     "git-commit": async (p) => await gitCommit(p.root, p.message, p.paths),
     "git-sync": async (p) => await gitSync(p.root),
     "git-discard": async (p) => await gitDiscard(p.root, p.path),
+    "git-changed-lines": async (p) => await getGitChangedLines(p.root, p.path),
   },
 };

@@ -68,11 +68,137 @@ function updateGitBadge() {
   }
 }
 
+// ─── Подсветка изменённых строк в редакторе (гуттер CodeMirror) ───
+// Полоска слева от номеров строк на строках, изменённых относительно HEAD
+// (незакоммиченные правки). Активна только когда плагин git включён —
+// dispatch не вызывает хуки выключенных плагинов, а setPluginEnabled
+// сбрасывает декорации напрямую (см. plugin-registry.js).
+let _gitMarkersReqKey = null;
+
+// Синхронизировать подсветку изменённых файлов в дереве проекта (sidebar):
+// жёлтые имена у изменённых файлов и у всех папок на их пути.
+// ГЕЙТ disabled проверяется здесь И в sidebar._gitColoringAllowed — двойная
+// защита от гонки: этот вызов может завершиться после выключения плагина,
+// но тогда рендер дерева классы просто не проставит.
+function syncGitTreeHighlight() {
+  try {
+    const files = gitStatusCache && Array.isArray(gitStatusCache.files) ? gitStatusCache.files : [];
+    if (_gitIsRepoActive()) {
+      window._gitMarkModified?.(files.map((f) => f.path));
+    } else {
+      window._gitClearModified?.();
+    }
+  } catch {}
+}
+
+function _gitIsRepoActive() {
+  return !!(gitStatusCache && gitStatusCache.isRepo);
+}
+
+function _clearEditorGitMarkers() {
+  try {
+    window.cm?.instance?.setGitLines?.(null);
+  } catch {}
+}
+
+// Полностью убрать следы плагина из UI (выключение «на лету» или закрытие
+// проекта): гуттер редактора + подсветка дерева. Каждый шаг изолирован —
+// сбой одного не должен блокировать остальные.
+function clearGitUiTraces() {
+  try {
+    _clearEditorGitMarkers();
+  } catch (e) {
+    console.error("[git] clear markers failed:", e);
+  }
+  try {
+    window._gitClearModified?.();
+  } catch (e) {
+    console.error("[git] clear tree failed:", e);
+  }
+}
+
+async function refreshEditorGitMarkers() {
+  // Гейт в момент ВЫЗОВА.
+  const _isDisabled = () => {
+    try {
+      const d = window.AICH?.plugins?.getDisabledSet?.();
+      return !!(d && d.has("git"));
+    } catch {
+      return false;
+    }
+  };
+  if (_isDisabled()) {
+    console.info("[git] markers: плагин выключен — пропуск");
+    clearGitUiTraces();
+    return;
+  }
+  try {
+    const tab = typeof getActiveTab === "function" ? getActiveTab() : null;
+    // Маркеры только для текстовых вкладок внутри проекта.
+    if (!tab || tab.kind !== "text" || !tab.root || !currentRoot) {
+      console.info("[git] markers: нет активной текстовой вкладки проекта — пропуск");
+      return _clearEditorGitMarkers();
+    }
+
+    // Статус может быть ещё не загружен (холодный старт / смена проекта).
+    if (!(gitStatusCache && gitStatusCache.isRepo)) {
+      const st = await window.ipcCall("git-status", { root: currentRoot });
+      // ПОСТ-гейт: плагин могли выключить во время запроса.
+      if (_isDisabled()) return clearGitUiTraces();
+      if (!st.ok || !st.data || !st.data.isRepo) {
+        console.info("[git] markers: проект не repo — очистка");
+        return _clearEditorGitMarkers();
+      }
+      gitStatusCache = st.data;
+      updateGitBadge();
+      syncGitTreeHighlight();
+    }
+    if (!gitStatusCache || !gitStatusCache.isRepo) {
+      return _clearEditorGitMarkers();
+    }
+
+    // Файл не изменился с HEAD (или удалён/переименован) — маркеров нет.
+    // Untracked («?») есть в статусе — они подсвечиваются целиком.
+    const changed = (gitStatusCache.files || []).some((f) => f.path === tab.path);
+    if (!changed) {
+      console.info("[git] markers:", tab.path, "— файл не изменён, очистка");
+      return _clearEditorGitMarkers();
+    }
+
+    const reqKey = currentRoot + "::" + tab.path;
+    _gitMarkersReqKey = reqKey;
+    const res = await window.ipcCall("git-changed-lines", {
+      root: currentRoot,
+      path: tab.path,
+    });
+    // ПОСТ-гейты: устаревший ответ (быстрое переключение вкладок) или
+    // выключенный плагин — результат НЕ применяем.
+    if (_isDisabled() || _gitMarkersReqKey !== reqKey) {
+      console.info("[git] markers: устаревший ответ/выключен — пропуск применения");
+      return;
+    }
+    if (!res.ok || !Array.isArray(res.data) || !res.data.length) {
+      console.warn("[git] markers: git-changed-lines вернул пусто/ошибку:", res.ok ? "[]" : res.data);
+      return _clearEditorGitMarkers();
+    }
+    window.cm?.instance?.setGitLines?.(new Set(res.data));
+    console.info("[git] markers применены:", tab.path, res.data.length, "строк");
+  } catch (e) {
+    console.error("[git] markers: ошибка", e);
+    _clearEditorGitMarkers();
+  }
+}
+window.refreshEditorGitMarkers = refreshEditorGitMarkers;
+
 function clearGitView() {
   gitStatusCache = null;
   gitSelectedPath = null;
   gitSelectedFiles = new Set();
   gitLastHead = "";
+  _clearEditorGitMarkers();
+  try {
+    window._gitClearModified?.();
+  } catch {}
   const branchEl = document.getElementById("gitBranch");
   const filesEl = document.getElementById("gitFiles");
   const diffTitleEl = document.getElementById("gitDiffTitle");
@@ -264,6 +390,7 @@ async function refreshGitBadgeOnly() {
         [...gitSelectedFiles].filter((p) => validPaths.has(p)),
       );
       updateGitBadge();
+      syncGitTreeHighlight();
       if (currentSection === "git" && gitStatusCache.isRepo) {
         const branchEl = document.getElementById("gitBranch");
         if (branchEl)
@@ -293,6 +420,7 @@ async function refreshGit() {
     gitStatusCache = null;
     gitSelectedFiles = new Set();
     gitLastHead = "";
+    syncGitTreeHighlight();
     if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
     filesEl.innerHTML = '<div class="git-empty">Проект не открыт.</div>';
     if (diffContentEl) diffContentEl.innerHTML = "";
@@ -320,6 +448,7 @@ async function refreshGit() {
       gitStatusCache = null;
       gitSelectedPath = null;
       gitSelectedFiles = new Set();
+      syncGitTreeHighlight();
       if (diffCloseBtn) diffCloseBtn.style.display = "none";
   if (document.getElementById("gitDiffOpen")) document.getElementById("gitDiffOpen").style.display = "none";
       renderGitCommitSection();
@@ -330,6 +459,7 @@ async function refreshGit() {
     if (!res.data || typeof res.data !== "object") {
       filesEl.innerHTML =
         '<div class="git-empty git-error">Некорректный ответ от git.</div>';
+      syncGitTreeHighlight();
       return;
     }
 
@@ -340,8 +470,11 @@ async function refreshGit() {
     gitSelectedFiles = new Set(
       [...gitSelectedFiles].filter((p) => validPaths.has(p)),
     );
+    // Жёлтая подсветка изменённых файлов в дереве проекта.
+    syncGitTreeHighlight();
 
     if (gitStatusCache.gitAvailable === false) {
+      syncGitTreeHighlight();
       if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
       filesEl.innerHTML =
         '<div class="git-empty">Git не установлен в системе.</div>';
@@ -356,6 +489,7 @@ async function refreshGit() {
     }
 
     if (!gitStatusCache.isRepo) {
+      syncGitTreeHighlight();
       if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> —';
       filesEl.innerHTML =
         '<div class="git-empty">Проект не является git-репозиторием.</div>';
@@ -398,6 +532,8 @@ async function refreshGit() {
       gitLoading = false;
       renderGitCommitSection();
       updateGitBadge();
+      // Маркеры изменённых строк в редакторе зависят от статуса.
+      refreshEditorGitMarkers().catch(() => {});
     }
   }
 }
@@ -900,6 +1036,7 @@ window.toggleGitHistory = toggleGitHistory;
 window.doGitCommit = doGitCommit;
 window.doGitSync = doGitSync;
 window.discardGitFile = discardGitFile;
+window.syncGitTreeHighlight = syncGitTreeHighlight;
 
 try {
   _attachRailBadge();
@@ -937,9 +1074,29 @@ if (window.AICH && window.AICH.plugins) {
     },
     onFilesSaved() {
       refreshGitBadgeOnly().catch(() => {});
+      refreshEditorGitMarkers().catch(() => {});
     },
     onFilesChanged() {
       refreshGitBadgeOnly().catch(() => {});
+    },
+    onTabChanged() {
+      refreshEditorGitMarkers().catch(() => {});
+    },
+    onPluginToggled(id, enabled) {
+      // Выключили плагин — мгновенно (без перезагрузки) убрать все следы:
+      // гуттер изменённых строк и жёлтую подсветку в дереве файлов.
+      // Включили — пересчитать оба источника (с гейтом disabled).
+      if (id !== "git") return;
+      if (!enabled) {
+        clearGitUiTraces();
+      } else {
+        const disabled = window.AICH?.plugins?.getDisabledSet?.();
+        if (!(disabled && disabled.has("git"))) {
+          refreshEditorGitMarkers().catch(() => {});
+          syncGitTreeHighlight();
+          if (currentRoot) refreshGit().catch(() => {});
+        }
+      }
     },
 
     async onActivate() {

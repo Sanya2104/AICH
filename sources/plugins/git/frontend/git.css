@@ -699,3 +699,22 @@
   cursor: pointer;
   margin: 0;
 }
+/* ─── Гуттер «изменённые строки» в редакторе CodeMirror ─── */
+/* Колонка плагина git рендерится ЛЕВЕЕ номеров строк (порядок гуттеров
+   задаётся порядком extensions в editor-codemirror.js). Без маркеров
+   ширина колонки схлопывается в нуль — сдвига нет. */
+.cm-git-gutter {
+  padding: 0 !important;
+  min-width: 0 !important;
+  width: auto !important;
+}
+.cm-git-line-bar {
+  display: block;
+  width: 3px;
+  /* Высота гуттер-элемента = высота строки кода; 1lh = его line-height.
+     min-height — фолбэк для старых WebView. */
+  height: 1lh;
+  min-height: 1.2em;
+  background: #e8b543;
+  border-radius: 1px;
+}
