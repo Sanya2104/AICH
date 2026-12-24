@@ -276,12 +276,17 @@ function renderAISettings(root) {
 
   for (const m of providersList) {
     const row = document.createElement("div");
-    row.className = "ide-settings-row";
+    row.className = "ide-settings-row ide-icon-row";
+
+    const icon = document.createElement("div");
+    icon.className = "ide-icon-box";
+    icon.innerHTML = m.icon || '<i class="ti ti-brain"></i>';
+    row.appendChild(icon);
 
     const left = document.createElement("div");
     left.className = "ide-settings-row-label";
     left.innerHTML =
-      `<span class="ide-settings-row-title">${m.icon ? m.icon + " " : ""}${Utils.escapeHtmlFull(m.name)}</span>` +
+      `<span class="ide-settings-row-title">${Utils.escapeHtmlFull(m.name)}</span>` +
       `<span class="ide-settings-row-hint">${Utils.escapeHtmlFull(m.id)}</span>`;
 
     const right = document.createElement("div");
@@ -309,7 +314,7 @@ function renderAISettings(root) {
       cfgBtn.style.padding = "4px 8px";
       cfgBtn.style.cursor = "pointer";
       cfgBtn.style.color = "inherit";
-      cfgBtn.style.fontSize = "14px";
+      cfgBtn.style.fontSize = "16px";
       cfgBtn.style.marginRight = "8px";
       cfgBtn.style.lineHeight = "1";
       cfgBtn.onclick = () => {
@@ -450,18 +455,19 @@ function renderPluginsSettings(root) {
 
   for (const m of manifests) {
     const row = document.createElement("div");
-    row.className = "ide-settings-row";
+    row.className = "ide-settings-row ide-icon-row";
+
+    const icon = document.createElement("div");
+    icon.className = "ide-icon-box";
+    icon.innerHTML = m.icon || '<i class="ti ti-plug"></i>';
+    row.appendChild(icon);
 
     const left = document.createElement("div");
     left.className = "ide-settings-row-label";
 
     const title = document.createElement("span");
     title.className = "ide-settings-row-title";
-    const iconSpan = document.createElement("span");
-    iconSpan.innerHTML = m.icon || '<i class="ti ti-plug"></i>';
-    iconSpan.style.marginRight = "6px";
-    title.appendChild(iconSpan);
-    title.appendChild(document.createTextNode(m.name || m.id));
+    title.textContent = m.name || m.id;
     left.appendChild(title);
 
     const hint = document.createElement("span");

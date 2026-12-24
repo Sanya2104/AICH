@@ -22,6 +22,18 @@
   display: inline-block;
   vertical-align: -0.125em;
   flex-shrink: 0;
+  /* ПРАВИЛО ПРОЕКТА: минимальный размер шрифтовой иконки — 16px.
+     1em сохраняет размер крупнее заданного в контексте (rail-icon 19px,
+     dialog-icon 20px), 16px — не даёт иконке стать мелкой в мелких строках. */
+  font-size: max(16px, 1em);
+}
+/* Исключение: выпадающие списки — иконки 14px */
+.dd-btn .ti,
+.dd-item .ti,
+.dd-arrow .ti,
+.dd-icon .ti,
+.dd-label .ti {
+  font-size: 14px;
 }
 .ti:before {
   display: inline-block;
@@ -59,6 +71,9 @@ button .ti,
 .ti-keyboard:before{content:"\ebd6"}
 .ti-arrow-up:before{content:"\ea25"}
 .ti-arrow-up-right:before{content:"\ea24"}
+.ti-send:before{content:"\eb1e"}
+.ti-layout-board:before{content:"\f6d4"}
+.ti-layout-board-split:before{content:"\f6d5"}
 .ti-arrow-right:before{content:"\ea1f"}
 .ti-arrow-back-up:before{content:"\eb77"}
 .ti-arrows-horizontal:before{content:"\eb59"}

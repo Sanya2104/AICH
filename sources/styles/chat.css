@@ -421,7 +421,8 @@
   font-variant-numeric: tabular-nums;
 }
 .agent-log-icon {
-  font-size: 11px;
+  font-size: 16px;
+  line-height: 1;
   flex-shrink: 0;
 }
 .agent-log-provider {
@@ -575,7 +576,7 @@
   cursor: not-allowed;
 }
 .btn-settings-ai {
-  font-size: 15px;
+  font-size: 16px;
 }
 
 /* ============ Область сообщений ============ */
@@ -878,6 +879,11 @@
   font-size: 10px;
 }
 .cb-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  line-height: 1;
   background: transparent;
   color: var(--text-faint);
   border: 1px solid transparent;
@@ -1263,11 +1269,12 @@
   color: var(--text-main);
 }
 .ag-chevron {
-  width: 14px;
+  width: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 16px;
+  line-height: 1;
   color: var(--text-faint);
   flex-shrink: 0;
 }
@@ -1352,11 +1359,12 @@
   flex-shrink: 0;
 }
 .al-chevron {
-  width: 14px;
+  width: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 16px;
+  line-height: 1;
   color: var(--text-faint);
   flex-shrink: 0;
 }
@@ -1780,10 +1788,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   padding: 0;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1;
   font-family: "Segoe UI", Arial, sans-serif;
   background: transparent;
@@ -1993,12 +2001,12 @@
   height: 42px;
   padding: 0;
   background: var(--accent);
-  color: transparent;
+  color: var(--accent-contrast);
   border: none;
   border-radius: var(--r-lg);
   cursor: pointer;
-  font-size: 0;
-  line-height: 0;
+  font-size: 20px;
+  line-height: 1;
   overflow: hidden;
   flex-shrink: 0;
   display: inline-flex;
@@ -2010,14 +2018,6 @@
     background 0.12s ease,
     transform 0.08s ease;
 }
-#sendBtn::before {
-  content: "↑";
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--accent-contrast);
-  display: block;
-}
 #sendBtn:hover:not(:disabled) {
   background: var(--accent-strong);
 }
@@ -2026,17 +2026,13 @@
 }
 #sendBtn:disabled {
   background: var(--bg-active);
-  cursor: not-allowed;
-}
-#sendBtn:disabled::before {
   color: var(--text-faint);
+  cursor: not-allowed;
 }
 .chat-input-toolbar #sendBtn {
   width: 36px;
   height: 28px;
   align-self: auto;
-}
-.chat-input-toolbar #sendBtn::before {
   font-size: 16px;
 }
 
@@ -2049,7 +2045,7 @@
   border: 1px solid var(--accent-red-strong);
   background: var(--accent-red-strong);
   color: #fff;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1;
   cursor: pointer;
   display: inline-flex;
@@ -2319,9 +2315,12 @@
 }
 .plan-step-icon {
   flex-shrink: 0;
-  width: 14px;
-  text-align: center;
-  font-size: 11px;
+  width: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  font-size: 16px;
   color: var(--text-faint);
 }
 .plan-step-text {

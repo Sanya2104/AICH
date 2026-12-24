@@ -13,6 +13,13 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 - Файлы присылаются целиком, без сокращений.
 - Версии ассетов в `index.html`: `foo.css?v=N` — поднимать N при правке.
+- **Шрифтовые иконки (Tabler, `.ti`)** — минимальный размер 16px:
+  базовое правило `.ti { font-size: max(16px, 1em) }` в `tabler-icons.css`
+  (крупные иконки вроде `.rail-icon` 19px сохраняют размер). Исключение —
+  выпадающие списки (`.dd-btn / .dd-item / .dd-arrow / .dd-icon / .dd-label`):
+  иконки 14px. Новые иконки не делать меньше 16px; контейнеры-кнопки —
+  `display: inline-flex; align-items: center; line-height: 1` для ровного
+  вертикального выравнивания иконки относительно текста.
 - Критичные файлы AICH (перезапуск): `index.js`, `main.js`,
   `editor-codemirror.js`, `index.html`, `main.css`.
 - Стили агент-ответа — в конце `chat.css` / `themes.css`.

@@ -167,9 +167,15 @@
   white-space: nowrap;
 }
 #section-logcat .dd-arrow {
-  font-size: 9px;
   color: var(--text-faint);
   transition: transform 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#section-logcat .dd-arrow .ti {
+  font-size: 14px;
+  line-height: 1;
 }
 #section-logcat .dd-btn[aria-expanded="true"] .dd-arrow {
   transform: rotate(180deg);

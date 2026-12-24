@@ -56,9 +56,14 @@
   color: var(--text-main);
   font-family: var(--font-ui);
   font-size: 12px;
+  line-height: 20px;
   text-align: left;
   cursor: pointer;
   transition: background 0.1s ease;
+}
+/* Отступ 5px между пунктами меню */
+.ide-settings-menu-item + .ide-settings-menu-item {
+  margin-top: 5px;
 }
 .ide-settings-menu-item:hover {
   background: var(--bg-hover);
@@ -69,10 +74,20 @@
   color: var(--accent);
 }
 .ide-settings-menu-icon {
-  font-size: 14px;
-  width: 18px;
+  font-size: 16px;
+  width: 20px;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   text-align: center;
   flex-shrink: 0;
+}
+.ide-settings-menu-icon svg,
+.ide-settings-menu-icon i {
+  display: block;
+  line-height: 1;
 }
 .ide-settings-menu-label {
   flex: 1;
@@ -149,6 +164,33 @@
 }
 .ide-settings-row:last-child {
   border-bottom: none;
+}
+
+/* Строка списка (плагины, модели ИИ): иконка слева в высоту двух
+   строк текста, название + описание, переключатель справа */
+.ide-icon-row {
+  align-items: center;
+  gap: var(--sp-3);
+}
+.ide-icon-box {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text-soft);
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  overflow: hidden;
+}
+.ide-icon-box img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
 }
 
 .ide-settings-row-label {
