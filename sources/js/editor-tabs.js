@@ -1,4 +1,4 @@
-// sources/js/editor-tabs.js
+﻿// sources/js/editor-tabs.js
 // Вкладки редактора: рендер таб-бара, сохранение/восстановление состояния
 // вкладки, переключение, закрытие, открытие файла с диска.
 
@@ -61,7 +61,7 @@ function renderTabBar() {
     }
     const closeBtn = document.createElement("span");
     closeBtn.className = "tab-close";
-    closeBtn.textContent = "×";
+    closeBtn.innerHTML = '<i class="ti ti-x"></i>';
     closeBtn.onclick = (e) => {
       e.stopPropagation();
       closeTab(i);

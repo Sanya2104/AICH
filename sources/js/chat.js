@@ -1,4 +1,4 @@
-// sources/js/chat.js
+﻿// sources/js/chat.js
 // Оркестратор чата: busy-состояние, таймеры прогресса, resize input,
 // выбор фрагмента → анализ, отмена, перезапуск, самопроверка,
 // чипы вложения файлов и поповер 📎.
@@ -99,7 +99,7 @@ function _makeAttachmentChip({ path, isActive, isDetached }) {
       attachFileToChat(path);
     });
   } else {
-    btn.textContent = "×";
+    btn.innerHTML = '<i class="ti ti-x"></i>';
     btn.title = isActive
       ? "Открепить активный файл (не отправлять его код с вопросом)"
       : "Открепить файл";

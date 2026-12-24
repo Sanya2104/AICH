@@ -239,12 +239,14 @@
   background: var(--bg-hover);
 }
 .git-history-arrow {
-  font-size: 9px;
+  font-size: 12px;
   color: var(--text-faint);
   transition: transform 0.1s ease;
-  display: inline-block;
-  width: 12px;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
 }
 .git-history-section.collapsed .git-history-arrow {
   transform: rotate(-90deg);

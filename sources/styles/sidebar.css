@@ -225,12 +225,14 @@ body.resizing {
 }
 
 .twisty {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 14px;
+  height: 14px;
   flex: 0 0 14px;
-  text-align: center;
   color: var(--text-faint);
-  font-size: 9px;
+  font-size: 11px;
   user-select: none;
   transition: color 0.1s ease;
 }

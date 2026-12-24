@@ -1,4 +1,4 @@
-// sources/plugins/logcat/frontend/index.js
+﻿// sources/plugins/logcat/frontend/index.js
 // Плагин Logcat — UI-часть.
 // Перенесено из sources/js/logcat.js + перенесена секция «Android»
 // из ide-settings.js (рендер настроек adbPath + перезапуск ADB).
@@ -97,7 +97,7 @@ function logcatUpdateStatus() {
   const parts = [];
   parts.push(`Всего: ${logcatBuffer.length}`);
   parts.push(`Показано: ${logcatShown}`);
-  if (logcatState.paused) parts.push("⏸ Пауза");
+  if (logcatState.paused) parts.push('<i class="ti ti-player-pause"></i> Пауза');
   if (logcatState.running) parts.push("● Идёт поток");
   el.textContent = parts.join(" · ");
 }
@@ -378,7 +378,7 @@ async function startLogcat() {
   logcatUpdateControls();
   logcatUpdateStatus();
   const pauseBtn = document.getElementById("logcatPauseBtn");
-  if (pauseBtn) pauseBtn.textContent = "⏸ Пауза";
+  if (pauseBtn) pauseBtn.innerHTML = '<i class="ti ti-player-pause"></i> Пауза';
 
   window._onLogcatOutput = (id, text) => {
     if (logcatRunId !== runId) return;
@@ -412,7 +412,7 @@ function stopLogcat() {
 function toggleLogcatPause() {
   logcatState.paused = !logcatState.paused;
   const btn = document.getElementById("logcatPauseBtn");
-  if (btn) btn.textContent = logcatState.paused ? "▶ Продолжить" : "⏸ Пауза";
+  if (btn) btn.innerHTML = logcatState.paused ? '<i class="ti ti-player-play"></i> Продолжить' : '<i class="ti ti-player-pause"></i> Пауза';
   if (!logcatState.paused) logcatRenderAll();
   logcatUpdateStatus();
 }

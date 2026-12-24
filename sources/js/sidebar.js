@@ -1,4 +1,4 @@
-// sources/js/sidebar.js
+﻿// sources/js/sidebar.js
 // Проводник проекта: дерево файлов, ресайзеры панелей, контекстное меню,
 // обновление с диска. Файловые операции — в file-ops.js.
 
@@ -147,7 +147,7 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
       li.dataset.path = child.path;
       const twisty = document.createElement("span");
       twisty.className = "twisty";
-      twisty.textContent = isExpanded ? "▼" : "▶";
+      twisty.innerHTML = isExpanded ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = child.name;

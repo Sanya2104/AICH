@@ -18,9 +18,36 @@
   -webkit-font-smoothing: antialiased;
   display: inline-block;
   vertical-align: -0.125em;
+  flex-shrink: 0;
 }
 .ti:before {
   display: inline-block;
+}
+/* Иконка внутри flex-контейнера (кнопки, тулбары) — центрируется
+   автоматически через align-items/justify-content родителя. Здесь
+   только страхуем вертикальное выравнивание в инлайн-контексте. */
+button .ti,
+.btn-icon .ti,
+.menu-trigger .ti,
+.dd-btn .ti,
+.editor-tab .ti,
+.editor-tab-nav .ti,
+.terminal-header .ti,
+.logcat-btn .ti,
+.git-refresh .ti,
+.git-diff-close .ti,
+.sessions-btn-icon .ti,
+.agent-status-refresh-btn .ti,
+.agent-logs-copy-btn .ti,
+.agent-logs-clear-btn .ti,
+.plugin-preview-close .ti,
+.plugin-preview-fullwidth-btn .ti,
+.msg-action-btn .ti,
+.tool-btn .ti,
+.dialog-btn .ti,
+.theme-card .ti {
+  vertical-align: middle;
+  margin-top: -0.5px;
 }
 .ti-player-stop:before{content:"\ed4a"}
 .ti-square:before{content:"\eb2c"}
@@ -102,5 +129,11 @@
 
 .ti-info-circle:before{content:"\eac5"}
 .ti-transfer:before{content:"\fc1f"}
-.ti-chevron-left:before{content:"\ea64"}
-.ti-chevron-right:before{content:"\ea65"}
+/* Chevron / caret / pause — codepoints из @tabler/icons-webfont 3.61.0 */
+.ti-chevron-left:before{content:"\ea60"}
+.ti-chevron-right:before{content:"\ea61"}
+.ti-chevron-down:before{content:"\ea5f"}
+.ti-chevron-up:before{content:"\ea62"}
+.ti-caret-down:before{content:"\eb5d"}
+.ti-caret-up:before{content:"\eb60"}
+.ti-player-pause:before{content:"\ed45"}

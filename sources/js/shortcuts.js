@@ -1,4 +1,4 @@
-// sources/js/shortcuts.js
+﻿// sources/js/shortcuts.js
 // Все event listeners UI: чат, тумблеры, редактор, глобальные hotkeys,
 // обновление провайдеров, beforeunload.
 
@@ -455,7 +455,7 @@ function applyAILogsOpen() {
   if (!section) return;
   section.classList.toggle("collapsed", !aiLogsOpen);
   const arrow = document.getElementById("agentLogsArrow");
-  if (arrow) arrow.textContent = aiLogsOpen ? "▼" : "▶";
+  if (arrow) arrow.innerHTML = aiLogsOpen ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
 }
 
 function toggleAgentLogs() {

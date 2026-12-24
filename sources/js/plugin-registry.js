@@ -1,4 +1,4 @@
-// sources/js/plugin-registry.js
+﻿// sources/js/plugin-registry.js
 // Frontend реестр плагинов AICH.
 // Предоставляет API:
 //   register, getSectionIds, getPaletteCommands, getSettingsSections,
@@ -495,7 +495,7 @@ window.AICH.plugins = {
     header.className = "plugin-sidebar-panel-header";
     const arrow = document.createElement("span");
     arrow.className = "plugin-sidebar-panel-arrow";
-    arrow.textContent = collapsedByDefault ? "▶" : "▼";
+    arrow.innerHTML = collapsedByDefault ? '<i class="ti ti-chevron-right"></i>' : '<i class="ti ti-chevron-down"></i>';
     const titleSpan = document.createElement("span");
     titleSpan.className = "plugin-sidebar-panel-title";
     titleSpan.textContent = title || id;
@@ -510,7 +510,7 @@ window.AICH.plugins = {
 
     header.addEventListener("click", () => {
       panel.classList.toggle("collapsed");
-      arrow.textContent = panel.classList.contains("collapsed") ? "▶" : "▼";
+      arrow.innerHTML = panel.classList.contains("collapsed") ? '<i class="ti ti-chevron-right"></i>' : '<i class="ti ti-chevron-down"></i>';
     });
 
     // Вставляем в конец сайдбара — после файлового дерева.
@@ -637,7 +637,7 @@ window.AICH.plugins = {
     closeBtn.className = "plugin-preview-close";
     closeBtn.type = "button";
     closeBtn.title = "Закрыть предпросмотр";
-    closeBtn.textContent = "×";
+    closeBtn.innerHTML = '<i class="ti ti-x"></i>';
 
     header.appendChild(titleSpan);
     header.appendChild(fullBtn);

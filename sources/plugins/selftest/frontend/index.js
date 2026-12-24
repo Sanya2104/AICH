@@ -1,4 +1,4 @@
-// sources/plugins/selftest/frontend/index.js
+﻿// sources/plugins/selftest/frontend/index.js
 // UI-часть плагина «Самопроверка AICH».
 // Кнопка «🧪 AICH Тест» в топбаре (#selftestBtn) запускает самопроверку и
 // выводит отчёт в модальное окно — НЕ в чат ИИ. Плагин не имеет секции
@@ -41,7 +41,7 @@ function _ensureModal() {
   const closeBtn = document.createElement("button");
   closeBtn.type = "button";
   closeBtn.className = "close-btn";
-  closeBtn.textContent = "×";
+  closeBtn.innerHTML = '<i class="ti ti-x"></i>';
   closeBtn.title = "Закрыть";
   header.appendChild(closeBtn);
 
@@ -100,10 +100,10 @@ function _setSummary(report) {
     return;
   }
   const parts = [];
-  parts.push(`✓ ${report.passed}`);
-  if (report.failed) parts.push(`✗ ${report.failed}`);
-  if (report.skipped) parts.push(`○ ${report.skipped}`);
-  el.textContent = parts.join(" · ");
+  parts.push('<i class="ti ti-check"></i> ' + report.passed);
+  if (report.failed) parts.push('<i class="ti ti-x"></i> ' + report.failed);
+  if (report.skipped) parts.push('<i class="ti ti-circle"></i> ' + report.skipped);
+  el.innerHTML = parts.join(" · ");
   el.className = "st-summary " + (report.ok ? "st-ok" : "st-bad");
 }
 
@@ -150,13 +150,13 @@ function _renderReport(report) {
     for (const c of g.checks) {
       const item = document.createElement("div");
       let cls = "st-check st-check-ok";
-      let mark = "✓";
+      let mark = '<i class="ti ti-check"></i>';
       if (c.skipped) {
         cls = "st-check st-check-skip";
-        mark = "○";
+        mark = '<i class="ti ti-circle"></i>';
       } else if (!c.ok) {
         cls = "st-check st-check-bad";
-        mark = "✗";
+        mark = '<i class="ti ti-x"></i>';
       }
       item.className = cls;
       const detail = c.detail ? ` — ${c.detail}` : "";

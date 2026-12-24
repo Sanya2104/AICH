@@ -1,4 +1,4 @@
-// sources/js/agent-ui.js
+﻿// sources/js/agent-ui.js
 // UI агента: компактные группы действий внутри пузыря ответа (как в эталоне).
 // Отвечает за:
 //   • renderAgentTurn(items)    — весь «тёрн» агента (действия + текст) одним пузырём
@@ -342,7 +342,7 @@ function renderReasoningItem(msg) {
 
   const chevron = document.createElement("span");
   chevron.className = "al-chevron";
-  chevron.textContent = wrap.classList.contains("expanded") ? "▾" : "▸";
+  chevron.innerHTML = wrap.classList.contains("expanded") ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
 
   line.appendChild(icon);
   line.appendChild(text);
@@ -353,7 +353,7 @@ function renderReasoningItem(msg) {
     const willExpand = !wrap.classList.contains("expanded");
     wrap.classList.toggle("expanded", willExpand);
     msg._reasoningExpanded = willExpand;
-    chevron.textContent = willExpand ? "▾" : "▸";
+    chevron.innerHTML = willExpand ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
   };
 
   wrap.appendChild(line);
@@ -412,7 +412,7 @@ function renderActionItem(msg, index) {
 
   const chevron = document.createElement("span");
   chevron.className = "al-chevron";
-  chevron.textContent = wrap.classList.contains("expanded") ? "▾" : "▸";
+  chevron.innerHTML = wrap.classList.contains("expanded") ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
 
   line.appendChild(iconEl);
   line.appendChild(textEl);
@@ -425,7 +425,7 @@ function renderActionItem(msg, index) {
     const willExpand = !wrap.classList.contains("expanded");
     wrap.classList.toggle("expanded", willExpand);
     msg._lineExpanded = willExpand;
-    chevron.textContent = willExpand ? "▾" : "▸";
+    chevron.innerHTML = willExpand ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
   };
 
   wrap.appendChild(line);
@@ -543,7 +543,7 @@ function renderActionGroup(actionItems) {
 
   const chevron = document.createElement("span");
   chevron.className = "ag-chevron";
-  chevron.textContent = groupEl.classList.contains("expanded") ? "▾" : "▸";
+  chevron.innerHTML = groupEl.classList.contains("expanded") ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
 
   const textSpan = document.createElement("span");
   textSpan.className = "ag-text";
@@ -562,7 +562,7 @@ function renderActionGroup(actionItems) {
     e.stopPropagation();
     const willExpand = !groupEl.classList.contains("expanded");
     groupEl.classList.toggle("expanded", willExpand);
-    chevron.textContent = willExpand ? "▾" : "▸";
+    chevron.innerHTML = willExpand ? '<i class="ti ti-chevron-down"></i>' : '<i class="ti ti-chevron-right"></i>';
     if (willExpand) window._agentGroupOpen.add(firstCardId);
     else window._agentGroupOpen.delete(firstCardId);
   };
