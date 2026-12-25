@@ -8,6 +8,7 @@
     "start": "node index.js",
     "build:cm-bundle": "npx -y esbuild sources/js/vendor/entry-codemirror.js --bundle --format=esm --minify --legal-comments=none --outfile=sources/js/vendor/codemirror-bundle.js",
     "test": "node index.js --selftest",
+    "test:all": "node --test .test/agent-live.test.js sources/server/tests.test.js sources/plugins/xml-preview/tests.test.js",
     "check": "node index.js --selftest=syntax,assets,dom-contract,css,config"
   },
   "keywords": [
