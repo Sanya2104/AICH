@@ -165,6 +165,104 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-25] **Top-фичи «боевого» ИИ-раздела, итерация 2** (из списка кандидатов
+  предыдущего пункта; изменения в рабочем дереве БЕЗ коммита):
+  - **Авто-продолжение ответа при `finish_reason=length`**:
+    - Сервер (`sources/server/ai.js` → `tryProviderStream`): если у onDeltacall'ера
+      `.length >= 2`, при chunk'е с `finish_reason:"length"` эмитится meta-вызов
+      `onDelta(null, {finishReason, model})` — сигнал «оборвано» уходит клиенту
+      сразу, не дожидаясь конца стрима.
+    - `sources/server/ipc.js` (ask-ai): обёртка onDelta `(delta, meta)` ловит
+      meta.finishReason==="length" → `ctx.progress("truncated", {})`. ВАЖНО:
+      раньше обёртка проверяла `delta.finishReason` ( delta всегда одно-аргументный
+      вызов из tryProviderStream для контента) — сигнал НЕ доходил; исправлено на
+      второй аргумент meta.
+    - `sources/js/core-ipc.js`: фаза `"truncated"` маршрутизируется в кастомный
+      onProgress вызова; если обработчика нет (regenerate и т.п.) — показывается
+      заметка «⚠ Ответ обрезан.» в progressLog.
+    - `sources/js/send.js` (`runChatRequest`): цикл авто-продолжения — после
+      «truncated» дёргает следующий ask-ai с prompt «Продолжи С МЕСТА ОБРЫВА…» +
+      хвост предыдущего ответа (~600 симв.), continuation доклеивается к ТОМУ ЖЕ
+      сообщению (`assistantMsg.content += ...`), до `AUTO_CONTINUE_MAX_ROUNDS = 3`
+      раундов. История continuation-запроса пустая (`messages: []`) — ответ уже
+      в assistantMsg, дублей нет. Работает только для mode === "ask".
+  - **Ввод во время ask-стрима** (`sources/js/chat.js` setBusy): поле ввода и
+    кнопка больше НЕ блокируются при busy (раньше `allowInput = !isBusy || agentRunning`).
+    Отправка при busy без агента: явная подсказка «Дождитесь завершения текущего
+    ответа…» в projectProgressEl (раньше сообщение молча терялось). Очередь
+    agentMessageQueue работает как прежде (agentRunning).
+  - **Prompt «Возобновить ход?» после перезапуска** (`sources/js/core-storage.js`
+    restoreSession, конец метода): если найден resumable agentRunState
+    (`findResumableAgentState()`), добавляется сообщение-подсказка «⏸ Обнаружен
+    прерванный ход агента…» и в поле ввода ставится «продолжи» — пользователю
+    остаётся нажать Enter (send.js CONTINUE_RE подхватит и вызовет runAgent с
+    resume-стейтом). Раньше in_progress-стейт молча оставался в истории.
+  - **Индикатор полного размера контекста** (`sources/js/editor.js`
+    updateTokenCounter): к вводу+вложениям прибавляется история чата тем же
+    критерием среза, что в buildHistoryMessages (20 сообщений / 60К симв.,
+    условие «chars > MAX && i > baseStart»), порог warn/danger считается по
+    суммарному contextTotal. Счётчик показывает ~N токенов РЕАЛЬНОГО запроса.
+  - **buildHistoryMessages**: финальный критерий среза «chars > MAX_HISTORY_CHARS
+    && i > baseStart» (старое «chars+len > MAX && cut < length» давало cut=length
+    — срез никогда не срабатывал; проверено юнит-симом на 3 сценариях).
+  - Проверки: node --check всех файлов OK; `npm test` 41/41; `npm run check` 12/12;
+    `.test/agent-live.test.js` 2/2; НОВЫЙ E2E `.test/truncated-e2e.mjs` (фейковый
+    SSE-сервер с finish_reason=length): контент склеен, meta-сигнал пойман —
+    E2E OK. Урок тестирования: askAI(prompt, code, filePath, signal,
+    preferredProvider, options) — пропуск preferredProvider смещает options
+    в preferredProvider (тихий провал disabledProviders → тест флакал в сеть).
+
+- [2026-12-25] **Аудит ИИ-раздела + исправления «боевой надёжности»** (два параллельных
+  аудита серверного и клиентского слоя; изменения в рабочем дереве БЕЗ коммита):
+  - **IPC idle-таймаут** (`sources/js/core-ipc.js`): таймер `ipcCall` теперь СБРАСЫВАЕТСЯ
+    на любом прогрессе по вызову (`restartTimer` в `onIpcProgress`). Раньше абсолютные
+    120 с убивали любые стримы длиннее 2 минут (сервер разрешает до 15 мин) и полный
+    анализ (30 мин): клиент получал «IPC тайм-аут», сервер продолжал жечь токены,
+    финальный ответ отбрасывался. Текст ошибки изменён: «IPC тайм-аут (Nмс без прогресса)».
+  - **send.js**: в оба `ipcCall` передан `timeout: getModeTimeoutMs(mode)` (ask 120с,
+    analyze-project 5 мин, analyze-project-full 30 мин — idle-семантика). При таймауте
+    отмена идёт через новый `cancel-job` по kind (ask→["ask"], analyze→["analysis"]),
+    т.к. старый `cancel-analysis` ask-задачи НЕ трогал.
+  - **Новый IPC `cancel-job`** (`sources/server/ipc.js`): abort задач по kind'ам
+    (payload.kinds; по умолчанию analysis+ask+agent). Plugin-задачи не затрагиваются.
+    `cancel-analysis` оставлен без изменений (совместимость).
+  - **chat.js `cancelAnalysis`**: кнопка «Отмена» теперь гасит и ask-запросы
+    (`cancel-job {kinds:["analysis","ask"]}`), раньше крутился до конца.
+  - **agent-run.js `stopAgent()`**: (1) резолвит все pending-карточки подтверждения
+    значением false — раньше при стопе во время ожидания «Разрешить/Отклонить» цикл
+    агента вечно висел на `await showActionCard`, busy залипал; (2) вызывает
+    `cancel-job {kinds:["agent"]}` — in-flight `agent-step` обрывается на сервере,
+    стоп больше не ждёт окончания запроса к провайдеру (до 300 с).
+  - **Sandbox агент**: регекс абсолютных дисков `/^[A-Za-z]:[\\/]/` → `/^[A-Za-z]:/`
+    — закрыл drive-relative пути вида «C:foo» (резолвятся относительно CWD вне проекта).
+  - **ai-providers.js `requestUrl`**: в результат добавлены `headers` провайдера.
+  - **ai.js**: (1) Новый `parseRetryAfterMs(headers)` (секунды или HTTP-дата, cap 15 мин);
+    при 429/402 cooldown = max(provider.cooldownMs, Retry-After) — не долбим в бан;
+    (2) `extractThinking` обрабатывает ВСЕ блоки `<thinking>` (matchAll + replaceAll),
+    reasoning склеивается — раньше хвостовые блоки оставались в answer;
+    (3) бюджет истории в `askAI` H_BUDGET 2000 → 8000 симв.;
+    (4) `summarizeChat` прогоняет историю через `truncateByChars(MAX_TOTAL_CONTEXT_CHARS)`
+    ДО отправки (раньше длинный диалог ловил 413 постфактум).
+  - **core-helpers.js `buildHistoryMessages`**: хвостовой срез по бюджету
+    `MAX_HISTORY_CHARS = 60_000` (старые сообщения дропаются первыми, последнее всегда
+    включается) + прежняя граница turn-групп. Длинная история с файлами больше не
+    упирается в лимиты провайдеров.
+  - **providers-list**: отдаёт `model` и `capabilities` {streaming, thinking, tools} —
+    фронту доступна информация о возможностях моделей.
+  - **config.js**: удалён мёртвый `AI_EMERGENCY_MIN_PER_MSG`.
+  - Проверки: node --check всех 9 файлов OK; `npm test` 41/41; `npm run check` 12/12;
+    `.test/agent-live.test.js` 2/2; живая проверка extractThinking (множественные блоки)
+    и parseRetryAfterMs (сек/дата/cap/пусто) — ALL OK.
+  - НАЙДЕНО АУДИТОМ, НЕ ИСПРАВЛЕНО (кандидаты на следующие итерации): авто-продолжение
+    ответа при finish_reason=length; буферизованный стрим при thinking:true (§5 TODO);
+    agent-step fixed 300с таймаут без idle-reset; allowInput во время ask-стрима
+    (очередь как в агент-режиме); квота localStorage сессий (silent loss fullText/
+    agentRunState при >4 МБ); API-ключи в localStorage открытым текстом; prompt
+    «Возобновить ход?» при восстановлении resumable agentRunState; pingAllProviders
+    без ограничения параллелизма (расход токенов платных провайдеров); дублирование
+    контента в continueMessage; индикатор «Контекст: ~N токенов»; подозрительные модели
+    реестра model:"default" (ch-at/vireonix/llm7-default) — прогнать providers-ping.
+
 - [2026-12-25] **Полный аудит проекта + массовое исправление багов** (34 файла,
   изменения в рабочем дереве БЕЗ коммита — закоммитить только по команде):
   - Сервер (`sources/server/*`): `config.js` — RUN_SHELL_BLOCKED_RE теперь

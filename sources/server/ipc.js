@@ -472,6 +472,25 @@ registerIpc("ask-ai", async (payload, ctx) => {
   activeJobs.set(ctx.id, job);
   try {
     const stream = !!payload.stream;
+    // onDelta с перехватом finish_reason=length: стриминговый путь
+    // callAIWithFallback не отдаёт finishReason в результате, поэтому
+    // сигнал «оборвано» ловится здесь по обёртке дельты.
+    let sawLength = false;
+    const rawOnDelta = stream
+      ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
+      : null;
+    const onDelta = rawOnDelta
+      ? (delta, meta) => {
+          // meta-вызов из tryProviderStream: onDelta(null, {finishReason, model})
+          if (meta && meta.finishReason === "length" && !sawLength) {
+            sawLength = true;
+            try {
+              ctx.progress("truncated", {});
+            } catch {}
+          }
+          rawOnDelta(delta);
+        }
+      : null;
     return await askAI(
       payload.prompt,
       payload.code,
@@ -483,9 +502,7 @@ registerIpc("ask-ai", async (payload, ctx) => {
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
         stream,
-        onDelta: stream
-          ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
-          : null,
+        onDelta,
         files: Array.isArray(payload.files) ? payload.files : null,
         // История диалога (messages) — для regenerate/continuation в askAI.
         messages: Array.isArray(payload.messages) ? payload.messages : null,
@@ -564,6 +581,26 @@ registerIpc("cancel-analysis", async () => {
   return { cancelled: cancelled > 0 };
 });
 
+// Универсальная отмена AI-задач по kind'ам. payload.kinds — массив
+// ("ask" | "analysis" | "agent"); без kinds отменяет все три AI-типа.
+// Plugin-задачи (kind:"plugin" иproc-задачи) не трогает.
+registerIpc("cancel-job", async (payload) => {
+  const allowed =
+    Array.isArray(payload && payload.kinds) && payload.kinds.length
+      ? new Set(payload.kinds.map((k) => String(k)))
+      : new Set(["analysis", "ask", "agent"]);
+  let cancelled = 0;
+  for (const [id, job] of activeJobs) {
+    if (!job || !allowed.has(job.kind)) continue;
+    try {
+      job.controller.abort();
+    } catch {}
+    activeJobs.delete(id);
+    cancelled++;
+  }
+  return { cancelled: cancelled > 0 };
+});
+
 registerIpc("agent-step", async (payload, ctx) => {
   const job = { controller: new AbortController(), kind: "agent" };
   activeJobs.set(ctx.id, job);
@@ -630,7 +667,13 @@ registerIpc("providers-list", async () => {
     name: p.name,
     icon: p.icon || "",
     description: p.description || "",
+    model: p.model || "",
     priority: p.priority ?? 1000,
+    capabilities: {
+      streaming: p.capabilities?.streaming !== false,
+      thinking: !!p.capabilities?.thinking,
+      tools: p.capabilities?.tools || null,
+    },
     configurable: p.configurable
       ? { key: p.configurable.key, fields: p.configurable.fields || [] }
       : null,

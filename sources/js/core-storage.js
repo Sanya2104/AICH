@@ -234,4 +234,22 @@ async function restoreSession() {
       saveState();
     }
   }
+
+  // Прерванный ход агента: восстанавливаем prompt «Возобновить ход?» —
+  // раньше агентский in_progress-стейт молча оставался в истории, и
+  // пользователю приходилось вручную печатать «продолжи».
+  try {
+    if (typeof findResumableAgentState === "function") {
+      const resume = findResumableAgentState();
+      if (resume && String(resume.task || "").trim()) {
+        addMessage(
+          "assistant",
+          "⏸ Обнаружен прерванный ход агента. Нажмите Enter / «Продолжить», чтобы возобновить задачу.",
+          { isError: false },
+        );
+        chatInputEl.value = "продолжи";
+        resizeChatInput();
+      }
+    }
+  } catch {}
 }

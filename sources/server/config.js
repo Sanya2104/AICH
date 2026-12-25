@@ -62,7 +62,6 @@ export const MAX_CONCURRENT_IPC = 100;
 export const AI_EMERGENCY_KEEP_MSGS = 4;
 
 export const AI_EMERGENCY_MAX_CHARS = 12_000;
-export const AI_EMERGENCY_MIN_PER_MSG = 500;
 
 export const AI_BAD_REQUEST_COOLDOWN_MS = 300_000;
 export const AI_NOT_FOUND_COOLDOWN_MS = 3_600_000;

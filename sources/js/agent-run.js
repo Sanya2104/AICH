@@ -147,6 +147,33 @@ function stopAgent() {
       _agentControl.abortController.abort();
     }
   } catch {}
+  // Разблокируем карточки подтверждения: их Promise резолвится только
+  // кнопками «Разрешить/Отклонить» — без этого цикл агента вечно висел
+  // на await showActionCard(...) после стопа.
+  try {
+    for (const m of chatHistory) {
+      if (
+        m &&
+        m.kind === "agent-action" &&
+        m.status === "pending" &&
+        typeof m.resolve === "function"
+      ) {
+        const r = m.resolve;
+        m.resolve = null;
+        try {
+          r(false);
+        } catch {}
+      }
+    }
+  } catch {}
+  // Обрываем in-flight агентский шаг на сервере: abortController здесь
+  // к ipcCall не подключён, без cancel-job стоп ждал бы окончания
+  // запроса к провайдеру (до таймаута шага).
+  try {
+    if (typeof window.ipcCall === "function") {
+      window.ipcCall("cancel-job", { kinds: ["agent"] }).catch(() => {});
+    }
+  } catch {}
 }
 
 // Подтверждение плана (кнопка «✅ Принять план» в UI).
@@ -707,11 +734,12 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       // и так ограничивает root через resolveInsideRoot.)
       if (typeof isAgentSandbox === "function" && isAgentSandbox()) {
         const p = toolAction.path;
-        // Блокируем и абсолютные диски (C:\...), и UNC-пути (\\server\share),
-        // и относительные выходы за корень (../, foo/../bar, foo\..\bar).
+        // Блокируем и абсолютные диски (C:\..., а также drive-relative
+        // «C:foo» без слэша — резолвится относительно CWD вне проекта),
+        // и UNC-пути (\\server\share), и относительные выходы за корень.
         if (
           p &&
-          (/^[A-Za-z]:[\\/]/.test(p) ||
+          (/^[A-Za-z]:/.test(p) ||
             /^\\\\/.test(p) ||
             /(^|[/\\])\.\.([/\\]|$)/.test(p))
         ) {

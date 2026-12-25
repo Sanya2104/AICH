@@ -324,14 +324,47 @@ function updateTokenCounter() {
     codePart = activeFile && !isDetached ? getEditorValue() : "";
   }
   const total = estimateTokens(textPart + codePart);
+  // Реальный контекст запроса шире ввода: к нему добавляется история чата
+  // (buildHistoryMessages — до 20 сообщений / 60К симв.). Считаем историю
+  // тем же лимитом символов, что и buildHistoryMessages.
+  let historyChars = 0;
+  try {
+    if (Array.isArray(chatHistory)) {
+      const msgs = chatHistory;
+      let chars = 0;
+      let cut = msgs.length;
+      const baseStart = Math.max(0, msgs.length - 20);
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        const len = String(msgs[i]?.content || "").length;
+        // Тот же критерий, что в buildHistoryMessages: режем только ПОСЛЕ
+        // превышения бюджета и не ниже базовой границы 20 сообщений.
+        if (chars > 60_000 && i > baseStart) {
+          cut = i + 1;
+          break;
+        }
+        chars += len;
+      }
+      const histStart = Math.max(baseStart, cut);
+      for (const m of msgs.slice(histStart)) {
+        if (m && m.role && !m.isPending && m.kind !== "agent-action") {
+          historyChars += String(m.content || "").length;
+        }
+      }
+    }
+  } catch {}
+  const contextTotal = total + Math.ceil(historyChars / 4);
+
   if (total === 0) {
     tokenCounterEl.textContent = "";
     tokenCounterEl.className = "token-counter";
     return;
   }
-  tokenCounterEl.textContent = `~${total} токенов`;
-  if (total >= TOKENS_DANGER) tokenCounterEl.className = "token-counter danger";
-  else if (total >= TOKENS_WARN)
+  // Показываем полный контекст (ввод + история) — то, что реально уйдёт
+  // провайдеру; warn/danger-пороги считаем по нему.
+  tokenCounterEl.textContent = `~${contextTotal} токенов`;
+  if (contextTotal >= TOKENS_DANGER)
+    tokenCounterEl.className = "token-counter danger";
+  else if (contextTotal >= TOKENS_WARN)
     tokenCounterEl.className = "token-counter warn";
   else tokenCounterEl.className = "token-counter";
 }

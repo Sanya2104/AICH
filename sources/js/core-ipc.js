@@ -18,17 +18,26 @@ window.ipcCall = (action, payload = {}, opts = {}) =>
       }
       pending.delete(id);
     };
+    // Idle-таймаут: любой прогресс по этому вызову сбрасывает таймер.
+    // Иначе абсолютный лимит убивал длинные стримы (>2 мин) и полный
+    // анализ, хотя сервер жив и работает.
+    const restartTimer = () => {
+      if (!timerId) return;
+      clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        cleanup();
+        resolve({ ok: false, data: `IPC тайм-аут (${timeoutMs}мс без прогресса)` });
+      }, timeoutMs);
+    };
 
     // Центральная обработка ошибок для всех IPC вызовов
     try {
-      timerId = setTimeout(() => {
-        cleanup();
-        resolve({ ok: false, data: `IPC тайм-аут (${timeoutMs}мс)` });
-      }, timeoutMs);
+      restartTimer();
       pending.set(id, {
         resolve,
         timeout: timerId,
         cleanup,
+        restartTimer,
         onProgress:
           typeof opts.onProgress === "function" ? opts.onProgress : null,
       });
@@ -54,6 +63,35 @@ window.onIpcResponse = (id, ok, data) => {
 };
 
 window.onIpcProgress = (id, phase, msg) => {
+  const item0 = pending.get(id);
+  // Любой прогресс = задача жива: сбрасываем idle-таймер ipcCall.
+  if (item0 && typeof item0.restartTimer === "function") {
+    try {
+      item0.restartTimer();
+    } catch {}
+  }
+  // Служебная фаза сервера: finish_reason=length — ответ оборван по лимиту
+  // токенов. runChatRequest ловит её через onProgress и запускает
+  // авто-продолжение; если обработчик не подписан (regenerate и т.п.) —
+  // обычный показ подсказки в progressLog.
+  if (phase === "truncated") {
+    if (item0 && typeof item0.onProgress === "function") {
+      try {
+        item0.onProgress("truncated", msg);
+      } catch {}
+      return;
+    }
+    const idx = chatHistory.findIndex(
+      (m) => m && m.role === "assistant" && m.isPending,
+    );
+    if (idx >= 0) {
+      const m = chatHistory[idx];
+      if (!m.progressLog) m.progressLog = [];
+      m.progressLog.push({ phase: "note", text: "⚠ Ответ обрезан." });
+      if (typeof replaceMessageAt === "function") replaceMessageAt(idx, m);
+    }
+    return;
+  }
   // Плагинные фазы (terminal-output, logcat-output, npm-output, …)
   if (
     window.AICH &&

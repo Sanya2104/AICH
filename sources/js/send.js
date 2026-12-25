@@ -100,6 +100,14 @@ async function runChatRequest(opts) {
     };
   }
 
+  // Авто-продолжение: сервер сигнализирует finish_reason=length — ответ
+  // оборван по лимиту токенов. После завершения первого стрима докидываем
+  // остаток следующим запросом и доклеиваем к ТОМУ ЖЕ сообщению.
+  const AUTO_CONTINUE_MAX_ROUNDS = 3;
+  let autoContinueRound = 0;
+  let truncatedSeen = false;
+  let prevContentForContinue = "";
+
   let pendingUpdate = null;
   const scheduleUpdate = () => {
     if (pendingUpdate) return;
@@ -133,6 +141,14 @@ async function runChatRequest(opts) {
   };
 
   const onProgress = (phase, msg) => {
+    if (phase === "truncated") {
+      // Сервер сообщил finish_reason=length: текущий стрим оборван.
+      // Копим контент для следующего раунда авто-продолжения; сам
+      // запуск продолжения происходит после завершения ipcCall.
+      truncatedSeen = true;
+      prevContentForContinue = assistantMsg.content || "";
+      return;
+    }
     if (phase !== "stream" || !msg || typeof msg !== "object") return;
     if (msg.reset) {
       assistantMsg.content = "";
@@ -205,17 +221,67 @@ async function runChatRequest(opts) {
       if (Array.isArray(files) && files.length) {
         payload.files = files;
       }
-      res = await Promise.race([
-        window.ipcCall(ipcAction, payload, {
+      // ═══ Цикл авто-продолжения ═══
+      // Сервер сигнализирует «truncated» (finish_reason=length) — после
+      // завершения текущего стрима дорашиваем остаток следующим запросом
+      // с обрезанным хвостом предыдущего ответа. Лимит раундов 3.
+      for (;;) {
+        truncatedSeen = false;
+        const ipcOpts = {
+          // Тайм-аут режима (idle-с сбросом на прогресс): без него
+          // дефолтные 120 с core-ipc убивали длинные стримы и анализ.
+          timeout: timeoutBaseMs,
           onProgress: (phase, msg) => {
             // Любой прогресс = сервер жив: сбрасываем idle-таймер
             // (включая stream-дельты — они тоже прогресс).
             if (phase) restartTimeout();
             onProgress(phase, msg);
           },
-        }),
-        timeoutPromise,
-      ]);
+        };
+        if (autoContinueRound === 0) {
+          res = await Promise.race([
+            window.ipcCall(ipcAction, payload, ipcOpts),
+            timeoutPromise,
+          ]);
+        } else {
+          // Раунд продолжения: просим модель продолжить с обрыва.
+          // Хвост previousAnswer укорачиваем (последние ~600 симв.) —
+          // модели достаточно контекста стыка, токены не тратим зря.
+          const tail = prevContentForContinue.slice(-600);
+          const contPayload = {
+            ...common,
+            prompt:
+              "Предыдущий ответ был обрезан по лимиту токенов на полуслове. " +
+              "Продолжи его С МЕСТА ОБРЫВА, не повторяя уже написанное. " +
+              "Начни сразу с середины предложения, без вступлений " +
+              "«продолжаю»/«конечно» и прочего мусора.\n\n" +
+              "Обрыв на:\n…\n" +
+              tail,
+            code: "",
+            filePath: "",
+            stream: true,
+            // История без текущего неполного ответа: сам ответ лежит
+            // в assistantMsg, а не в chatHistory — дублей нет.
+            messages: [],
+          };
+          res = await Promise.race([
+            window.ipcCall("ask-ai", contPayload, ipcOpts),
+            timeoutPromise,
+          ]);
+          // Клеем continuation к уже показанному тексту того же сообщения.
+          if (res.ok && String(res.data.content || "")) {
+            assistantMsg.content =
+              (assistantMsg.content || "") + res.data.content;
+            scheduleUpdate();
+          }
+        }
+        // Не было сигнала «оборвано» или лимит раундов — выходим.
+        if (!truncatedSeen || autoContinueRound >= AUTO_CONTINUE_MAX_ROUNDS) {
+          break;
+        }
+        autoContinueRound++;
+        startProgressTimer("Продолжаю ответ…");
+      }
     } else {
       res = await Promise.race([
         window.ipcCall(
@@ -228,6 +294,7 @@ async function runChatRequest(opts) {
             messages: historyMessages,
           },
           {
+            timeout: timeoutBaseMs,
             onProgress: (phase, msg) => {
               // Любой прогресс = сервер жив: сбрасываем idle-таймер
               // (включая stream-дельты — они тоже прогресс).
@@ -243,9 +310,12 @@ async function runChatRequest(opts) {
     res = { ok: false, data: e.message || String(e) };
     // При таймауте отменяем серверную работу — иначе job продолжает жечь
     // токены после того, как пользователь уже увидел ошибку.
+    // ask-задачи имеют kind:"ask" — cancel-analysis их НЕ трогает,
+    // поэтому отменяем через универсальный cancel-job по kind.
     if (/Тайм-аут ответа/i.test(String(e && e.message))) {
       try {
-        window.ipcCall("cancel-analysis").catch(() => {});
+        const kinds = mode === "ask" ? ["ask"] : ["analysis"];
+        window.ipcCall("cancel-job", { kinds }).catch(() => {});
       } catch {}
     }
   } finally {
@@ -376,6 +446,13 @@ async function sendMessage() {
       resizeChatInput();
       return;
     }
+    // busy без агента — ask-стрим: поле ввода разблокировано, но сообщение
+    // молча терялось. Показываем явную подсказку в прогресс-строке.
+    try {
+      if (projectProgressEl)
+        projectProgressEl.textContent =
+          "Дождитесь завершения текущего ответа…";
+    } catch {}
     return;
   }
 

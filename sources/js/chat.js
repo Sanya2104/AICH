@@ -10,9 +10,10 @@ let _attachPopoverEl = null;
 
 function setBusy(isBusy) {
   busy = isBusy;
-  const allowInput = !isBusy || agentRunning;
-  sendBtn.disabled = !allowInput;
-  chatInputEl.disabled = !allowInput;
+  // Поле ввода НЕ блокируем: пользователь может печатать во время генерации.
+  // Отправка при busy: агент — в очередь (agentMessageQueue), ask — подсказка.
+  sendBtn.disabled = false;
+  chatInputEl.disabled = false;
   if (accessSelectEl) {
     const ddBtn = accessSelectEl.querySelector(".dd-btn");
     if (ddBtn) ddBtn.disabled = isBusy;
@@ -350,13 +351,14 @@ async function cancelAnalysis() {
   if (!busy) return;
   projectProgressEl.textContent = "Отмена…";
   cancelBtn.disabled = true;
-  // Останавливаем и локального агента: cancel-analysis трогает только
-  // серверную работу, а агент может ждать карточку подтверждения.
+  // Останавливаем и локального агента: серверную отмену делает
+  // cancel-job (trогает и analysis-, и ask-задачи; agent-step убивает
+  // stopAgent() своим cancel-job kinds:["agent"]).
   // stopAgent() идемпотентен (ставит флаг + abort контроллера).
   try {
     if (typeof window.stopAgent === "function") window.stopAgent();
   } catch {}
-  window.ipcCall("cancel-analysis").catch(() => {});
+  window.ipcCall("cancel-job", { kinds: ["analysis", "ask"] }).catch(() => {});
   setTimeout(() => {
     if (busy) {
       cancelBtn.disabled = false;

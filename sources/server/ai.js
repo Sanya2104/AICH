@@ -10,6 +10,7 @@ import {
   THINKING_INSTRUCTION,
   SYSTEM_PROMPT,
   SINGLE_FILE_CHARS,
+  MAX_TOTAL_CONTEXT_CHARS,
   AI_EMERGENCY_KEEP_MSGS,
   AI_EMERGENCY_MAX_CHARS,
   AI_BAD_REQUEST_COOLDOWN_MS,
@@ -95,13 +96,40 @@ function applyThinkingPrompt(messages) {
 
 export function extractThinking(text) {
   if (!text) return { reasoning: "", answer: "" };
-  const match = text.match(/<thinking>([\s\S]*?)<\/thinking>/i);
-  if (match)
-    return {
-      reasoning: match[1].trim(),
-      answer: text.replace(/<thinking>[\s\S]*?<\/thinking>/i, "").trim(),
-    };
-  return { reasoning: "", answer: text };
+  // Все блоки <thinking>, не только первый: хвостовые блоки не должны
+  // оставаться в answer (баг при множественных thinking-секциях).
+  const blocks = [...String(text).matchAll(/<thinking>([\s\S]*?)<\/thinking>/gi)];
+  if (!blocks.length) return { reasoning: "", answer: text };
+  const reasoning = blocks
+    .map((b) => String(b[1] || "").trim())
+    .filter(Boolean)
+    .join("\n\n");
+  const answer = String(text)
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .trim();
+  return { reasoning, answer };
+}
+
+// Retry-After (429): секунды или HTTP-дата → мс. Cap 15 минут — иначе
+// провайдер с кривым заголовком Could get the provider stuck forever.
+const RETRY_AFTER_MAX_MS = 15 * 60_000;
+export function parseRetryAfterMs(headers) {
+  try {
+    const raw = headers && (headers["retry-after"] || headers["Retry-After"]);
+    if (raw == null || raw === "") return 0;
+    const s = String(raw).trim();
+    let ms = NaN;
+    if (/^\d+$/.test(s)) {
+      ms = Number(s) * 1000;
+    } else {
+      const t = Date.parse(s);
+      if (Number.isFinite(t)) ms = t - Date.now();
+    }
+    if (!Number.isFinite(ms) || ms <= 0) return 0;
+    return Math.min(ms, RETRY_AFTER_MAX_MS);
+  } catch {
+    return 0;
+  }
 }
 
 export function truncateByChars(messages, maxChars) {
@@ -256,13 +284,23 @@ async function tryProviderStream(
     tools,
   });
 
+  // Ранний сигнал «оборвано по лимиту токенов»: finish_reason приходит в
+  // последнем chunk'е; если caller передал onMeta — эмитим сразу, не дожидаясь
+  // конца стрима (ipc.js по этому сигналу запускает авто-продолжение).
+  const wantMeta = typeof onDelta === "function" && onDelta.length >= 2;
+  const emitMeta = () => {
+    if (!wantMeta) return;
+    try {
+      onDelta(null, { finishReason, model });
+    } catch {}
+  };
+
   let content = "";
   let reasoning = "";
   let finishReason = "";
   let model = "";
   let sawSSE = false;
   let anyEmitted = false;
-
   const onLine = (line) => {
     if (!line.startsWith("data:")) return;
     sawSSE = true;
@@ -273,7 +311,10 @@ async function tryProviderStream(
       const delta = provider.parseStreamChunk?.(parsed);
       if (!delta) return;
       if (delta.model) model = delta.model;
-      if (delta.finishReason) finishReason = delta.finishReason;
+      if (delta.finishReason) {
+        finishReason = delta.finishReason;
+        if (finishReason === "length") emitMeta();
+      }
       if (delta.contentDelta) {
         content += delta.contentDelta;
         if (onDelta) {
@@ -563,16 +604,23 @@ export async function callAIWithFallback(
       }
 
       if (response.status === 429 || response.status === 402) {
+        // Уважем Retry-After: провайдер просит ждать дольше cooldownMs —
+        // ждём максимум, иначе долбим в бан и продлеваем его.
+        const retryAfterMs = parseRetryAfterMs(response.headers);
+        const cooldownMs = Math.max(
+          provider.cooldownMs || 60_000,
+          retryAfterMs,
+        );
         reportFailure({
           provider,
           operation,
           reqChars,
           latency,
           errors,
-          errorMessage: `${response.status}: лимит`,
+          errorMessage: `${response.status}: лимит${retryAfterMs ? ` (Retry-After ${Math.round(retryAfterMs / 1000)}с)` : ""}`,
           status: "cooldown",
           recordKind: "cooldown",
-          cooldownMs: provider.cooldownMs,
+          cooldownMs,
         });
         continue;
       }
@@ -870,7 +918,10 @@ export async function askAI(
       : [];
     if (history.length) {
       let hText = "";
-      const H_BUDGET = Math.min(8000, Math.floor(SINGLE_FILE_CHARS / 4));
+      // Бюджет истории: 8 КБ. Прежние min(8000, SINGLE_FILE_CHARS/4)=2000
+      // символа резали 20 сообщений в порошок — контекст regenerate/
+      // continuation фактически терялся.
+      const H_BUDGET = 8_000;
       for (let i = history.length - 1; i >= 0; i--) {
         const line = `${history[i].role === "user" ? "Пользователь" : "Ассистент"}: ${String(history[i].content || "")}`;
         if (hText.length + line.length > H_BUDGET) break;
@@ -923,8 +974,13 @@ export async function summarizeChat(
   options = {},
 ) {
   if (!Array.isArray(messages) || !messages.length) return "";
-  const history = messages
-    .filter((m) => m.role === "user" || m.role === "assistant")
+  // Обрезаем историю ДО отправки: иначе длинный диалог ловит 413 уже
+  // после первого запроса (emergencyTruncate срабатывает постфактум).
+  const limited = truncateByChars(
+    messages.filter((m) => m.role === "user" || m.role === "assistant"),
+    MAX_TOTAL_CONTEXT_CHARS,
+  );
+  const history = limited
     .map(
       (m) =>
         `${m.role === "user" ? "Пользователь" : "Ассистент"}: ${m.content}`,

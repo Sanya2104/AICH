@@ -244,8 +244,13 @@ export function requestUrl(url, headers, body, timeoutMs, signal) {
           }
           data += chunk;
         });
+        // headers пробрасываем клиенту: нужен для Retry-After при 429.
         res.on("end", () =>
-          finish(resolve, { status: res.statusCode, text: data }),
+          finish(resolve, {
+            status: res.statusCode,
+            text: data,
+            headers: res.headers,
+          }),
         );
         res.on("error", (e) => finish(reject, e));
       },
