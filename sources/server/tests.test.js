@@ -6,13 +6,190 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { extractAction, validateActionShape } from "./agent.js";
+import {
+  extractAction,
+  validateActionShape,
+  AGENT_TOOL_SCHEMAS,
+  _trimNativeHistory,
+} from "./agent.js";
 import { parseFilePaths, priorityScore } from "./analysis.js";
 import { truncateByChars, emergencyTruncate, extractThinking } from "./ai.js";
 import { isNetworkError, isNetworkHard } from "./ai-providers.js";
+import {
+  buildOpenAIRequest,
+  parseOpenAIResponse,
+  defineOpenAIModel,
+} from "./ai-compat.js";
 import { AI_MODELS } from "../ai-models/index.js";
 
-// ─── extractAction ───
+// ─── Нативный tool-calling (ai-compat + схемы агента) ───
+
+test("buildOpenAIRequest: tools добавляются в тело запроса", () => {
+  const tools = [
+    {
+      type: "function",
+      function: { name: "read_file", parameters: { type: "object", properties: {} } },
+    },
+  ];
+  const req = buildOpenAIRequest({
+    endpoint: "https://x/v1/chat/completions",
+    auth: "Bearer k",
+    model: "m",
+    messages: [{ role: "user", content: "hi" }],
+    temperature: 0,
+    maxTokens: 100,
+    tools,
+  });
+  const body = JSON.parse(req.body);
+  assert.ok(Array.isArray(body.tools));
+  assert.equal(body.tools.length, 1);
+  assert.equal(body.tools[0].function.name, "read_file");
+});
+
+test("buildOpenAIRequest: без tools — поле не добавляется", () => {
+  const req = buildOpenAIRequest({
+    endpoint: "https://x/v1/chat/completions",
+    auth: null,
+    model: "m",
+    messages: [],
+    temperature: 0,
+    maxTokens: 100,
+  });
+  const body = JSON.parse(req.body);
+  assert.equal(body.tools, undefined);
+});
+
+test("parseOpenAIResponse: tool_calls разбираются", () => {
+  const data = {
+    choices: [
+      {
+        message: {
+          content: null,
+          tool_calls: [
+            {
+              id: "call_1",
+              function: {
+                name: "read_file",
+                arguments: '{"path":"a.js"}',
+              },
+            },
+          ],
+        },
+        finish_reason: "tool_calls",
+      },
+    ],
+    model: "m",
+  };
+  const parsed = parseOpenAIResponse(data);
+  assert.equal(parsed.finishReason, "tool_calls");
+  assert.equal(parsed.toolCalls.length, 1);
+  assert.equal(parsed.toolCalls[0].name, "read_file");
+  assert.equal(parsed.toolCalls[0].args, '{"path":"a.js"}');
+});
+
+test("parseOpenAIResponse: обычный ответ — toolCalls пустой массив", () => {
+  const data = {
+    choices: [{ message: { content: "hi" }, finish_reason: "stop" }],
+  };
+  const parsed = parseOpenAIResponse(data);
+  assert.deepEqual(parsed.toolCalls, []);
+});
+
+test("defineOpenAIModel: capabilities.tools по умолчанию не native", () => {
+  const m = defineOpenAIModel({ id: "t", endpoint: "", model: "m" });
+  assert.notEqual(m.capabilities.tools, "native");
+});
+
+test("AGENT_TOOL_SCHEMAS: все действия агента покрыты схемами", () => {
+  const names = AGENT_TOOL_SCHEMAS.map((s) => s.function.name);
+  const required = [
+    "read_file",
+    "recall_file",
+    "list_dir",
+    "find_files",
+    "grep",
+    "apply_patch",
+    "edit_lines",
+    "write_file",
+    "revert_file",
+    "verify_syntax",
+    "run_shell",
+    "selftest",
+    "plan",
+    "done",
+  ];
+  for (const n of required) {
+    assert.ok(names.includes(n), `нет схемы для ${n}`);
+  }
+  // Каждая схема валидна для OpenAI.
+  for (const s of AGENT_TOOL_SCHEMAS) {
+    assert.equal(s.type, "function");
+    assert.ok(typeof s.function.name === "string" && s.function.name);
+    assert.ok(s.function.parameters && s.function.parameters.type === "object");
+    assert.ok(Array.isArray(s.function.parameters.required));
+  }
+});
+
+// ─── _trimNativeHistory (нативный tool-calling) ───
+
+test("_trimNativeHistory: короткая история без изменений", () => {
+  const h = [
+    { role: "user", content: "task" },
+    { role: "assistant", content: "", tool_calls: [{ id: "1", name: "read_file", args: "{}" }] },
+    { role: "tool", tool_call_id: "1", content: "x".repeat(100) },
+  ];
+  assert.equal(_trimNativeHistory(h, 45000), h);
+});
+
+test("_trimNativeHistory: хвост не начинается с сиротского tool", () => {
+  // Длинная история: много tool-сообщений, хвост по лимиту попал бы
+  // на role:tool без предшествующего assistant.tool_calls.
+  const h = [{ role: "user", content: "task" }];
+  for (let i = 0; i < 30; i++) {
+    h.push({
+      role: "assistant",
+      content: "",
+      tool_calls: [{ id: String(i), name: "read_file", args: "{}" }],
+    });
+    h.push({ role: "tool", tool_call_id: String(i), content: "x".repeat(5000) });
+  }
+  const trimmed = _trimNativeHistory(h, 45000);
+  assert.equal(trimmed[0], h[0]);
+  // Первый элемент хвоста — не tool.
+  assert.notEqual(trimmed[1].role, "tool");
+  // Каждый assistant.tool_calls в хвосте имеет своего tool-follower.
+  for (let i = 1; i < trimmed.length; i++) {
+    const m = trimmed[i];
+    if (m.role === "assistant" && Array.isArray(m.tool_calls)) {
+      assert.ok(trimmed[i + 1] && trimmed[i + 1].role === "tool");
+    }
+  }
+});
+
+test("_trimNativeHistory: пары assistant.tool_calls + tool сохраняются целиком", () => {
+  const h = [{ role: "user", content: "task" }];
+  for (let i = 0; i < 20; i++) {
+    h.push({
+      role: "assistant",
+      content: "",
+      tool_calls: [{ id: String(i), name: "grep", args: "{}" }],
+    });
+    h.push({ role: "tool", tool_call_id: String(i), content: "y".repeat(4000) });
+  }
+  const trimmed = _trimNativeHistory(h, 45000);
+  // Длина хвоста ≤ лимита символов (грубо).
+  const tailChars = trimmed
+    .slice(1)
+    .reduce((s, m) => s + String(m.content || "").length, 0);
+  assert.ok(tailChars <= 45000 + 8000);
+  // Пары не разорваны.
+  for (let i = 1; i < trimmed.length; i++) {
+    const m = trimmed[i];
+    if (m.role === "assistant" && Array.isArray(m.tool_calls)) {
+      assert.ok(trimmed[i + 1] && trimmed[i + 1].role === "tool");
+    }
+  }
+});
 
 test("extractAction: чистый JSON", () => {
   const a = extractAction('{"action":"done","message":"ok"}');

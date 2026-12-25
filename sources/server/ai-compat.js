@@ -12,6 +12,7 @@ export function buildOpenAIRequest({
   temperature,
   maxTokens,
   stream = false,
+  tools = null,
 }) {
   const headers = { "Content-Type": "application/json" };
   if (auth) headers["Authorization"] = auth;
@@ -22,6 +23,10 @@ export function buildOpenAIRequest({
     temperature,
     max_tokens: maxTokens ?? 8192,
     ...(stream ? { stream: true } : {}),
+    // Нативный tool-calling (OpenAI Chat Completions): если провайдер
+    // поддерживает tools (capabilities.tools === "native") и операции
+    // переданы схемы — добавляем их в запрос.
+    ...(Array.isArray(tools) && tools.length ? { tools } : {}),
   });
   return { endpoint, headers, body };
 }
@@ -36,11 +41,20 @@ export function parseOpenAIResponse(data) {
     (Array.isArray(msg?.reasoning_details) && msg.reasoning_details[0]?.text) ||
     "";
   const finishReason = choice?.finish_reason || "";
+  // Нативные tool-вызовы (finish_reason = "tool_calls").
+  const toolCalls = Array.isArray(msg?.tool_calls)
+    ? msg.tool_calls.map((tc) => ({
+        id: tc?.id || "",
+        name: tc?.function?.name || "",
+        args: String(tc?.function?.arguments || "{}"),
+      }))
+    : [];
   return {
     content: rawContent,
     reasoning: nativeReasoning,
     finishReason,
     model: data?.model || "",
+    toolCalls,
   };
 }
 
@@ -85,6 +99,7 @@ export function defineOpenAIModel(spec) {
       temperature,
       maxTokens,
       stream = false,
+      tools = null,
     }) {
       return buildOpenAIRequest({
         endpoint: this.endpoint,
@@ -94,6 +109,7 @@ export function defineOpenAIModel(spec) {
         temperature,
         maxTokens: maxTokens ?? this.maxTokens ?? 8192,
         stream,
+        tools,
       });
     };
   }

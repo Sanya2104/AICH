@@ -137,7 +137,15 @@
     maxChars = Utils.EFFECTIVE_CONTEXT_LIMIT,
   ) {
     let total = 0;
-    for (const m of history) total += (m.content || "").length;
+    for (const m of history) {
+      if (
+        m &&
+        (m.role === "tool" ||
+          (m.role === "assistant" && Array.isArray(m.tool_calls)))
+      )
+        continue;
+      total += (m.content || "").length;
+    }
     if (total <= maxChars) return history;
 
     const result = [];
@@ -148,6 +156,16 @@
     for (let i = 0; i < history.length; i++) {
       const m = history[i];
       if (i === 0 || i >= history.length - KEEP_END) {
+        result.push(m);
+        continue;
+      }
+      // Нативные tool-calling сообщения (assistant.tool_calls / role:tool)
+      // не обрезаем и не считаем в лимите — их пары трогать нельзя.
+      if (
+        m &&
+        (m.role === "tool" ||
+          (m.role === "assistant" && Array.isArray(m.tool_calls)))
+      ) {
         result.push(m);
         continue;
       }

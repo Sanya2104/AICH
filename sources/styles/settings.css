@@ -336,6 +336,93 @@
   cursor: not-allowed;
 }
 
+/* Компактная квадратная мини-кнопка (＋ / ⟳ рядом с выпадающим списком модели) */
+.ide-settings-mini-btn {
+  width: 28px;
+  padding: 0;
+  flex: 0 0 auto;
+}
+.ide-settings-mini-btn .ti {
+  font-size: 16px;
+}
+
+/* Кастомный выпадающий список модели (кнопка + popup с прокруткой).
+   Попап прикладывается к body и позиционируется fixed с клампингом к
+   вьюпорту → не выходит за границы окна. */
+.ide-model-select {
+  position: relative;
+  display: inline-block;
+}
+.ide-model-select-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 200px;
+  max-width: 260px;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  height: 30px;
+  box-sizing: border-box;
+}
+/* Индикатор «выпадающий список»: ellipsis у имени + шеврон справа.
+   Размер шеврона 14px — исключение для dd-списков (tabler-icons.css). */
+.ide-model-select-btn-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ide-model-select-btn .ti {
+  flex: 0 0 auto;
+  font-size: 14px;
+  opacity: 0.65;
+}
+.ide-model-select-btn:hover {
+  border-color: var(--border-strong);
+}
+.ide-model-select-popup {
+  position: fixed;
+  z-index: 1000;
+  min-width: 200px;
+  max-width: 260px;
+  max-height: 260px;
+  overflow-y: auto;
+  /* Стеклянный стиль как у других попапов проекта (палитра, dd-списки). */
+  background: var(--bg-popover);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.6);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--glass-shadow);
+  padding: 4px 0;
+}
+.ide-model-select-item {
+  padding: 6px 12px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-main);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.1s ease;
+}
+.ide-model-select-item:hover {
+  background: var(--bg-hover);
+}
+.ide-model-select-item.selected {
+  background: var(--accent-soft, rgba(9, 105, 218, 0.18));
+  color: var(--text-strong);
+}
+
 /* Кнопка очистки данных */
 .ide-settings-clear-btn {
   padding: var(--sp-2) var(--sp-4);

@@ -15,6 +15,20 @@ import { getOsTheme, attachThemeWatcher } from "./os-theme.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// Cache-buster сессии: подменяет статичные ?v=N в index.html на свежий
+// токен при каждом старте. Иначе WebView2 держит кеш на ассетах
+// (ide-settings-ui.js?v=17 и т.п.) и правки «то применяются, то нет» —
+// новый index.html (?t=Date.now()) всё равно ссылается на кешированный
+// старый скрипт/стиль.
+const ASSET_SESSION_TOKEN = Date.now().toString(36);
+
+function bustAssetVersions(html) {
+  return html.replace(
+    /(\?v=)[A-Za-z0-9._-]+/g,
+    "$1" + ASSET_SESSION_TOKEN,
+  );
+}
+
 export async function createApp() {
   const appRoot = path.resolve(__dirname, "..", "..");
 
@@ -96,7 +110,9 @@ export async function createApp() {
         const saved = await readSavedTheme(appRoot);
         const osTheme = saved === "system" ? await getOsTheme() : null;
         const effectiveForHtml = osTheme || saved || "dark";
-        const html = data.toString("utf-8");
+        let html = data.toString("utf-8");
+        // Cache-buster: все ?v=N → свежий токен сессии (см. выше).
+        html = bustAssetVersions(html);
         const patched = injectThemeIntoHtml(html, effectiveForHtml);
         if (patched !== html) data = Buffer.from(patched, "utf-8");
       }

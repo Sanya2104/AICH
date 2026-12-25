@@ -202,12 +202,14 @@ async function tryProviderStream(
   maxTokens,
   signal,
   onDelta,
+  tools = null,
 ) {
   const req = provider.buildRequest({
     messages,
     temperature,
     maxTokens,
     stream: true,
+    tools,
   });
 
   let content = "";
@@ -279,6 +281,7 @@ export async function callAIWithFallback(
     operation = "chat",
     stream = false,
     onDelta = null,
+    tools = null,
   } = options;
   const disabledSet = new Set(
     Array.isArray(disabledProviders) ? disabledProviders : [],
@@ -351,6 +354,13 @@ export async function callAIWithFallback(
 
       const temperature = tempFor(provider);
       const maxTokens = options.max_tokens ?? provider.maxTokens ?? 8192;
+      // Нативные tools поддерживаются только в не-стрим запросах.
+      const useTools =
+        Array.isArray(tools) && tools.length
+          ? provider.capabilities?.tools === "native"
+            ? tools
+            : null
+          : null;
       const canStream =
         !!stream &&
         typeof onDelta === "function" &&
@@ -369,6 +379,7 @@ export async function callAIWithFallback(
           maxTokens,
           signal,
           onDelta,
+          useTools,
         );
         response = streamingResult.res;
 
@@ -383,6 +394,7 @@ export async function callAIWithFallback(
             temperature,
             maxTokens,
             stream: false,
+            tools: useTools,
           });
           response = await requestUrl(
             retryReq.endpoint,
@@ -398,6 +410,7 @@ export async function callAIWithFallback(
           temperature,
           maxTokens,
           stream: false,
+          tools: useTools,
         });
         response = await requestUrl(
           req.endpoint,
@@ -432,6 +445,7 @@ export async function callAIWithFallback(
           temperature,
           maxTokens: options.max_tokens ?? 4096,
           stream: false,
+          tools: useTools,
         });
 
         response = await requestUrl(
@@ -544,6 +558,7 @@ export async function callAIWithFallback(
           reasoning: streamingResult.reasoning,
           finishReason: streamingResult.finishReason,
           model: streamingResult.model,
+          toolCalls: [],
         };
       } else {
         try {
@@ -574,6 +589,37 @@ export async function callAIWithFallback(
       const nativeReasoning = parsed?.reasoning || "";
       const finishReason = parsed?.finishReason || "";
       const modelFromResp = parsed?.model || provider.model || "";
+      const toolCalls = Array.isArray(parsed?.toolCalls)
+        ? parsed.toolCalls
+        : [];
+
+      // Нативный tool-calling: если модель вернула tool_calls — это и
+      // есть ответ (важнее content/reasoning; провайдеры шлют reasoning
+      // вместе с tool_calls). Ранний возврат, иначе обычный путь
+      // съест ответ с пустым content как «пустой».
+      if (toolCalls.length) {
+        providerCooldowns.delete(provider.id);
+        recordSuccess(provider.id, latency);
+        logAI({
+          provider,
+          model: modelFromResp,
+          operation,
+          status: "ok",
+          latencyMs: latency,
+          requestChars: reqChars,
+          responseChars: rawContent.length,
+          finishReason: finishReason || null,
+        });
+        return {
+          content: rawContent,
+          reasoning: nativeReasoning,
+          toolCalls,
+          provider: provider.id,
+          providerName: provider.name,
+          model: modelFromResp,
+          finishReason,
+        };
+      }
 
       if (!rawContent && !nativeReasoning) {
         reportFailure({
@@ -625,6 +671,7 @@ export async function callAIWithFallback(
       return {
         content,
         reasoning,
+        toolCalls: [],
         provider: provider.id,
         providerName: provider.name,
         model: modelFromResp,

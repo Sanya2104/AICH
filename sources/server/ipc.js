@@ -37,7 +37,12 @@ import {
   fsCopyInRoot,
 } from "./fs.js";
 import { startProjectWatcher, stopProjectWatcher } from "./watcher.js";
-import { agentStep, agentExecute } from "./agent.js";
+import {
+  agentStep,
+  agentExecute,
+  agentMarkTurnStart,
+  agentRevertTurn,
+} from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
 import {
   ensurePluginsLoaded,
@@ -583,6 +588,16 @@ registerIpc("agent-execute", async (payload, ctx) => {
   }
 });
 
+// Метка начала хода агента: границы снапшотов для «Откатить ход».
+registerIpc("agent-mark-turn", async (payload) => {
+  return agentMarkTurnStart(payload.root);
+});
+
+// Откат всех файлов, изменённых в ходе агента, к состоянию до хода.
+registerIpc("agent-revert-turn", async (payload) => {
+  return await agentRevertTurn(payload.root, payload.files, payload.markId);
+});
+
 // Действие "selftest" перенесено в плагин sources/plugins/selftest/
 // (backend регистрирует IPC-хендлер "selftest"). Ядро больше не владеет
 // им: результат самопроверки выводит плагин в модальное окно, не в чат.
@@ -617,6 +632,42 @@ registerIpc("providers-ping", async (payload) => {
   return await pingAllProviders({
     providerConfigs: (payload && payload.providerConfigs) || null,
   });
+});
+
+// Список моделей OpenAI-совместимого провайдера (GET {base}/models).
+// Используется кнопкой «⟳ Список с сервера» в настройках модели.
+registerIpc("ai-list-models", async (payload) => {
+  const key = payload && payload.key;
+  const configs = (payload && payload.providerConfigs) || {};
+  const cfg = key ? configs[key] : null;
+  if (!cfg) throw new Error("Провайдер не настроен (нет baseUrl/apiKey)");
+  const model = AI_MODELS.find(
+    (m) => m.configurable && m.configurable.key === key,
+  );
+  if (!model || typeof model.applyConfig !== "function") {
+    throw new Error("Модель не поддерживает запрос списка");
+  }
+  const updated = model.applyConfig(cfg);
+  if (!updated || !updated.endpoint) {
+    throw new Error("Некорректные настройки провайдера");
+  }
+  // endpoint вида https://api.aiai.by/v1/chat/completions → /v1/models
+  const modelsUrl = updated.endpoint.replace(
+    /\/chat\/completions\/?$/i,
+    "/models",
+  );
+  const headers = {};
+  if (updated.auth) headers["Authorization"] = updated.auth;
+  const res = await fetch(modelsUrl, {
+    headers,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} при запросе списка`);
+  const data = await res.json();
+  const ids = Array.isArray(data.data)
+    ? data.data.map((m) => m && m.id).filter((id) => typeof id === "string" && id)
+    : [];
+  return { models: ids };
 });
 
 registerIpc("ai-logs-get", async (payload) => {

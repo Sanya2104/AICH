@@ -1297,9 +1297,57 @@ if (document.readyState === "loading") {
   initAgentControlPanel();
 }
 
+// ─── «Откатить ход агента» ───
+// Кнопка в пузырях финальных сообщений агента (chat-render.js).
+// Откатывает все файлы, изменённые агентом в этом ходе, к состоянию
+// до его выполнения (IPC agent-revert-turn; сервер откатывает снапшоты
+// до метки agent-mark-turn, поставленной в начале хода).
+async function revertAgentTurn(idx, btn) {
+  const msg = chatHistory[idx];
+  const turn = msg && msg.agentTurnResult;
+  const files =
+    turn && Array.isArray(turn.changedFiles) ? turn.changedFiles : [];
+  if (!files.length || busy) return;
+
+  const list = files.map((f) => "  • " + f).join("\n");
+  const ok = window.confirm(
+    `Откатить ход агента?\n\nБудут восстановлены файлы (${files.length}):\n${list}\n\nСозданные агентом файлы будут удалены.`,
+  );
+  if (!ok) return;
+
+  const oldHtml = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<i class="ti ti-loader-2"></i> Откат…';
+
+  try {
+    const res = await window.ipcCall("agent-revert-turn", {
+      root: currentRoot,
+      files,
+      markId: turn.turnMarkId || null,
+    });
+    if (res && res.ok) {
+      turn.reverted = true;
+      btn.innerHTML = '<i class="ti ti-check"></i> Ход откатан';
+      btn.title = String((res.data && res.data.text) || "");
+      saveState();
+    } else {
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
+      const errMsg = String((res && res.data) || "неизвестная ошибка");
+      btn.title = "Ошибка отката: " + errMsg;
+      window.alert("Откат хода не удался:\n" + errMsg);
+    }
+  } catch (e) {
+    btn.disabled = false;
+    btn.innerHTML = oldHtml;
+    window.alert("Откат хода не удался:\n" + (e?.message || e));
+  }
+}
+
 // ─── Экспорт в window (классический скрипт → глобально) ───
 // Ядро агента (agent-run.js) вызывает window.handleAgentEvent для
 // событий статус-бара и плана.
 window.handleAgentEvent = handleAgentEvent;
 window.withAgentPanelEvents = withAgentPanelEvents;
 window.setStatusBarRequest = setStatusBarRequest;
+window.revertAgentTurn = revertAgentTurn;

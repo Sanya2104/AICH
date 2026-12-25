@@ -1,7 +1,7 @@
 # HANDOFF — AICH
 
-> Актуально на: 2026-12-22
-> Последняя правка: актуализация детектора кэша агента (порог 6, локальный fileReadCount)
+> Актуально на: 2026-12-25
+> Последняя правка: чистка отладочных артефактов (в _reverttest оставлены 2 регресс-теста)
 > Ветка: main
 
 ## 1. Что это за проект
@@ -161,6 +161,289 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
   контекст — `agent-context.js`.
 
 ## 4. Что сделано в этой ветке разработки
+
+- [2026-12-25] **Нативный tool-calling агента** (`capabilities.tools:
+  "native" | "json"`):
+  - `sources/server/ai-compat.js`: `buildOpenAIRequest` принимает `tools`
+    (OpenAI function-схемы, добавляются в тело, если непусты);
+    `parseOpenAIResponse` возвращает `toolCalls` из `msg.tool_calls`
+    (id/name/args); `defineOpenAIModel` прокидывает tools в buildRequest.
+  - `sources/server/ai.js`: `callAIWithFallback` принимает `options.tools`;
+    `useTools` гейтится на `provider.capabilities?.tools === "native"`
+    (иначе — прежний JSON-текст); tools передаются во все ветки buildRequest
+    (стрим/повтор-без-стрима/413-retry); в разборе ответа — ранний return
+    при `toolCalls.length` без content (иначе «пустой ответ» → cooldown →
+    fallback на JSON-модель, что и есть встроенный fallback нативного
+    режима). Стриминг tool_calls не парсится (tool_calls=[] в стриме) —
+    агент и так не стримится.
+  - `sources/server/agent.js`: `AGENT_TOOL_SCHEMAS` — 14 OpenAI-схем
+    (read_file…done, аргументы зеркалят validateActionShape); в
+    `agentStep` — вычисление `nativeTools` по preferredProvider ДО
+    system prompt; в нативном режиме system prompt дополняется
+    подсказкой «формат задаёт секция tools, JSON-текст не пиши»;
+    ответ с `toolCalls` → action из первого tool_call + validateActionShape;
+    `_trimNativeHistory` (экспорт для тестов) — тримминг, не рвущий пары
+    assistant.tool_calls ↔ role:tool; возвращаемые поля: `toolCalls`,
+    `native`.
+  - `sources/js/agent-run.js`: `ctx.nativeTools` — флаг хода; после
+    успешного exec история пишется в OpenAI-протоколе
+    (`assistant{content,tool_calls}` + `tool{tool_call_id,content}` на
+    каждый вызов) вместо `user «РЕЗУЛЬТАТ …»`; при native-ответе без
+    tool_calls (модель ушла в JSON-текст) — automatic fallback на прежний
+    путь. Карточки действий/подтверждения/sandbox/критичные файлы —
+    без изменений (toolAction один и тот же).
+  - `sources/js/utils.js`: `trimHistory` пропускает нативные сообщения
+    (role:tool / assistant.tool_calls) без обрезки и не считает в лимите.
+  - Тесты: +9 в `tests.test.js` (tools в теле запроса, parse tool_calls,
+    схемы покрывают все действия, _trimNativeHistory: пары не рвутся,
+    хвост не начинается с сиротского tool) — всего 36/36.
+  - ⚠ Для включения нужно: (1) выбрать preferredProvider с
+    `capabilities.tools === "native"` в его файле `sources/ai-models/*`
+    (сейчас ни одна модель флаг не объявляет → поведение по умолчанию
+    прежнее, JSON); (2) живой тест с реальной моделью (adb не нужен, но
+    прогон агента вручную — да).
+  - **ФИКС (живой тест):** реальные провайдеры шлют `reasoning` ВМЕСТЕ с
+    `tool_calls` (content пуст). Ранний возврат в `ai.js` был
+    обусловлен `!nativeReasoning` → ответ с tool_calls+reasoning уходил
+    в обычный путь и съедался как «пустой ответ». Условие упрощено до
+    `toolCalls.length` (tool_calls важнее content/reasoning — семантика
+    OpenAI). Проверено ЖИВЫМ тестом на реальном AIAI.BY (qwen4-35b-a3b,
+    ключ пользователя): модель вернула `read_file` через нативные
+    tool_calls, конвейер `agentStep` отработал полностью (native=true,
+    action разобран). Ключ в репозиторий не клался (временный файл
+    удалён). Регресс-тест конвейера (без сети): `_reverttest/
+    native-tools-live.mjs` (фейковый OpenAI-сервер, 14 проверок).
+    одноразовые live-диагностики (real-aiai-live.mjs, diag-aiai.mjs,
+    list-models-check.mjs) удалены как отладочный мусор.
+  - **AIAI.BY флаговнут**: `capabilities: { tools: "native" }` в
+    `sources/ai-models/aiai-by.js`. qwen4-35b-a3b подтвердил поддержку
+    tools живым тестом. Остальные модели — прежний JSON-путь.
+
+- [2026-12-25] **Выбор модели AIAI.BY выпадающим списком + свои модели
+  из UI** (Настройки → ИИ):
+  - `sources/ai-models/aiai-by.js`: поле `model` переведено на
+    `type: "select"` с пресетами (qwen4-35b-a3b, deepseek-v4,
+    deepseek-v4-pro, gpt-6-luna, claude-sonnet-5.5), `allowCustom: true`,
+    `fetchModels: true`.
+  - `sources/js/ide-settings-ui.js` (`_makeModelConfigPanel`): ветка
+    `type: "select"` — `<select class="ide-provider-select">`
+    (текущее значение + пресеты + `customModels` из конфига провайдера),
+    кнопка «＋» (showPrompt → id в `customModels` + выбор), кнопка «⟳»
+    (IPC `ai-list-models` → merge в `customModels` + rebuild списка).
+    Сохранение через `saveIdeSettings` + `applyProviderVisibility` +
+    `refreshProvidersStatus` (как у текстовых полей).
+  - `sources/server/ipc.js`: новый экшен `ai-list-models` —
+    `applyConfig(cfg)` → endpoint `/chat/completions` → `/models`,
+    fetch с Bearer, таймаут 15с, возврат `{models:[ids]}`. Живая проверка
+    на реальном AIAI.BY: 531 модель, qwen4-35b и deepseek-v4 присутствуют.
+  - `sources/styles/settings.css`: `.ide-settings-mini-btn` (28×28,
+    иконка 16px) поверх `.ide-settings-inline-btn`.
+  - Версии: settings.css v10, ide-settings-ui v12. Тесты 36/36.
+  - Механика: свои модели хранятся в `providerConfigs.aiai.customModels`
+    (localStorage `aich.ideSettings.v1`); пресеты — в коде модели.
+    Кнопка «⟳» подмешивает весь серверный список в customModels.
+  - **Расширено на все configurable-провайдеры с полем model**:
+    `claudexia.js` (пресеты claude-sonnet-5 / claude-opus-5-5 /
+    gpt-6-luna) и `freellmapi.js` (пресет openrouter/free) — оба
+    OpenAI-совместимые шлюзы, `allowCustom` + `fetchModels` включены,
+    `ai-list-models` для них работает через тот же applyConfig →
+    /models. Тесты 36/36.
+  - **Фикс: выпадающий список не выходит за окно** (нативный `<select>`
+    рисует попап средствами ОС — его нельзя обрезать CSS, при 500+
+    моделей список вылезал за окно). Замена на КАСТОМНЫЙ дропдаун:
+    кнопка `.ide-model-select-btn` + popup `.ide-model-select-popup`
+    (`position:fixed`, `max-height:260px`, `overflow-y:auto`). Позиция
+    попапа считается по `getBoundingClientRect` кнопки с жёстким клампингом
+    к вьюпорту (открывается вверх если снизу нет места, left/top не выходят
+    за margin 8px) → физически не может выйти за окно и не обрезается
+    предками с overflow. Закрытие: клик вне / Esc; при scroll/resize
+    попап перемещается к кнопки (и закрывается, если кнопка ушла из вида).
+    Слушатели регистрируются в реестр `_ideSettingsCleanups` (модульный
+    массив), который вызывается в `renderIdeSettingsContent` перед
+    `innerHTML=""` — защита от утечек при перерисовке. Версии:
+    settings.css v11, ide-settings-ui v13.
+  - **КОРЕНЬ бага «попап съехал» (2-я итерация)**: popup лежал ВНУТРИ
+    `.ide-settings-content`, а у него `backdrop-filter: blur(...)` —
+    backdrop-filter (как и transform/filter) делает элемент НАЧАЛЬНОЙ
+    ТОЧКОЙ КООРДИНАТ для `position:fixed` потомков, поэтому
+    viewport-координаты из getBoundingClientRect применялись в системе
+    координат панели → сдвиг и выход за панель. ФИКС: popup
+    ПРИКЛАДЫВАЕТСЯ К `document.body` (у body transform/filter нет),
+    cleanup удаляет его из body при перерисовке настроек. ПРАВИЛО:
+    любой fixed-попап в AICH рендерить в body, никогда внутри
+    .ide-settings-content / .dialog-content / других элементов с
+    backdrop-filter или transform.
+  - **Стеклянный стиль списка моделей** (3-я итерация, по скриншоту
+    пользователя): popup `.ide-model-select-popup` переведён на проектный
+    стиль попапов — `--bg-popover` + `backdrop-filter: blur(--glass-blur)
+    saturate(1.6)` + `--glass-border` + `--glass-shadow` + `--r-lg` (как
+    палитра/dd-списки). Элементы: hover → `--bg-hover`/`--text-strong`,
+    selected → `--accent-soft`/`--accent` (эталон `.dd-item`). Кнопка
+    `.ide-model-select-btn` — в стиле `.dd-btn` (height 28px, hover как
+    у dd-кнопок). Версия: settings.css v12.
+  - **Индикатор «выпадающий список»** на кнопке модели: шеврон
+    `<i class="ti ti-chevron-down">` (14px — исключение для dd-списков
+    по конвенции tabler-icons.css), кнопка разбита на
+    `.ide-model-select-btn-label` (ellipsis) + шеврон. Версии:
+    settings.css v13, ide-settings-ui v14.
+  - **Единый стиль со всеми дропдаунами проекта** (4-я итерация).
+    Инвентаризация: эталон — компонент `.dd` (chat.css): `.dd-btn`
+    (28px, --r-full, hover), `.dd-arrow` (12px, --text-faint, поворот
+    180° при aria-expanded=true), `.dd-menu` (стекло --bg-popover +
+    blur+saturate(1.6), --glass-border/--r-md/--glass-shadow, padding
+    --sp-1, gap 2px), `.dd-item` (7px --sp-3, 12px --font-ui, --r-sm,
+    hover --bg-hover/--text-strong, selected --accent-soft/--accent).
+    Используют: accessSelect/reasoningSelect/modelSelect (index.html),
+    logcat (плагин), палитра (.palette-item — тот же стек). Единственный
+    выбившийся — дропдаун модели в настройках. Приведён к .dd
+    один-в-один: кнопка = .dd-btn (остались только min/max-width и
+    --font-mono для ID моделей), стрелка = span.dd-arrow с тем же
+    <i class="ti ti-chevron-down"> (поворот через
+    .ide-model-select-btn[aria-expanded=true] .dd-arrow), элементы =
+    button.dd-item.ide-model-select-item (hover/selected из chat.css
+    автоматически), попап = стиль .dd-menu + фиксированное позиционирование
+    в body и max-height 260px со скроллом (список до 500+ моделей не
+    может быть absolute внутри панели — см. баг с backdrop-filter выше).
+    makeSelectRow (мёртвый код, 0 вызовов) НЕ тронут — вне задачи.
+    Версии: settings.css v14, ide-settings-ui v15.
+  - **Фикс «подвисающего» попапа + отступы** (5-я итерация, по скриншоту).
+    КОРЕНЬ бага: у `.ide-model-select-popup` author-правило `display:flex`
+    ПЕРЕБИВАЕТ UA-правило `[hidden]{display:none}` — попап НИКОГДА не
+    скрывался после клика (visel на экране при смене раздела и т.д.).
+    ФИКС 1: `.ide-model-select-popup[hidden] { display:none !important; }`.
+    ФИКС 2 (подстраховка): хук `switchSection` при уходе из раздела
+    settings прогоняет `_ideSettingsCleanups` ( удаляет попапы из body +
+    слушатели); при возврате ensureIdeSettingsRendered перерисовывает
+    контент заново. ФИКС 3: отступы элементов — явные `padding: 8px 12px;
+    line-height: 1.3` на `.ide-model-select-item` (перекрывают дефолтные
+    7px/8px у .dd-item — было «ужато»). Версии: settings.css v15,
+    ide-settings-ui v16. ПРАВИЛО: любой popup с author display:flex +
+    атрибут hidden обязан иметь `[hidden]{display:none!important}`.
+  - **Самодостаточные стили элементов списка** (6-я итерация, по
+    скриншоту «слипло»): элементы дропдауна модели БОЛЬШЕ не зависят от
+    `.dd-item` из chat.css (убран класс dd-item; раньше hover/selected/
+    padding брались из чужого файла — каскад между файлами оказался
+    ненадёжен). Теперь `.ide-model-select-item` в settings.css описан
+    полностью: display flex, padding 8px 12px, 12px --font-ui,
+    line-height 1.3, radius --r-sm, hover --bg-hover/--text-strong,
+    selected --accent-soft/--accent. Попап: padding --sp-2, max-height
+    280px. Версии: settings.css v16, ide-settings-ui v17. ВАЖНО:
+    window.js createApp() «без сброса кэша» — если стили не меняются
+    после перезапуска, делать жёсткий Ctrl+Shift+R (WebView2 кеш).
+  - **Инлайн-стили дропдауна моделей** (7-я итерация, «всё так же» после
+    CSS-правок): сервер app:// уже отдаёт `Cache-Control: no-store`
+    (window.js:124) — кеш НЕ причина; стили из settings.css почему-то
+    не применялись к элементам (причина не установлена). ФИКС: критичные
+    стили попапа и элементов перенесены в INLINE style.cssText (JS,
+    ide-settings-ui.js rebuild()) — максимальный приоритет, любой
+    внешний CSS/каскад их не перебьёт. Цвета — через var(--text-main),
+    var(--accent-soft) и т.д. (работают в обеих темах); hover/selected
+    переключаются в onmouseenter/onmouseleave. Скрытие попапа по-прежнему
+    через CSS `.ide-model-select-popup[hidden]{display:none!important}`
+    (author !important сильнее инлайн-стиля). Версия: ide-settings-ui
+    v18. ПРАВИЛО: если стили компонента «не применяются» и причина
+    неизвестна — переносить в inline style (всегда wins над author CSS).
+  - **Cache-buster сессии для ассетов** (8-я итерация, корень проблемы
+    «правки не применяются»). ДИАГНОЗ: index.html грузится с
+    `?t=Date.now()` (window.js loadUrl), но ВСЕ ассеты внутри — со
+    статичными `?v=N`; WebView2 держит кеш на `ide-settings-ui.js?v=17`
+    и т.п., поэтому новый index.html всё равно тянул кешированный
+    СТАРЫЙ скрипт/стиль — правки «то применялись, то нет» (inline-стили
+    дропдауна не появились именно поэтому). ФИКС (window.js):
+    `ASSET_SESSION_TOKEN = Date.now().toString(36)` + `bustAssetVersions()`
+    — при раздаче index.html все `?v=N` подменяются на свежий токен
+    сессии → каждый стартовый URL ассета уникален → кеш невозможен.
+    Проверено regex-тестом (node -e): ?v=18/?v=16 → ?v=<token>.
+    ПРАВИЛО НА БУДУЩЕЕ: статичные ?v=N в index.html больше НЕ поднимать
+    вручную для обхода кеша — токен сессии делает это автоматически
+    (ручные версии остаются как семантическая история изменений).
+  - **ОТКАТ дропдауна моделей к состоянию «после прозрачности»**
+    (9-я итерация, по требованию пользователя). Пользователь просил
+    вернуть вид списка к тому, что ему понравилось после фиксации
+    «прозрачность как в других выпадающих списках» — все последующие
+    итерации (шеврон/dd-стиль/инлайн-стили/самодостаточные CSS) откачены:
+    - JS (ide-settings-ui.js): кнопка — обычный button с textContent
+      (без span dd-label/dd-arrow); попап — без inline cssText;
+      элементы списка — div.ide-model-select-item (без инлайн-стилей,
+      без onmouseenter/leave). Сохранены: popup в body + fixed-
+      позиционирование с клампингом, закрытие по клику вне/Esc,
+      перемещение при scroll/resize, реестр _ideSettingsCleanups.
+    - CSS (settings.css): кнопка — простой стиль (r-sm, 30px, mono);
+      попап — стекло --bg-popover + blur saturate(1.6) + --glass-border
+      + --r-lg + --glass-shadow, padding 4px 0, max-height 260px;
+      элементы — padding 6px 12px mono, hover --bg-hover, selected
+      --accent-soft/--text-strong. Удалены правила .dd-label/.dd-arrow
+      и [hidden]!important (display:flex у попапа больше нет — hidden
+      работает через UA-правило).
+    - Сохранены НЕ видимые в UI фиксы (решение принято осознанно):
+      cache-buster сессии в window.js и cleanup при уходе из раздела
+      settings в хуке switchSection (не меняют вид, но защищают от
+      зависшего попапа при смене раздела).
+    - Версии: settings.css v17, ide-settings-ui v19. Тесты 36/36.
+  - **Шеврон-индикатор на кнопке модели** (10-я итерация, по просьбе
+    пользователя после отката): минимальное добавление к «нормальному»
+    состоянию — кнопка стала flex-контейнером (label + шеврон), остальной
+    стиль не тронут. JS: btnLabel span.ide-model-select-btn-label +
+    btnArrow i.ti.ti-chevron-down (renderBtn пишет в label). CSS:
+    .ide-model-select-btn display flex/gap 6px; label — flex 1 1 auto +
+    .ti — 14px (исключение для dd-списков по конвенции),
+    opacity 0.65. Версии: settings.css v18, ide-settings-ui v20.
+  - **Фикс «модели не выбираются»** (11-я итерация). Корень: обработчик
+    закрытия «клик вне» был повешен на **mousedown** и проверял только
+    `wrap.contains(target)`. Элементы списка живут в popup (прикреплён к
+    body), а не в wrap → при mousedown по элементу contains=false →
+    closePopup() убивал попап ДО того, как элемент успевал получить свой
+    click → item.onclick не срабатывал (выбор не применялся). ФИКС:
+    (1) закрытие переведено с mousedown на **click**-фазу; (2) проверка
+    «вне» теперь `inDropdown(node)= wrap.contains(node) ||
+    popup.contains(node)` — элементы popup считаются внутри. Вся
+    временная диагностика [W4Sel] удалена. Версия: ide-settings-ui v21.
+    ПРАВИЛО: для кастомных дропдаунов с попапом в body закрывать по
+    click-фазе и проверять принадлежность и к кнопке, и к попапу.
+  - **Убран Forced reflow** (12-я итерация, по_logs_пользователя).
+    `positionPopup` чередовал записи style (visibility/hidden) с чтениями
+    layout (scrollHeight/offsetWidth) → Chromium логировал
+    `[Violation] Forced reflow`. ФИКС: перестроен порядок «сначала все
+    чтения layout (scrollHeight/offsetWidth/getBoundingClientRect), потом
+    все записи style (top/left) пакетно в конце»; убраны промежуточные
+    `visibility=hidden`/`hidden=false` внутри positionPopup (попап уже
+    виден — openPopup снимает hidden до вызова). Версия: ide-settings-ui
+    v22. ПРАВИЛО: в функциях позиционирования не чередовать write/read —
+    группировать чтения и записи отдельно, иначе Forced reflow.
+
+- [2026-12-25] **«Откатить весь ход агента»** — кнопка «↩ Откатить ход» в
+  пузырях финальных (done) сообщений агента, если ход менял файлы:
+  - Backend (`sources/server/agent-tools.js`): у снапшотов появилось поле
+    `seq` (монотонный счётчик `snapshotSeq`); IPC `agent-mark-turn`
+    (`agentMarkTurnStart`) создаёт в начале каждого хода метку
+    `turnMarks[] = {markId, keyToSeq}` (seq последнего снапшота каждого
+    файла, максимум 20 метк); IPC `agent-revert-turn`
+    (`agentRevertTurn(root, files, markId)` / `_revertFileToTurnStart`)
+    откатывает каждый файл к первому снапшоту с `seq >` метки (= состояние
+    на момент начала хода); файл, созданный в ходу (снапшот `content:null`)
+    — удаляется; после отката снапшоты хода отбрасываются, снапшоты
+    прошлых ходов сохраняют (поэтому откат старых ходов по своим markId
+    работает корректно); seq-сравнение устойчиво к вытеснению снапшотов
+    (ring buffer 5 на файл); проверка синтаксиса перед записью отката
+    (при ошибке — текущее состояние восстанавливается); реэкспорт через
+    `agent.js`, регистрация в `ipc.js` (`CORE_ACTIONS` пополняется сам).
+  - Frontend (`sources/js/agent-run.js`): перед главным циклом вызов
+    `agent-mark-turn` (markId хода), в ветке done —
+    `doneMsg.agentTurnResult = { changedFiles, task, turnMarkId, reverted }`
+    + `saveState()` (переживает перезапуск приложения).
+  - UI (`sources/js/chat-render.js` + `sources/js/agent-ui.js`): кнопка
+    в блоке действий assistant-сообщения при наличии `agentTurnResult`;
+    `revertAgentTurn(idx, btn)` — confirm со списком файлов, IPC,
+    смена надписи на «✓ Ход откатан» (disabled) либо возврат кнопки при
+    ошибке; экспорт `window.revertAgentTurn`.
+  - Дублирующая кнопка не появляется для чатовых/вопросных задач
+    (нет write-действий → `changedFiles` пуст).
+  - Версии: chat-render v18, agent-ui v25, agent-run v44.
+  - Проверка: `node --test sources/server/tests.test.js` — 27/27;
+    smoke-тест `_reverttest/smoke.mjs` (9 проверок: восстановление,
+    удаление созданных файлов, повторный откат, skip без изменений,
+    многоходовой откат по своим markId, fallback без markId,
+    неизвестная метка) — ALL OK.
 
 - [2026-12-25] **Кнопка «Новый чат» — шрифтовая иконка вместо «+»**:
   в index.html `#newChatBtn` (`.sessions-btn-icon.btn-new`) текстовый «+»
@@ -594,13 +877,12 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 - [ ] **Перенести reasoning-gate внутрь `tryProviderStream` (`ai.js`)** —
       сейчас фильтрация `reasoningDelta` при `thinking=false` сделана в
       `ipc.js` (`makeStreamOnDelta`); `ai.js` всё ещё вызывает `onDelta`.
-- [ ] **Нативный tool-calling** — `capabilities.tools: "native" | "json"`.
+- [x] **Нативный tool-calling** — реализован 2026-12-25 (см. раздел 4);
+      `capabilities.tools: "native"` объявлен у AIAI.BY
+      (`sources/ai-models/aiai-by.js`). Осталось: живой прогон агента
+      с AIAI.BY (если выбранная в настройках модель не support'ит tools —
+      автоматический fallback на JSON-текст).
 - [ ] **Фронтенд на ES-модули** — инкрементально.
-- [ ] **«Откатить весь ход агента»** — кнопка в `agent-turn`, откатывает
-      `changedFiles` через существующий `revert_file`. Нужны `agent-tools.js`
-      (batch API), `agent-ui.js` (кнопка), `agent-run.js` (changedFiles в
-      конце хода — уже есть в `agentRunState`, но при удачном done не
-      сохраняется — можно взять из `ctx.changedFiles` в момент done).
 - [ ] **Inline-стили** `_makeModelConfigPanel` / `renderAISettings` →
       CSS-классы в `settings.css`.
 - [ ] **Разбить `agent-run.js`** (~1200 строк) на фазы, если продолжит расти.
@@ -610,6 +892,9 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
       повторного чтения никогда не срабатывает. Требует `agent-tools.js`
       (уточнить точную формулировку) + правку регекса. Пока обходимся
       детектором cached-чтения в ok-ветке (см. запись от 2026-12-21).
+      ⚠ Проверено 2026-12-25: `isDuplicateReadExec` в коде отсутствует
+      (grep по sources/ пуст) — пункт устарел, требует
+      переформулировки перед выполнением.
 - [ ] **Серверный `read_file` при повторном чтении** — было бы чище
       возвращать error вместо `ok` + предупреждение. Тогда сработает
       существующая error-ветка (после фикса регекса). Требует
@@ -619,7 +904,7 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 | Путь                                  | Описание                                                          | Примечание                                                                                                                                             |
 | ------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `index.html`                          | Каркас приложения + splash-разметка                               | `splash.css?v=1` (последний), `chat.css?v=34`, `themes.css?v=19`, `chat-render?v=13`, `chat-actions?v=11`, `send?v=18`, `theme.js?v=7`, `boot.js?v=20` |
+| `index.html`                          | Каркас приложения + splash-разметка                               | `splash.css?v=1` (последний), `chat.css?v=50`, `themes.css?v=19`, `chat-render?v=18`, `cha |
 | `sources/server/window.js`            | Окно, протокол `app://`, WebView2, запуск                         | `createApp()`, без сброса кэша, без splash-флоу (splash в `index.html`)                                                                                |
 | `sources/server/icon.js`              | Парсер ICO (BMP 32bpp)                                            | `parseIco`                                                                                                                                             |
 | `sources/server/dwm.js`               | DWM через `koffi`                                                 | `setTargetHwnd`, `setTitleBarColor`                                                                                                                    |
@@ -636,17 +921,22 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 | `sources/js/send.js`                  | `runChatRequest` + стриминг                                       | «печатающий» тик, reasoning-gate по `thinking`, `_revealedLen`                                                                                         |
 | `sources/js/chat-render.js`           | `_renderPendingBlock`, `_makeStreamingCursor`, `_revealedContent` | `STREAM_RENDER_INTERVAL_MS=40`, `STREAM_REVEAL_CHARS=3`, курсор `\|`, без hljs в полёте, scroll `<pre>`                                                |
 | `sources/js/chat-actions.js`          | regenerate (streaming), continue                                  | «печатающий» тик, reasoning-gate, DOM через `updatePendingLog`                                                                                         |
-| `sources/js/agent-run.js`             | Оркестратор агента                                                | агент не стримится; `cachedDuplicateReadsTotal` — детектор cached-чтения; `idleStreak` не растёт на чтении для question-задач                          |
+| `sources/js/agent-run.js`             | Оркестратор агента                                                | агент не стримится; `cachedDuplicateReadsTotal` — детектор cached-чтения; `idleStreak` не растёт на чтении для question-задач; метка начала хода `agent-mark-turn` → `turnMarkId` в `agentTurnResult`                          |
 | `sources/js/agent-run-guards.js`      | Guard-функции агента                                              | `guardNoProgress` (порог 3 cached-чтений для question-задач); `guardIdleStreak` early-return для question; `guardRepeatedFragments` порог 3            |
 | `sources/js/agent-run-queue.js`       | Очередь доп. сообщений пользователя                               |                                                                                                                                                        |
 | `sources/js/agent-context.js`         | `buildPriorAgentContext`, `describeLastAction`                    |                                                                                                                                                        |
-| `sources/js/agent-ui.js`              | UI агента: карточки действий, рендер тёрна                        | `renderAgentTurn`, `renderActionGroup`, `showActionCard`, `updateCardStatus`, `isWriteAction`, `isMutatingAction`                                      |
+| `sources/js/agent-ui.js`              | UI агента: карточки действий, рендер тёрна                        | `renderAgentTurn`, `renderActionGroup`, `showActionCard`, `updateCardStatus`, `isWriteAction`, `isMutatingAction`, `revertAgentTurn`                                      |
 | `sources/styles/splash.css`           | Splash + плавный переход splash → app                             | `#splash`, `.splash-hide`, `.app` transition, `body.splash-active`, `prefers-reduced-motion`                                                           |
 | `sources/styles/chat.css`             | `.streaming-cursor`                                               |                                                                                                                                                        |
 | `sources/styles/themes.css`           | `.streaming-cursor` (light)                                       |                                                                                                                                                        |
 | `sources/plugins/terminal/frontend/*` | Терминал: секция, логика, стили                                   | копирование вывода, история команд (удаление/очистка), `terminal.css` автономен                                                                        |
 | `sources/ai-models/*.js`              | 14 моделей + `index.js`                                           |                                                                                                                                                        |
-| `sources/server/tests.test.js`        | Тесты `node --test`                                               |                                                                                                                                                        |
+| `sources/server/tests.test.js`        | Тесты `node --test`                                               |                                                                                                                                    
+                                                                                                                             
+|
+| `_reverttest/smoke.mjs`               | Smoke-тест «Откатить ход» (9 проверок)                            | запуск: `node _reverttest/smoke.mjs`; импортирует agent-tools напрямую (temp-каталог, без приложения)                                
+                                                                                                                             
+|
 
 ## 7. Что не присылать без необходимости
 

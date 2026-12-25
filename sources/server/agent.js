@@ -11,7 +11,163 @@ import {
 import { callAIChat } from "./ai.js";
 
 // Реэкспорт для IPC-роутера (ipc.js импортирует agentExecute из agent.js).
-export { agentExecute } from "./agent-tools.js";
+export {
+  agentExecute,
+  agentMarkTurnStart,
+  agentRevertTurn,
+} from "./agent-tools.js";
+
+// ─── Нативный tool-calling: схемы инструментов ───
+// OpenAI-совместимые function-схемы. Используются, когда провайдер
+// объявляет capabilities.tools === "native" (см. ai-compat.js / ai.js).
+// Аргументы зеркалят JSON-форму действия (validateActionShape).
+
+function _toolSchema(name, description, properties, required = []) {
+  return {
+    type: "function",
+    function: {
+      name,
+      description,
+      parameters: {
+        type: "object",
+        properties,
+        required,
+      },
+    },
+  };
+}
+
+const _strProp = (description) => ({ type: "string", description });
+
+export const AGENT_TOOL_SCHEMAS = [
+  _toolSchema(
+    "read_file",
+    "Прочитать файл проекта. ≤12000 символов — целиком; больше — по частям (offset/limit).",
+    {
+      path: _strProp("Путь файла относительно корня проекта"),
+      offset: { type: "number", description: "Смещение в символах (кратно 12000)" },
+      limit: { type: "number", description: "Максимум символов за чтение" },
+    },
+    ["path"],
+  ),
+  _toolSchema(
+    "recall_file",
+    "Вернуть уже прочитанный в этой сессии файл из кэша (дешевле read_file).",
+    {
+      path: _strProp("Путь файла"),
+      offset: { type: "number", description: "Смещение в символах" },
+      limit: { type: "number", description: "Максимум символов" },
+    },
+    ["path"],
+  ),
+  _toolSchema(
+    "list_dir",
+    "Содержимое папки проекта (один уровень).",
+    { path: _strProp("Путь папки относительно корня проекта") },
+    ["path"],
+  ),
+  _toolSchema(
+    "find_files",
+    "Поиск файлов ПО ИМЕНИ (glob-подстрока, например *test*). Не по содержимому.",
+    {
+      pattern: _strProp("Glob-шаблон имени; по умолчанию * (все файлы)"),
+      path: _strProp("Папка поиска (по умолчанию корень)"),
+      maxResults: { type: "number", description: "Лимит результатов (≤200)" },
+    },
+  ),
+  _toolSchema(
+    "grep",
+    "Поиск по СОДЕРЖИМОМУ файлов регулярным выражением (по умолчанию без учёта регистра).",
+    {
+      pattern: _strProp("Регулярное выражение"),
+      path: _strProp("Папка/файл поиска"),
+      context: { type: "number", description: "Контекст: 1 → ±1 строка" },
+      caseSensitive: { type: "boolean", description: "Учитывать регистр" },
+    },
+    ["pattern", "path"],
+  ),
+  _toolSchema(
+    "apply_patch",
+    "Точечная правка файла: массив пар search/replace. search КОПИРУЙ из read_file (≥2 строк или ≥30 символов).",
+    {
+      path: _strProp("Путь файла"),
+      patches: {
+        type: "array",
+        description: 'Патчи [{"search":"...","replace":"..."}]',
+        items: {
+          type: "object",
+          properties: {
+            search: _strProp("Фрагмент для замены (копия из файла)"),
+            replace: _strProp("Новый фрагмент (пустая строка = удаление)"),
+          },
+          required: ["search", "replace"],
+        },
+      },
+    },
+    ["path", "patches"],
+  ),
+  _toolSchema(
+    "edit_lines",
+    "Замена строк файла по номерам (1-based, включительно). newContent=\"\" — удалить строки.",
+    {
+      path: _strProp("Путь файла"),
+      startLine: { type: "number", description: "Перемая строка (≥1)" },
+      endLine: { type: "number", description: "Последняя строка (≥ startLine)" },
+      newContent: _strProp("Новое содержимое диапазона"),
+    },
+    ["path", "startLine", "endLine", "newContent"],
+  ),
+  _toolSchema(
+    "write_file",
+    "Создать файл или перезаписать его целиком (лимит 50000 символов).",
+    {
+      path: _strProp("Путь файла"),
+      content: _strProp("Полное содержимое файла"),
+    },
+    ["path", "content"],
+  ),
+  _toolSchema(
+    "revert_file",
+    "Откатить файл к снапшоту (состояние до последней правки агента в сессии).",
+    { path: _strProp("Путь файла") },
+    ["path"],
+  ),
+  _toolSchema(
+    "verify_syntax",
+    "Проверить синтаксис файла (JS/JSON/HTML/CSS) после правки.",
+    { path: _strProp("Путь файла") },
+    ["path"],
+  ),
+  _toolSchema(
+    "run_shell",
+    "Выполнить shell-команду (Windows cmd, таймаут 120с). Destructive-команды блокируются.",
+    { command: _strProp("Команда для выполнения") },
+    ["command"],
+  ),
+  _toolSchema(
+    "selftest",
+    "Запустить самопроверку AICH (только при само-правках AICH).",
+    { only: _strProp("Только указанная проверка") },
+  ),
+  _toolSchema(
+    "plan",
+    "Вернуть план задачи (режим PLAN): список шагов. НЕ выполняй действия — пользователь подтвердит план.",
+    {
+      steps: {
+        type: "array",
+        description: "Список шагов плана",
+        items: { type: "string" },
+      },
+    },
+    ["steps"],
+  ),
+  _toolSchema(
+    "done",
+    "Завершить задачу с готовым ответом/отчётом.",
+    { message: _strProp("Готовый ответ или отчёт о проделанной работе") },
+    ["message"],
+  ),
+];
 
 // ─── Парсинг JSON-ответа модели ───
 
@@ -235,6 +391,39 @@ function _normalizeTaskKind(raw) {
   return "agent";
 }
 
+// Тримминг нативной истории: оставляем историю[0] + хвост длиной
+// ~maxChars, но границы хвоста выровнены по парам tool-call'ов:
+// если хвост начинается с role:tool без предшествующего assistant с
+// этим tool_call_id — хвост сдвигается вперёд до следующего
+// «безопасного» assistant-сообщения (или до конца).
+export function _trimNativeHistory(history, maxChars) {
+  const KEEP = 12;
+  const total = history.reduce(
+    (s, m) => s + String(m.content || "").length,
+    0,
+  );
+  if (total <= 45_000) return history;
+
+  const first = history[0];
+  let end = history.length;
+  let chars = 0;
+  for (let i = history.length - 1; i >= 1; i--) {
+    chars += String(history[i].content || "").length;
+    if (chars > 45_000) break;
+    end = i;
+  }
+  // Выравнивание: хвост не начинается с «сиротского» tool.
+  while (
+    end < history.length &&
+    history[end] &&
+    history[end].role === "tool"
+  ) {
+    end++;
+  }
+  if (end >= history.length) return [first, ...history.slice(1)];
+  return [first, ...history.slice(end)];
+}
+
 export async function agentStep(
   root,
   history,
@@ -246,18 +435,63 @@ export async function agentStep(
   const taskKind = _normalizeTaskKind(options.taskKind);
   const isChatMode = taskKind === "chat";
 
+  // Тримминг истории. Нативные сообщения (assistant с tool_calls и
+  // role:tool) нельзя рвать поодиночке — иначе провайдер отклонит
+  // запрос (tool_call без результата / результат без вызова).
+  // strategy "pairs": хвост обрезается так, чтобы каждый оставшийся
+  // assistant.tool_calls имел все свои role:tool-followers.
+  const hasNativeMsgs = history.some(
+    (m) =>
+      m &&
+      (m.role === "tool" ||
+        (m.role === "assistant" && Array.isArray(m.tool_calls))),
+  );
   let trimmed;
   if (history.length <= AGENT_HISTORY_KEEP) {
     trimmed = history;
+  } else if (hasNativeMsgs && !isChatMode) {
+    trimmed = _trimNativeHistory(history, AGENT_HISTORY_KEEP);
   } else {
     trimmed = [history[0], ...history.slice(-(AGENT_HISTORY_KEEP - 1))];
   }
 
   // В CHAT-режиме — короткий system prompt (~800 симв.),
   // в остальных — полный AGENT_SYSTEM_PROMPT (~5 КБ).
-  const systemPrompt = isChatMode
-    ? AGENT_CHAT_SYSTEM_PROMPT
-    : AGENT_SYSTEM_PROMPT;
+  // Нативный tool-calling вычисляется ДО system prompt: в нативном
+  // режиме формат ответа задаёт tools-секция запроса, и текстовый
+  // JSON-протокол из system prompt не нужен (иначе модель смешивает
+  // протоколы).
+  let nativeTools = null;
+  if (!isChatMode && preferredProvider) {
+    try {
+      const { buildProviderList } = await import("./ai-providers.js");
+      const list = buildProviderList({
+        providerConfigs: options.providerConfigs || null,
+      });
+      const prov = list.find((p) => p.id === preferredProvider);
+      if (prov && prov.capabilities?.tools === "native") {
+        nativeTools = AGENT_TOOL_SCHEMAS;
+      }
+    } catch {
+      nativeTools = null;
+    }
+  }
+
+  let systemPrompt;
+  if (isChatMode) {
+    systemPrompt = AGENT_CHAT_SYSTEM_PROMPT;
+  } else if (nativeTools) {
+    systemPrompt =
+      AGENT_SYSTEM_PROMPT +
+      "\n\n═══ ФОРМАТ ОТВЕТА (НАТИВНЫЙ TOOL-CALLING) ═══\n" +
+      "В этом запросе инструменты переданы в секции tools. Вызывай их " +
+      "через нативный tool-calling (function name + аргументы), НЕ пиши " +
+      "JSON-текст {\"action\":...}. Завершение задачи — вызов инструмента " +
+      "done с готовым ответом в message. Протокол «ФОРМАТ ОТВЕТА» выше " +
+      "в этом режиме НЕ применяется.\n";
+  } else {
+    systemPrompt = AGENT_SYSTEM_PROMPT;
+  }
 
   const messages = [{ role: "system", content: systemPrompt }, ...trimmed];
 
@@ -299,10 +533,42 @@ export async function agentStep(
 
   // operation: "agent-step" → temperature 0 и отключение «хвоста»
   // при finish_reason=length (см. ai.js → ZERO_TEMP_OPERATIONS).
+  //
+  // Нативный tool-calling: если preferredProvider объявляет
+  // capabilities.tools === "native" — передаём схемы инструментов и
+  // разбираем tool_calls ответа. Иначе — прежний JSON-текст (fallback).
+  // (nativeTools вычислен выше, до построения system prompt.)
+
   const r = await callAIChat(messages, signal, preferredProvider, {
     ...options,
     operation: "agent-step",
+    tools: nativeTools,
   });
+
+  // ─── Нативная ветка: tool_calls ───
+  if (nativeTools && Array.isArray(r.toolCalls) && r.toolCalls.length) {
+    const tc = r.toolCalls[0];
+    let action;
+    try {
+      const args = JSON.parse(tc.args || "{}");
+      action = { ...args, action: tc.name };
+      validateActionShape(action);
+    } catch (e) {
+      throw new Error(
+        `Некорректный tool-вызов модели (${tc.name}): ${e.message}`,
+      );
+    }
+    return {
+      action,
+      raw: r.content || "",
+      toolCalls: r.toolCalls,
+      native: true,
+      reasoning: r.reasoning || "",
+      provider: r.provider || "",
+      providerName: r.providerName || "",
+      model: r.model || "",
+    };
+  }
 
   if (!r || !r.content || !r.content.trim()) {
     throw new Error("Модель вернула пустой ответ.");
@@ -321,6 +587,8 @@ export async function agentStep(
   return {
     action,
     raw: r.content,
+    toolCalls: [],
+    native: false,
     reasoning: r.reasoning || "",
     provider: r.provider || "",
     providerName: r.providerName || "",

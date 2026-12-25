@@ -115,6 +115,16 @@ async function updateFileCache(root, relPath, content) {
 // Используется revert_file.
 const MAX_SNAPSHOTS_PER_FILE = 5;
 const fileSnapshots = new Map();
+let snapshotSeq = 0;
+
+// ─── Границы хода агента для «Откатить ход» ───
+// В начале каждого хода (IPC agent-mark-turn) создаётся метка с
+// последовательностными номерами (seq) последних снапшотов каждого
+// файла. agent-revert-turn откатывает файлы к первому снапшоту,
+// созданному ПОСЛЕ метки, — т.е. к состоянию начала именно этого хода.
+// seq-сравнение устойчиво к вытеснению старых снапшотов (ring buffer).
+const MAX_TURN_MARKS = 20;
+const turnMarks = []; // { markId, keyToSeq: Map<string, number> }
 
 function _evictSnapshotsIfNeeded() {
   while (fileSnapshots.size > MAX_SNAPSHOT_KEYS) {
@@ -134,7 +144,7 @@ function _recordSnapshot(root, relPath, content) {
   }
   // Не храним дубликаты подряд (агент дважды сохранил тот же контент).
   if (arr.length && arr[arr.length - 1].content === content) return;
-  arr.push({ content, timestamp: Date.now() });
+  arr.push({ content, timestamp: Date.now(), seq: ++snapshotSeq });
   if (arr.length > MAX_SNAPSHOTS_PER_FILE) arr.shift();
 }
 
@@ -1092,6 +1102,150 @@ async function doRevertFile(root, toolAction, appRoot, signal) {
       restoredLength: snapshot.content.length,
       delta,
       remainingSnapshots: arr.length,
+    },
+  };
+}
+
+// ─── «Откатить весь ход агента» ───
+
+// Вызывается в начале каждого хода агента (agent-run.js). Создаёт метку
+// boundaries хода: seq последних снапшотов каждого файла. agent-revert-turn
+// откатывает файлы к первому снапшоту, созданному после метки.
+export function agentMarkTurnStart(root) {
+  const keyToSeq = new Map();
+  for (const [key, arr] of fileSnapshots) {
+    if (arr.length) {
+      keyToSeq.set(key, arr[arr.length - 1].seq || 0);
+    }
+  }
+  const markId =
+    Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  turnMarks.push({ markId, keyToSeq });
+  while (turnMarks.length > MAX_TURN_MARKS) turnMarks.shift();
+  return {
+    text: `Границы хода отмечены (${keyToSeq.size} файлов со снапшотами).`,
+    meta: { action: "agent-mark-turn", markId, marked: keyToSeq.size },
+  };
+}
+
+// Откат одного файла к состоянию на момент начала хода (метка turnMark).
+async function _revertFileToTurnStart(root, relPath, keyToSeq, signal) {
+  const key = _cacheKey(root, relPath);
+  const arr = fileSnapshots.get(key);
+  if (!arr || !arr.length) {
+    return { path: relPath, ok: true, skipped: true, note: "нет снапшотов" };
+  }
+
+  const baselineSeq = keyToSeq.get(key) || 0;
+  // Первый снапшот, созданный после метки = содержимое файла на момент
+  // начала хода (снапшоты пишутся ПЕРЕД каждой мутацией).
+  const idx = arr.findIndex((s) => (s.seq || 0) > baselineSeq);
+  if (idx === -1) {
+    return { path: relPath, ok: true, skipped: true, note: "в этом ходу не менялся" };
+  }
+
+  if (signal?.aborted) {
+    const err = new Error("Отменено пользователем");
+    err.isCancelled = true;
+    throw err;
+  }
+
+  const fullPath = resolveInsideRoot(root, relPath);
+  let currentContent = null;
+  try {
+    currentContent = await readFile(fullPath, "utf-8");
+  } catch {}
+
+  const target = arr[idx];
+
+  // Файл не существовал в начале хода (создан агентом) → удаляем.
+  if (target.content === null) {
+    await rm(fullPath, { force: true });
+    arr.length = idx;
+    if (!arr.length) fileSnapshots.delete(key);
+    await updateFileCache(root, relPath, "");
+    return { path: relPath, ok: true, deleted: true };
+  }
+
+  await writeFile(fullPath, target.content, "utf-8");
+  const syntax = await syntaxCheck(fullPath);
+  if (!syntax.ok) {
+    if (currentContent !== null) {
+      await writeFile(fullPath, currentContent, "utf-8");
+    }
+    return {
+      path: relPath,
+      ok: false,
+      error: `проверка синтаксиса не пройдена (${syntax.error}), откат отменён`,
+    };
+  }
+
+  // Снапшоты хода отброшены; снапшоты прошлых ходов сохранены.
+  const partial =
+    idx === 0 && baselineSeq > 0 && arr.length >= MAX_SNAPSHOTS_PER_FILE;
+  arr.length = idx;
+  if (!arr.length) fileSnapshots.delete(key);
+  await updateFileCache(root, relPath, target.content);
+  return { path: relPath, ok: true, deleted: false, partial };
+}
+
+// Откат всех файлов, изменённых в ходе агента, к состоянию до хода.
+// markId — метка начала хода (из agent-mark-turn); без неё берётся
+// последняя метка.
+export async function agentRevertTurn(root, files, markId = null, signal = null) {
+  if (!Array.isArray(files) || !files.length) {
+    throw new Error("agent-revert-turn: не указаны файлы для отката");
+  }
+  const mark = markId
+    ? turnMarks.find((m) => m.markId === markId)
+    : turnMarks[turnMarks.length - 1];
+  const keyToSeq = mark ? mark.keyToSeq : new Map();
+
+  const results = [];
+  for (const relPath of files) {
+    try {
+      results.push(
+        await _revertFileToTurnStart(root, relPath, keyToSeq, signal),
+      );
+    } catch (e) {
+      results.push({ path: relPath, ok: false, error: e?.message || String(e) });
+    }
+  }
+
+  const restored = results.filter((r) => r.ok && !r.skipped);
+  const skipped = results.filter((r) => r.skipped);
+  const failed = results.filter((r) => !r.ok);
+
+  const lines = [];
+  if (restored.length) {
+    let suffix = `Откатано к состоянию до хода: ${restored.length} файл(ов)`;
+    const deletedCount = restored.filter((r) => r.deleted).length;
+    const partialCount = restored.filter((r) => r.partial).length;
+    if (deletedCount)
+      suffix += ` (в т.ч. удалено созданных агентом: ${deletedCount})`;
+    if (partialCount)
+      suffix += `; частично (снапшоты вытеснены): ${partialCount}`;
+    suffix += ".";
+    lines.push(suffix);
+  }
+  if (skipped.length) {
+    lines.push(`Без изменений в этом ходу: ${skipped.length} файл(ов).`);
+  }
+  if (failed.length) {
+    lines.push(
+      `Ошибки отката: ${failed.length} — ` +
+        failed.map((f) => `${f.path}: ${f.error}`).join("; "),
+    );
+  }
+
+  return {
+    text: lines.join(" ") || "Нечего откатывать.",
+    meta: {
+      action: "agent-revert-turn",
+      restored: restored.length,
+      skipped: skipped.length,
+      failed: failed.length,
+      results,
     },
   };
 }

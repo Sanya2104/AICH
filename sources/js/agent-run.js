@@ -361,6 +361,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
     RECON_STEPS,
     disabledProviders: Utils.getDisabledProvidersArray(),
     providerConfigs: getProviderConfigs(),
+    nativeTools: false,
     updateLog: updateAgentLog,
     plan: null,
     planMode,
@@ -438,6 +439,18 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
 
       ctx.history = [{ role: "user", content: initialContent }];
     }
+
+    // Метка начала хода: сервер фиксирует границы снапшотов файлов,
+    // чтобы кнопка «Откатить ход» могла вернуть файлы к состоянию до хода.
+    let turnMarkId = null;
+    try {
+      const markRes = await window.ipcCall("agent-mark-turn", {
+        root: currentRoot,
+      });
+      if (markRes && markRes.ok && markRes.data && markRes.data.meta) {
+        turnMarkId = markRes.data.meta.markId || null;
+      }
+    } catch {}
 
     // ─── Главный resilient-цикл ───
     while (true) {
@@ -555,6 +568,10 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       const toolAction = res.data.action;
       const agentReasoning = res.data.reasoning || "";
       ctx.lastToolAction = toolAction;
+      // Нативный tool-calling: если сервер вернул tool_calls — дальше
+      // ход ведём в OpenAI-протоколе (role:assistant+tool_calls,
+      // role:tool для результатов). Иначе — прежний JSON-текст.
+      ctx.nativeTools = !!(res.data.native && Array.isArray(res.data.toolCalls) && res.data.toolCalls.length);
 
       // ─── plan: режим плана ───
       if (toolAction.action === "plan") {
@@ -641,12 +658,22 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         }
 
         updateAgentLog(`✓ Шаг ${ctx.step}: Готово.`);
-        addMessage("assistant", toolAction.message || "Готово.", {
+        const doneMsg = addMessage("assistant", toolAction.message || "Готово.", {
           provider: ctx.lastProvider,
           providerName: ctx.lastProviderName,
           model: ctx.lastModel,
           savedContext: _makeAgentSavedContext(task, preferredProvider, taskKind),
         });
+        // «Откатить ход»: запоминаем файлы, изменённые в этом ходе.
+        if (ctx.changedFiles.size) {
+          doneMsg.agentTurnResult = {
+            changedFiles: [...ctx.changedFiles],
+            task,
+            turnMarkId,
+            reverted: false,
+          };
+          saveState();
+        }
         _emit({ type: "done", message: toolAction.message || "Готово." }, onEvent);
         break;
       }
@@ -769,7 +796,25 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           if (toolAction.path) ctx.changedFiles.add(toolAction.path);
         }
 
-        ctx.history.push({ role: "user", content: resultText });
+        // История: нативный протокол (assistant+tool_calls → tool)
+        // или прежний JSON-текст (user «РЕЗУЛЬТАТ …»).
+        if (ctx.nativeTools) {
+          ctx.history.push({
+            role: "assistant",
+            content: res.data.raw || "",
+            tool_calls: res.data.toolCalls,
+          });
+          for (const tc of res.data.toolCalls) {
+            ctx.history.push({
+              role: "tool",
+              tool_call_id: tc.id || "",
+              content:
+                "РЕЗУЛЬТАТ " + toolAction.action + ":\n" + execText.slice(0, 20000),
+            });
+          }
+        } else {
+          ctx.history.push({ role: "user", content: resultText });
+        }
 
         // Чекпоинт: сохраняем состояние для резюме/продолжения.
         assistantMsg.agentRunState = {

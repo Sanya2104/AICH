@@ -15,6 +15,11 @@ export default defineOpenAIModel({
   endpoint: "",
   auth: null,
   model: "gpt-6-luna",
+  // Нативный tool-calling: AIAI.BY — OpenAI-совместимый шлюз, модели
+  // gpt-класса поддерживают tools в Chat Completions. Если модель в
+  // настройках не support'ит tools — сработает автоматический fallback
+  // на JSON-текст (ai.js: «пустой ответ» → cooldown → следующая модель).
+  capabilities: { tools: "native" },
 
   configurable: {
     key: "aiai",
@@ -37,11 +42,22 @@ export default defineOpenAIModel({
       },
       {
         name: "model",
-        type: "text",
+        type: "select",
         label: "Модель",
         required: false,
-        placeholder: "gpt-6-luna",
-        hint: "ID модели: gpt-6-luna, claude-sonnet-5.5, deepseek-v4-pro и др.",
+        placeholder: "qwen4-35b-a3b",
+        hint: "Выберите из списка, «+» — добавить свою, ⟳ — запросить список с сервера",
+        // Пресеты для выпадающего списка. Свой список с сервера
+        // подмешивается кнопкой ⟳ (IPC ai-list-models) в customModels.
+        options: [
+          "qwen4-35b-a3b",
+          "deepseek-v4",
+          "deepseek-v4-pro",
+          "gpt-6-luna",
+          "claude-sonnet-5.5",
+        ],
+        allowCustom: true,
+        fetchModels: true,
       },
     ],
   },

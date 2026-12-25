@@ -824,6 +824,28 @@ function renderMessage(msg, idx) {
     contBtn.onclick = () => continueMessage(idx);
     actions.appendChild(contBtn);
 
+    // «Откатить ход» — для финальных сообщений агента с изменёнными файлами.
+    if (
+      msg.agentTurnResult &&
+      Array.isArray(msg.agentTurnResult.changedFiles) &&
+      msg.agentTurnResult.changedFiles.length
+    ) {
+      const revertBtn = document.createElement("button");
+      revertBtn.className = "msg-action-btn";
+      if (msg.agentTurnResult.reverted) {
+        revertBtn.disabled = true;
+        revertBtn.innerHTML = '<i class="ti ti-check"></i> Ход откатан';
+      } else {
+        revertBtn.innerHTML =
+          '<i class="ti ti-arrow-back-up"></i> Откатить ход';
+        revertBtn.title =
+          "Вернуть файлы, изменённые агентом в этом ходе, " +
+          "к состоянию до его выполнения";
+        revertBtn.onclick = () => revertAgentTurn(idx, revertBtn);
+      }
+      actions.appendChild(revertBtn);
+    }
+
     el.appendChild(actions);
   }
   return el;

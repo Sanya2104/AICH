@@ -36,11 +36,16 @@ export default defineOpenAIModel({
       },
       {
         name: "model",
-        type: "text",
+        type: "select",
         label: "Модель за шлюзом",
         required: false,
         placeholder: "openrouter/free",
-        hint: "Если пусто — openrouter/free",
+        hint: "Выберите из списка, «+» — добавить свою, ⟳ — запросить список с сервера. Если пусто — openrouter/free",
+        options: [
+          "openrouter/free",
+        ],
+        allowCustom: true,
+        fetchModels: true,
       },
     ],
   },

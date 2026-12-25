@@ -2,6 +2,11 @@
 // UI настроек IDE: меню слева, формы, карточки тем, плагинные секции.
 // Core (load/save/apply) — в ide-settings-core.js.
 
+// Реестр cleanup-функций виджетов с document/window-слушателями.
+// Вызывается перед каждой перерисовкой контента настроек (иначе
+// слушатели удалённых виджетов текли бы).
+var _ideSettingsCleanups = [];
+
 const IDE_SETTINGS_SECTIONS = [
   { id: "main", icon: '<i class="ti ti-settings"></i>', label: "Основное" },
   { id: "editor", icon: '<i class="ti ti-note"></i>', label: "Редактор" },
@@ -76,6 +81,13 @@ function switchIdeSettingsTab(id) {
 function renderIdeSettingsContent(id) {
   const contentEl = document.getElementById("ideSettingsContent");
   if (!contentEl) return;
+  // Снять слушатели виджетов предыдущего контента (защита от утечек).
+  for (const fn of _ideSettingsCleanups) {
+    try {
+      fn();
+    } catch {}
+  }
+  _ideSettingsCleanups = [];
   contentEl.innerHTML = "";
   if (id === "main") renderMainSettings(contentEl);
   else if (id === "editor") renderEditorSettings(contentEl);
@@ -419,6 +431,282 @@ function _makeModelConfigPanel(model) {
     const right = document.createElement("div");
     right.className = "ide-settings-row-control";
 
+    // ─── Выпадающий список (select): пресеты + свои модели + запрос с сервера ───
+    if (f.type === "select") {
+      const presets = Array.isArray(f.options) ? f.options : [];
+      let customModels = Array.isArray(current.customModels)
+        ? current.customModels.filter((x) => typeof x === "string" && x)
+        : [];
+
+      const buildOptions = () => {
+        const list = [];
+        if (currentValue) list.push(currentValue);
+        for (const p of presets) if (!list.includes(p)) list.push(p);
+        for (const cm of customModels) if (!list.includes(cm)) list.push(cm);
+        return list;
+      };
+
+      // Кастомный дропдаун (нативный <select> рисует попап средствами ОС,
+      // который нельзя обрезать CSS — при 500+ моделей он вылезал за окно).
+      // here: кнопка + popup с max-height и прокруткой, absolute внутри
+      // панели настроек → список не выходит за границы окна.
+      let currentValue = String(current[f.name] || "");
+
+      const wrap = document.createElement("div");
+      wrap.className = "ide-model-select";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ide-model-select-btn";
+      btn.setAttribute("aria-haspopup", "listbox");
+      btn.setAttribute("aria-expanded", "false");
+      // Индикатор «выпадающий список»: label + шеврон (Tabler).
+      const btnLabel = document.createElement("span");
+      btnLabel.className = "ide-model-select-btn-label";
+      const btnArrow = document.createElement("i");
+      btnArrow.className = "ti ti-chevron-down";
+      btn.appendChild(btnLabel);
+      btn.appendChild(btnArrow);
+
+      const popup = document.createElement("div");
+      popup.className = "ide-model-select-popup";
+      popup.setAttribute("role", "listbox");
+      popup.hidden = true;
+
+      const renderBtn = () => {
+        btnLabel.textContent = currentValue || "— выберите —";
+      };
+
+      const scrollSelIntoView = () => {
+        const selItem = popup.querySelector(".ide-model-select-item.selected");
+        if (selItem) {
+          popup.scrollTop =
+            selItem.offsetTop - popup.clientHeight / 2 + selItem.offsetHeight / 2;
+        }
+      };
+
+      const rebuild = () => {
+        renderBtn();
+        popup.innerHTML = "";
+        for (const opt of buildOptions()) {
+          const item = document.createElement("div");
+          item.className =
+            "ide-model-select-item" + (opt === currentValue ? " selected" : "");
+          item.setAttribute("role", "option");
+          item.textContent = opt;
+          item.onclick = () => {
+            currentValue = opt;
+            rebuild();
+            closePopup();
+            saveModelValue(opt);
+          };
+          popup.appendChild(item);
+        }
+        scrollSelIntoView();
+      };
+
+      const positionPopup = () => {
+        // position:fixed + клампинг к вьюпорту: попап не может выйти
+        // за границы окна и не обрезается предками с overflow.
+        // Порядок «сначала все чтения layout, потом все записи style» —
+        // иначе чередование read/write вызывает Forced reflow ([Violation]
+        // в консоли). Попап уже виден (openPopup снимает hidden до вызова).
+        const r = btn.getBoundingClientRect();
+        const MAX_H = 260;
+        const margin = 8;
+        // Чтения (единый reflow): высота/ширина попапа и позиция кнопки.
+        const ph = Math.min(popup.scrollHeight, MAX_H);
+        const pw = popup.offsetWidth;
+        // Вычисления.
+        let top = r.bottom + 4;
+        if (top + ph > window.innerHeight - margin) {
+          const up = r.top - 4 - ph;
+          top = up >= margin ? up : Math.max(margin, window.innerHeight - margin - ph);
+        }
+        let left = r.left;
+        if (left + pw > window.innerWidth - margin) {
+          left = Math.max(margin, window.innerWidth - margin - pw);
+        }
+        if (left < margin) left = margin;
+        // Записи (пакетно, в конце — без промежуточных чтений).
+        popup.style.top = top + "px";
+        popup.style.left = left + "px";
+      };
+
+      const openPopup = () => {
+        popup.hidden = false;
+        btn.setAttribute("aria-expanded", "true");
+        positionPopup();
+        scrollSelIntoView();
+      };
+      const closePopup = () => {
+        popup.hidden = true;
+        btn.setAttribute("aria-expanded", "false");
+      };
+      const togglePopup = () => (popup.hidden ? openPopup() : closePopup());
+
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        togglePopup();
+      };
+
+      // Закрытие по клику вне и по Esc.
+      // ВАЖНО: закрываем на ФАЗЕ CLICK (не mousedown) и проверяем
+      // принадлежность и к wrap (кнопка), и к popup (элементы списка —
+      // они в body, не в wrap). Иначе закрытие по mousedown убивало
+      // попап раньше, чем элемент списка успевал получить свой click
+      // (баг «модели не выбираются»).
+      const inDropdown = (node) =>
+        !!node && (wrap.contains(node) || popup.contains(node));
+      const onDocClick = (e) => {
+        if (!popup.hidden && !inDropdown(e.target)) closePopup();
+      };
+      const onDocKey = (e) => {
+        if (e.key === "Escape" && !popup.hidden) closePopup();
+      };
+      // При прокрутке/ресайзе попап (fixed в body) «отстаёт» от кнопки —
+      // перемещаем к новой позиции кнопки; если кнопка ушла из вида —
+      // закрываем.
+      const onScrollOrResize = () => {
+        if (popup.hidden) return;
+        const r = btn.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > window.innerHeight) {
+          closePopup();
+          return;
+        }
+        positionPopup();
+      };
+      document.addEventListener("click", onDocClick);
+      document.addEventListener("keydown", onDocKey);
+      window.addEventListener("scroll", onScrollOrResize, true);
+      window.addEventListener("resize", onScrollOrResize);
+      _ideSettingsCleanups.push(() => {
+        document.removeEventListener("click", onDocClick);
+        document.removeEventListener("keydown", onDocKey);
+        window.removeEventListener("scroll", onScrollOrResize, true);
+        window.removeEventListener("resize", onScrollOrResize);
+        // Popup жил в body — удаляем, иначе останется висеть после
+        // перерисовки настроек.
+        if (popup.parentNode) popup.parentNode.removeChild(popup);
+      });
+
+      wrap.appendChild(btn);
+      // Popup_append_в_body: у .ide-settings-content есть backdrop-filter,
+      // который делает элемент начальной точкой координат для
+      // position:fixed потомков → fixed-попап внутри панели «съезжал».
+      // Прикладываем popup к body (у него transform/filter нет) и
+      // перемещаем вместе с прокруткой панели.
+      document.body.appendChild(popup);
+      right.appendChild(wrap);
+
+      const saveModelValue = (value) => {
+        const cur = { ...(window.ideSettings.providerConfigs || {}) };
+        const curCfg = { ...(cur[cfgKey] || {}) };
+        curCfg[f.name] = value;
+        cur[cfgKey] = curCfg;
+        window.ideSettings.providerConfigs = cur;
+        saveIdeSettings();
+        applyProviderVisibility();
+        if (typeof refreshProvidersStatus === "function") {
+          try {
+            refreshProvidersStatus();
+          } catch {}
+        }
+      };
+
+      rebuild();
+
+      // «+» — добавить свою модель (сохраняется в customModels).
+      if (f.allowCustom) {
+        const addBtn = document.createElement("button");
+        addBtn.className = "ide-settings-inline-btn ide-settings-mini-btn";
+        addBtn.innerHTML = '<i class="ti ti-plus"></i>';
+        addBtn.title = "Добавить свою модель";
+        addBtn.onclick = async () => {
+          const val = await showPrompt(
+            "ID модели",
+            "",
+            { placeholder: "например deepseek-v4" },
+          );
+          const id = String(val || "").trim();
+          if (!id) return;
+          const cur = { ...(window.ideSettings.providerConfigs || {}) };
+          const curCfg = { ...(cur[cfgKey] || {}) };
+          const list = Array.isArray(curCfg.customModels)
+            ? curCfg.customModels.slice()
+            : [];
+          if (!list.includes(id)) list.push(id);
+          curCfg.customModels = list;
+          cur[cfgKey] = curCfg;
+          window.ideSettings.providerConfigs = cur;
+          saveIdeSettings();
+          applyProviderVisibility();
+          if (typeof refreshProvidersStatus === "function") {
+            try {
+              refreshProvidersStatus();
+            } catch {}
+          }
+          if (!customModels.includes(id)) customModels.push(id);
+          currentValue = id;
+          rebuild();
+          saveModelValue(id);
+        };
+        right.appendChild(addBtn);
+      }
+
+      // «⟳» — запросить список моделей с сервера (OpenAI /models).
+      if (f.fetchModels) {
+        const fetchBtn = document.createElement("button");
+        fetchBtn.className = "ide-settings-inline-btn ide-settings-mini-btn";
+        fetchBtn.innerHTML = '<i class="ti ti-refresh"></i>';
+        fetchBtn.title = "Запросить список моделей с сервера";
+        fetchBtn.onclick = async () => {
+          fetchBtn.disabled = true;
+          try {
+            const res = await window.ipcCall("ai-list-models", {
+              key: cfgKey,
+              providerConfigs: getProviderConfigs(),
+            });
+            if (res && res.ok && Array.isArray(res.data.models)) {
+              const cur = { ...(window.ideSettings.providerConfigs || {}) };
+              const curCfg = { ...(cur[cfgKey] || {}) };
+              const list = Array.isArray(curCfg.customModels)
+                ? curCfg.customModels.slice()
+                : [];
+              for (const id of res.data.models) {
+                if (typeof id === "string" && id && !list.includes(id)) {
+                  list.push(id);
+                }
+              }
+              curCfg.customModels = list;
+              cur[cfgKey] = curCfg;
+              window.ideSettings.providerConfigs = cur;
+              saveIdeSettings();
+              customModels = list.filter((x) => typeof x === "string" && x);
+              rebuild();
+            } else {
+              await showAlert(
+                "Не удалось получить список моделей: " +
+                  String((res && res.data) || "неизвестная ошибка"),
+              );
+            }
+          } catch (e) {
+            await showAlert(
+              "Не удалось получить список моделей: " + (e.message || e),
+            );
+          } finally {
+            fetchBtn.disabled = false;
+          }
+        };
+        right.appendChild(fetchBtn);
+      }
+
+      fieldRow.appendChild(left);
+      fieldRow.appendChild(right);
+      panel.appendChild(fieldRow);
+      continue;
+    }
+
     const input = document.createElement("input");
     input.type = f.type === "password" ? "password" : "text";
     input.className = "ide-settings-text-input";
@@ -712,7 +1000,21 @@ function makeSelectRow(key, label, hint, options) {
   if (typeof orig !== "function") return;
   window.switchSection = function (name, force) {
     orig(name, force);
-    if (name === "settings") ensureIdeSettingsRendered();
+    if (name === "settings") {
+      ensureIdeSettingsRendered();
+    } else {
+      // При уходе из раздела Настройки — закрыть кастомные дропдауны:
+      // их попапы живут в document.body и иначе остались бы на экране
+      // поверх других разделов. Cleanup удаляет попапы и слушатели;
+      // при возврате в Настройки ensureIdeSettingsRendered перерисует
+      // контент заново (слушатели/попапы создадутся снова).
+      for (const fn of _ideSettingsCleanups) {
+        try {
+          fn();
+        } catch {}
+      }
+      _ideSettingsCleanups = [];
+    }
   };
 })();
 
