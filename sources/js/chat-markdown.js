@@ -36,6 +36,27 @@ function renderMarkdown(text) {
   const out = [];
   let listMode = null;
   let quoteBuf = [];
+  let tableRows = [];
+  const flushTable = () => {
+    if (tableRows.length === 0) return;
+    let html = "<table>";
+    const headerCells = tableRows[0];
+    html += "<thead><tr>";
+    for (const c of headerCells) html += `<th>${c}</th>`;
+    html += "</tr></thead>";
+    if (tableRows.length > 1) {
+      html += "<tbody>";
+      for (let i = 1; i < tableRows.length; i++) {
+        html += "<tr>";
+        for (const c of tableRows[i]) html += `<td>${c}</td>`;
+        html += "</tr>";
+      }
+      html += "</tbody>";
+    }
+    html += "</table>";
+    out.push(html);
+    tableRows = [];
+  };
 
   const closeList = () => {
     if (listMode) {
@@ -54,17 +75,35 @@ function renderMarkdown(text) {
     if (/^\s*(\x00CODE\d+\x00\s*)+$/.test(line)) {
       closeList();
       flushQuote();
+      flushTable();
       out.push(line);
       continue;
     }
     const bq = line.match(/^&gt;\s?(.*)$/);
     if (bq) {
       closeList();
+      flushTable();
       quoteBuf.push(bq[1]);
       continue;
     }
     flushQuote();
-    if (/^---+$/.test(line.trim())) {
+    // Markdown table detection
+    const tLine = line.trim();
+    if (tLine.startsWith("|")) {
+      let parts = tLine.split("|");
+      if (parts[0].trim() === "") parts = parts.slice(1);
+      if (parts.length > 0 && parts[parts.length - 1].trim() === "") parts = parts.slice(0, -1);
+      const cells = parts.map(c => c.trim());
+      if (cells.length > 0) {
+        if (cells.every(c => /^:?-+:?$/.test(c))) continue;
+        tableRows.push(cells);
+        closeList();
+        continue;
+      }
+    }
+    if (tLine === "" && tableRows.length > 0) continue;
+    flushTable();
+    if (/^---+$/.test(tLine)) {
       closeList();
       out.push("<hr>");
       continue;
@@ -102,6 +141,7 @@ function renderMarkdown(text) {
   }
   closeList();
   flushQuote();
+  flushTable();
 
   src = out.join("\n");
   src = src.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
