@@ -130,6 +130,19 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
   сброс счётчика — на write-действиях вместе с `fileReadCount`.
   Отдельно в error-ветке: `isDuplicateReadExec` по регекпу
   `/уже (был )?прочитан в этой (сессии|сеансе)/i` → `duplicateReadStreak`.
+- **Vendor-бандл CodeMirror** — `sources/js/vendor/codemirror-bundle.js`
+  собирается из `entry-codemirror.js` локальным esbuild:
+  `npm run build:cm-bundle`. НЕ заменять готовым бандлом с CDN/esm.sh:
+  такие сборки содержат ДУБЛИКАТЫ пакетов `@lezer/*` (разные экземпляры
+  классов Tree/Buffer), из-за чего `instanceof` у markdown-парсера не
+  совпадает с обходом ядра → краш highlight-плагина («Cannot read
+  properties of undefined (reading 'some')») и подсветка перестаёт
+  работать во ВСЕХ вкладках, пока открыт .md (баг 25.12.2026, чинился
+  пересборкой через esbuild с дедупликацией). Новые импорты из
+  `codemirror-bundle.js` добавлять и в entry-файл, и пересобирать.
+  esbuild из devDependencies удалён — скрипт использует `npx -y esbuild`.
+  Быстрая живая проверка после пересборки: открыть в приложении .html
+  и .md рядом и убедиться, что подсветка работает в обеих вкладках.
 
 ## 3. Архитектура (кратко)
 

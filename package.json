@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
+    "build:cm-bundle": "npx -y esbuild sources/js/vendor/entry-codemirror.js --bundle --format=esm --minify --legal-comments=none --outfile=sources/js/vendor/codemirror-bundle.js",
     "test": "node index.js --selftest",
     "check": "node index.js --selftest=syntax,assets,dom-contract,css,config"
   },
@@ -48,6 +49,7 @@
     "@codemirror/view": "^6.34.1",
     "@lezer/common": "^1.2.3",
     "@lezer/highlight": "1.2.5",
-    "@lezer/lr": "1.4.14"
+    "@lezer/lr": "1.4.14",
+    "jsdom": "^31.3.0"
   }
 }
