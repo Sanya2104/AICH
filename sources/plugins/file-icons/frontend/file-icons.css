@@ -84,7 +84,8 @@
 .badge.badge-icon .w4-npm { color: #8bc34a; }     /* package.json / package-lock.json */
 .badge.badge-icon .w4-license { color: #ff5722; } /* LICENSE */
 .badge.badge-icon .w4-readme { color: #42a5f5; }  /* README.md */
-.badge.badge-icon .w4-git { color: #e64a19; }     /* .gitignore и пр. */
+  .badge.badge-icon .w4-git { color: #e64a19; }     /* .gitignore и пр. */
+  .badge.badge-icon .w4-make { color: #bdbdbd; }    /* Makefile */
 
 /* ════════════════════════════════════════════════════════════
    Цвета иконок папок — палитра Material Icon Theme (folder-*.svg)

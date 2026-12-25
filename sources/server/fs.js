@@ -26,6 +26,7 @@ import {
   MAX_SAVE_BYTES,
   IGNORE_DIRS,
   CODE_EXTENSIONS,
+  EXTENSIONLESS_FILES,
   BINARY_EXTENSIONS,
   JS_EXTENSIONS,
 } from "./config.js";
@@ -84,6 +85,12 @@ export async function loadAiIgnoreMatcher(root) {
 }
 
 // ─── Обход ───
+
+// Файл проходит фильтр, если у него «кодовое» расширение
+// или имя входит в список файлов без расширения (LICENSE, Makefile…).
+function isAllowedFile(name, ext) {
+  return CODE_EXTENSIONS.has(ext) || EXTENSIONLESS_FILES.has(name.toLowerCase());
+}
 
 async function walkDir(dir, root, depth, counter, isIgnored, visited) {
   if (depth > MAX_DEPTH || counter.count >= MAX_FILES) return [];
@@ -145,7 +152,7 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
         );
       } else if (realStat.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
-        if (!CODE_EXTENSIONS.has(ext)) continue;
+        if (!isAllowedFile(entry.name, ext)) continue;
         if (realStat.size > MAX_READ_BYTES) continue;
         const realFile = await realpath(full).catch(() => null);
         if (!realFile) continue;
@@ -161,7 +168,7 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
       }
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name).toLowerCase();
-      if (!CODE_EXTENSIONS.has(ext)) continue;
+      if (!isAllowedFile(entry.name, ext)) continue;
       try {
         const s = await stat(full);
         if (!s.isFile()) continue;

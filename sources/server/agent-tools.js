@@ -20,6 +20,7 @@ import {
   GREP_MAX_FILES,
   GREP_MAX_MATCHES,
   CODE_EXTENSIONS,
+  EXTENSIONLESS_FILES,
   BINARY_EXTENSIONS,
   IGNORE_DIRS,
   SELF_CRITICAL_FILES,
@@ -29,6 +30,12 @@ import {
 } from "./config.js";
 import { listFiles, resolveInsideRoot, syntaxCheck } from "./fs.js";
 import { decodeShellChunk } from "./shell-output.js";
+
+// Файл проходит фильтр, если у него «кодовое» расширение
+// или имя входит в список файлов без расширения (LICENSE, Makefile…).
+function isAllowedFile(name, ext) {
+  return CODE_EXTENSIONS.has(ext) || EXTENSIONLESS_FILES.has(name.toLowerCase());
+}
 
 // ─── Кэш содержимого файлов ───
 const MAX_FILE_CACHE_ENTRIES = 200;
@@ -426,7 +433,7 @@ async function doListDir(root, toolAction) {
       lines.push("[DIR]  " + e.name);
     } else {
       const ext = path.extname(e.name).toLowerCase();
-      if (!CODE_EXTENSIONS.has(ext)) continue;
+      if (!isAllowedFile(e.name, ext)) continue;
       lines.push("[FILE] " + e.name);
     }
   }
@@ -595,7 +602,7 @@ async function doGrep(root, toolAction) {
         await scanDir(full);
       } else if (e.isFile()) {
         const ext = path.extname(e.name).toLowerCase();
-        if (!CODE_EXTENSIONS.has(ext)) continue;
+        if (!isAllowedFile(e.name, ext)) continue;
         await scanFile(full);
       }
     }

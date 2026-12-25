@@ -186,6 +186,7 @@
     ".eslintrc": '<i class="ti ti-settings"></i>',
     ".prettierrc": '<i class="ti ti-settings"></i>',
     "dockerfile": '<i class="ti ti-brand-docker"></i>',
+    "makefile": '<i class="ti ti-settings w4-make"></i>',
   };
 
   // ─── Маппинг имя папки → класс цвета (иконка всегда ti-folder) ───

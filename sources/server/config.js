@@ -135,6 +135,26 @@ export const CODE_EXTENSIONS = new Set([
   ".bmp",
 ]);
 
+// Файлы без расширения (или со «скрытым» именем), которые показываем в дереве,
+// несмотря на отсутствие расширения в CODE_EXTENSIONS.
+export const EXTENSIONLESS_FILES = new Set([
+  "license",
+  "licence",
+  "copying",
+  "notice",
+  "makefile",
+  "dockerfile",
+  "gemfile",
+  "rakefile",
+  ".gitignore",
+  ".gitattributes",
+  ".gitmodules",
+  ".editorconfig",
+  ".npmrc",
+  ".aiignore",
+  ".env",
+]);
+
 export const BINARY_EXTENSIONS = new Set([
   ".ico",
   ".png",
