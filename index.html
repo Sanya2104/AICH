@@ -16,7 +16,7 @@
     <link rel="stylesheet" href="sources/styles/sidebar.css?v=17" />
     <link rel="stylesheet" href="sources/styles/editor.css?v=25" />
     <link rel="stylesheet" href="sources/styles/tabs.css?v=9" />
-    <link rel="stylesheet" href="sources/styles/chat.css?v=50" />
+    <link rel="stylesheet" href="sources/styles/chat.css?v=54" />
     <link rel="stylesheet" href="sources/styles/modals.css?v=13" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=18" />
     <link rel="stylesheet" href="sources/styles/themes.css?v=30" />
@@ -418,6 +418,15 @@
                 <div class="chat-controls">
                   <span id="projectProgress"></span>
                   <span class="spacer"></span>
+                  <!-- Текущее действие агента: перенесено из нижнего
+                       статус-бара на строку над формой ввода (правее
+                       «Агент: шаг N/M»). ID сохранён — рендер в
+                       agent-ui.js не меняется. -->
+                  <span
+                    id="asbAction"
+                    class="asb-item chat-action-inline"
+                    title="Текущее действие"
+                  ></span>
                 </div>
                 <div class="chat-input-wrapper">
                   <div
@@ -583,7 +592,6 @@
                   <span class="asb-item" id="asbSteps" title="Ходы агента"><i class="ti ti-refresh"></i> Ходов: 0</span>
                   <span class="asb-item" id="asbRead" title="Прочитано файлов"><i class="ti ti-book"></i> 0</span>
                   <span class="asb-item" id="asbWritten" title="Изменено файлов"><i class="ti ti-pencil"></i> 0</span>
-                  <span class="asb-item" id="asbAction" title="Текущее действие"></span>
                   <span class="asb-item" id="asbTokens" title="Оценка токенов"><i class="ti ti-database"></i> ~0</span>
                   <span class="asb-item" id="asbProgress" title="Время и прогресс"><i class="ti ti-clock"></i> 0:00</span>
                 </div>
@@ -737,11 +745,11 @@
     <script src="sources/js/chat-actions.js?v=15"></script>
     <script src="sources/js/chat.js?v=37"></script>
     <script src="sources/js/agent-context.js?v=3"></script>
-    <script src="sources/js/agent-ui.js?v=25"></script>
+    <script src="sources/js/agent-ui.js?v=28"></script>
     <script src="sources/js/actions.js?v=20"></script>
     <script src="sources/js/agent-run-queue.js?v=3"></script>
     <script src="sources/js/agent-run-guards.js?v=2"></script>
-    <script src="sources/js/agent-run.js?v=45"></script>
+    <script src="sources/js/agent-run.js?v=46"></script>
     <script src="sources/js/send.js?v=21"></script>
     <script src="sources/js/palette.js?v=13"></script>
     <script src="sources/js/sessions.js?v=10"></script>

@@ -1531,6 +1531,21 @@
   min-width: 100px;
   font-variant-numeric: tabular-nums;
 }
+/* Текущее действие агента — в строке над формой ввода (.chat-controls),
+   справа от «Агент: шаг N/M». Пустой span скрываем (:empty). */
+.chat-action-inline {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.chat-action-inline:empty {
+  display: none;
+}
 .btn-cancel {
   display: inline-flex;
   align-items: center;
@@ -2294,6 +2309,91 @@
   letter-spacing: 0.5px;
   margin-bottom: var(--sp-2);
   font-family: var(--font-mono);
+  /* Кликабельный хедер: сворачивание/разворачивание панели плана. */
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  cursor: pointer;
+  user-select: none;
+  line-height: 1;
+}
+.agent-plan-head:hover {
+  color: var(--text-main);
+}
+.agent-plan-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  text-transform: none;
+  letter-spacing: 0;
+}
+/* Свёрнутый хедер: текущий шаг агента (ellipsis по остатку ширины). */
+.agent-plan-current {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--accent);
+  opacity: 0.9;
+}
+.agent-plan-block:not(.collapsed) .agent-plan-current {
+  display: none;
+}
+/* Кнопка «Закрыть план» в хедере (✕): активна после завершения/отмены
+   хода. До этого — приглушена и неактивна (тултип объясняет). */
+.agent-plan-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-sm);
+  color: var(--text-faint);
+  font-size: 14px;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.agent-plan-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong, var(--text-main));
+}
+.agent-plan-close.disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.agent-plan-close.disabled:hover {
+  background: transparent;
+  color: var(--text-faint);
+}
+.agent-plan-close .ti {
+  font-size: 14px;
+}
+.agent-plan-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.65;
+  transition: transform 0.15s ease;
+}
+/* Иконки в dd-подобных элементах — 14px по конвенции tabler-icons.css;
+   здесь хедер панели, базовый минимум .ti = 16px сохраняется. */
+.agent-plan-block.collapsed .agent-plan-chevron {
+  transform: rotate(-90deg);
+}
+.agent-plan-block.collapsed .agent-plan-list,
+.agent-plan-block.collapsed .agent-plan-actions {
+  display: none;
+}
+.agent-plan-block.collapsed .agent-plan-head {
+  margin-bottom: 0;
 }
 .agent-plan-list {
   list-style: none;

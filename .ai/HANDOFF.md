@@ -165,6 +165,76 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-25] **Кнопка «Закрыть план» (✕) в хедере панели**:
+  `agent-ui.js` — новый `.agent-plan-close` рядом со шевроном; логика
+  доступности `turnIdle = !active && !planAwaitingApproval`: ✕ активен
+  когда хода НЕТ (после done / отмены / restored-в-idle), во время хода
+  приглушён и неактивен (tooltip объясняет). Клик вызывает новый
+  `_hideAgentPlanPanel()` (скрывает блок + чистит planSteps/awaiting/
+  collapsed). События done/stopped перерисовывают панель (активация ✕)
+  и используют общий хелпер скрытия (автоскрытие 4с сохранено). CSS
+  (`chat.css`): hover-фон, `.disabled` opacity .35, размер иконки 14px.
+  Headless-тест расширен 6-м сценарием: idle→активен, шаг→disabled,
+  done→активен+клик скрывает. УРОК теста: initial состояние после
+  plan_restored — уже idle (никакого step не было), проверять disabled
+  нужно на ЭМУЛИРОВАННОМ активном ходе (step + перерисовка).
+  Версии: agent-ui v28, chat.css v54. Проверки: PANEL ALL OK (6),
+  npm test OK, agent-live 2/2.
+
+- [2026-12-25] **Текущее действие агента перенесено над форму ввода**:
+  `#asbAction` («Ход действия» — путь/команда текущего действия) убран из
+  нижнего статус-бара и поставлен в `.chat-controls` (строка «Агент: шаг
+  N/M … 4с») ПРАВЕЕ, через новый класс `.chat-action-inline` (mono 11px,
+  max-width 45%, ellipsis, `:empty { display:none }`). ID НЕ изменён —
+  рендер `_renderAgentStatusBar` в agent-ui.js работает без правок.
+  Версия: chat.css v53, index.html. Проверки: npm test OK, plan-panel ALL OK.
+
+- [2026-12-25] **Свёрнутый хедер плана = текущий шаг**: при `planCollapsed`
+  в хедере «План выполнения» показывается текст выполняемого шага
+  (`▸ …`, accent-цвет, ellipsis по остатку ширины, полный текст в title).
+  `agent-ui.js`: поиск running/auto/in_progress-шага в `_renderAgentPlan`,
+  новый элемент `.agent-plan-current`; CSS (`chat.css`): ellipsis +
+  `:not(.collapsed) display:none`. Headless-тест расширен (проверка
+  presence/текста/title и что список шагов не теряется при сворачивании).
+  Версии: agent-ui v27, chat.css v52. Проверки: PLAN ALL OK (5 сценариев),
+  selftest 12/12, npm test OK, agent-live 2/2. Живой вид подтверждён
+  пользователем скриншотами (ожидание подтверждения / прогресс / свёрнутый).
+
+- [2026-12-25] **Панель плана с прогрессом выполнения (сворачиваемая)**:
+  - Панель `#agentPlanBlock` больше НЕ скрывается после одобрения плана —
+    остаётся как индикатор прогресса до done (+4с скрытие как прежде).
+  - Хедер панели кликабельный: «План выполнения» / «План — ожидает
+    подтверждения» + счётчик «X/N» (done+error / всего) + шеврон; клик
+    сворачивает/разворачивает список (класс `.collapsed` на блоке, CSS
+    `chat.css`: `.agent-plan-block.collapsed .agent-plan-list/-actions
+    {display:none}`, шеврон rotate(-90°)). Кнопки «Принять/Отклонить»
+    рендерятся ТОЛЬКО при `AGENT_PANEL_STATE.planAwaitingApproval`.
+  - Новые поля состояния (`agent-ui.js`): `planAwaitingApproval`,
+    `planCollapsed`. Новые события: `plan_update` (перерисовка шагов),
+    `plan_restored` (план из resume-стейта без кнопок). В `plan_approved`
+    вызывается `_renderAgentPlan()` (иначе кнопки оставались бы). При
+    жёстком `stopped` awaiting сбрасывается и панель перерисовывается
+    read-only.
+  - Прогресс шагов ведёт модель через поле `"plan_step"` (0-based индекс
+    текущего шага): инструкция добавлена в AGENT_SYSTEM_PROMPT
+    (`config.js`, правило 7) и в history-сообщения «✅ План подтверждён…»
+    (`agent-run.js`, обе ветки). `validateActionShape` (agent.js)
+    нормализует plan_step: целое ≥0 остаётся, невалидное молча дропается
+    (косметика не роняет ход). В `agent-run.js`: перед выполнением каждого
+    разрешённого действия шаг N→running, все i<N (кроме error)→done, эмит
+    `plan_update`; в ветке done все未完成 шаги→done + `plan_update`.
+    При resume хода с планом эмитится `plan_restored`.
+  - ⚠ Для нативных tool-моделей (AIAI.BY) схема `plan_step` в
+    AGENT_TOOL_SCHEMAS НЕ добавлена (OpenAI лишние поля не отвергает);
+    если провайдер со strict-схемами будет — добавить property туда.
+  - Проверки: node --check OK; npm test (selftest) OK; юнит-тесты
+    validateActionShape +2 (нормализация/дроп plan_step) — файл 40/40;
+    НОВЫЙ headless-тест `.test/plan-panel.test.mjs` (jsdom + vm):
+    plan→кнопки+счётчик 0/3, approved→панель без кнопок видима,
+    update→1/3+running, клик хедера сворачивает/разворачивает,
+    restored→без кнопок — ALL OK. Версии: chat.css v51, agent-ui v26,
+    agent-run v46. На устройстве не проверено.
+
 - [2026-12-25] **Top-фичи «боевого» ИИ-раздела, итерация 2** (из списка кандидатов
   предыдущего пункта; изменения в рабочем дереве БЕЗ коммита):
   - **Авто-продолжение ответа при `finish_reason=length`**:

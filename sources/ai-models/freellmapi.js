@@ -14,6 +14,8 @@ export default defineOpenAIModel({
   endpoint: "",
   auth: null,
   model: "openrouter/free",
+  // Шлюз: baseUrl + apiKey вводит пользователь → в UI помечаем «нужен ключ».
+  pricing: "custom",
 
   configurable: {
     key: "freellmapi",

@@ -327,6 +327,33 @@ function renderAISettings(root) {
     const right = document.createElement("div");
     right.className = "ide-settings-row-control";
 
+    // Бейдж доступа/тарификации: где нужен ключ, а где всё бесплатно.
+    // pricing приходит из IPC (ai-compat.defineOpenAIModel): free | key | custom.
+    const pricing = m.pricing || (m.requiresKey ? "key" : "free");
+    const badge = document.createElement("span");
+    badge.className = "ai-pricing-badge ai-pricing-" + pricing;
+    if (pricing === "free") {
+      badge.innerHTML =
+        '<i class="ti ti-gift" aria-hidden="true"></i> бесплатно';
+      badge.title = "Работает без API-ключа — публичный эндпоинт";
+    } else if (pricing === "custom") {
+      badge.innerHTML =
+        '<i class="ti ti-key" aria-hidden="true"></i> свой ключ';
+      badge.title =
+        "Нужны Base URL и API-ключ, которые вы вводите в настройках модели";
+    } else {
+      badge.innerHTML =
+        '<i class="ti ti-key" aria-hidden="true"></i> нужен ключ';
+      badge.title = "Требуется API-ключ провайдера";
+    }
+    badge.style.cssText =
+      "font-size: 11px; margin-right: 8px; white-space: nowrap; display: inline-flex;" +
+      "align-items: center; gap: 3px; padding: 2px 6px; border-radius: 4px;" +
+      (pricing === "free"
+        ? "color: #4caf7d; background: rgba(76,175,125,0.12);"
+        : "color: #e8b543; background: rgba(232,181,67,0.12);");
+    right.appendChild(badge);
+
     // Бейдж «не настроено» для configurable-модели с пустыми required.
     if (m.configurable && !isConfigurableReady(m.configurable.key)) {
       const warn = document.createElement("span");

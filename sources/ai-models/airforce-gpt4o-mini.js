@@ -9,4 +9,8 @@ export default defineOpenAIModel({
   endpoint: "https://api.airforce/v1/chat/completions",
   auth: null,
   model: "gpt-4o-mini",
+
+  // Публичный эндпоинт: работает без API-ключа (пометка в UI).
+  pricing: "free",
+  requiresKey: false,
 });

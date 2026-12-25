@@ -263,6 +263,30 @@ test("validateActionShape: валидный read_file", () => {
   assert.equal(a.path, "a.js");
 });
 
+test("validateActionShape: plan_step нормализуется (целое ≥0 остаётся)", () => {
+  const a = validateActionShape({
+    action: "read_file",
+    path: "a.js",
+    plan_step: "2",
+  });
+  assert.equal(a.plan_step, 2);
+});
+
+test("validateActionShape: невалидный plan_step молча дропается (ход не роняется)", () => {
+  const a = validateActionShape({
+    action: "read_file",
+    path: "a.js",
+    plan_step: -1,
+  });
+  assert.equal("plan_step" in a, false);
+  const b = validateActionShape({
+    action: "read_file",
+    path: "a.js",
+    plan_step: "abc",
+  });
+  assert.equal("plan_step" in b, false);
+});
+
 // ─── parseFilePaths ───
 
 test("parseFilePaths: валидный массив", () => {

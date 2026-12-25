@@ -669,6 +669,9 @@ registerIpc("providers-list", async () => {
     description: p.description || "",
     model: p.model || "",
     priority: p.priority ?? 1000,
+    // Метаданные доступа/тарификации для UI: где нужен ключ, а где бесплатно.
+    pricing: p.pricing || (p.auth ? "key" : "free"),
+    requiresKey: p.requiresKey ?? p.pricing !== "free",
     capabilities: {
       streaming: p.capabilities?.streaming !== false,
       thinking: !!p.capabilities?.thinking,

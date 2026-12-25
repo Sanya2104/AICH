@@ -301,6 +301,10 @@ async function tryProviderStream(
   let model = "";
   let sawSSE = false;
   let anyEmitted = false;
+  // Ошибки, пришедшие ЧЕРЕЗ стрим при HTTP 200 ({"error":{...}} внутри
+  // SSE). Раньше такой чанк молча отбрасывался → «пустой ответ» вместо
+  // кулдауна и перехода к следующему провайдеру.
+  const streamErrors = [];
   const onLine = (line) => {
     if (!line.startsWith("data:")) return;
     sawSSE = true;
@@ -310,6 +314,10 @@ async function tryProviderStream(
       const parsed = JSON.parse(data);
       const delta = provider.parseStreamChunk?.(parsed);
       if (!delta) return;
+      if (delta.streamError) {
+        streamErrors.push(delta.streamError);
+        return;
+      }
       if (delta.model) model = delta.model;
       if (delta.finishReason) {
         finishReason = delta.finishReason;
@@ -344,6 +352,13 @@ async function tryProviderStream(
       onLine,
       HARD_STREAM_LIMIT_MS,
     );
+    // Стрим «успешен» по HTTP, но upstream вернул ошибку в теле SSE и
+    // ничего не сгенерировал — считаем это ошибкой провайдера.
+    if (!content && !reasoning && streamErrors.length) {
+      throw new Error(
+        `провайдер вернул ошибку в стриме: ${streamErrors[0]}`,
+      );
+    }
     return { res, content, reasoning, finishReason, model, sawSSE, anyEmitted };
   } catch (e) {
     if (anyEmitted && onDelta) {

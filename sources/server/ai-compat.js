@@ -32,6 +32,15 @@ export function buildOpenAIRequest({
 }
 
 export function parseOpenAIResponse(data) {
+  // Некоторые провайдеры отвечают 200/500 телом {"error":{...}} вместо
+  // choices. Бросаем с их сообщением — иначе JSON парсится «успешно» и
+  // запрос считается пустым ответом без внятной диагностики.
+  if (data?.error) {
+    const e = data.error;
+    const msg =
+      typeof e === "string" ? e : String(e?.message || e?.code || "unknown");
+    throw new Error(`провайдер вернул ошибку: ${msg}`);
+  }
   const choice = data?.choices?.[0];
   const msg = choice?.message;
   const rawContent = msg?.content || "";
@@ -63,6 +72,14 @@ export function parseOpenAIResponse(data) {
 // либо null (ping, chunk без choices).
 export function parseOpenAIStreamChunk(obj) {
   if (!obj || typeof obj !== "object") return null;
+  // Ошибка внутри стрима: {"error":{"message":"Model request failed",...}}.
+  // Раньше такой чанк молча отбрасывался → «пустой ответ» вместо кулдауна.
+  if (obj.error) {
+    const e = obj.error;
+    const msg =
+      typeof e === "string" ? e : String(e?.message || e?.type || "unknown");
+    return { streamError: msg };
+  }
   const choice = obj.choices?.[0];
   if (!choice) return obj.model ? { model: obj.model } : null;
   const delta = choice.delta || {};
@@ -81,10 +98,19 @@ export function parseOpenAIStreamChunk(obj) {
 // Фабрика OpenAI-совместимых моделей.
 // spec: { id, name, icon?, description?, priority, cooldownMs, endpoint,
 //         auth, model, maxTokens?, temperature?, capabilities?,
-//         configurable?, applyConfig? }
+//         configurable?, applyConfig?, requiresKey?, pricing? }
 // По умолчанию capabilities.streaming = true — все OpenAI-совместимые
 // эндпоинты пробуем стримить. Если конкретная модель не умеет —
 // capabilities: { streaming: false } (или 400 на stream → retry без stream).
+//
+// pricing — тарификация/доступ для UI:
+//   "free"   — работает без ключа (публичный эндпоинт);
+//   "key"    — нужен API-ключ провайдера;
+//   "custom" — baseUrl/key вводит пользователь (шлюз).
+// Если pricing не задан — выводится из наличия auth (auth → "key", иначе "free").
+// requiresKey — boolean; если не задан, выводится из pricing (free → false).
+export const PRICING_VALUES = ["free", "key", "custom"];
+
 export function defineOpenAIModel(spec) {
   const base = {
     priority: 1000,
@@ -95,6 +121,17 @@ export function defineOpenAIModel(spec) {
   // ВАЖНО: после spread — capabilities всегда мержится с дефолтом
   // streaming:true (иначе spec.capabilities затрёт дефолт целиком).
   base.capabilities = { streaming: true, ...(spec.capabilities || {}) };
+  // Метаданные для UI: где нужен ключ, а где всё бесплатно.
+  const declared = String(spec.pricing || "").toLowerCase();
+  base.pricing = PRICING_VALUES.includes(declared)
+    ? declared
+    : base.auth
+      ? "key"
+      : "free";
+  base.requiresKey =
+    typeof spec.requiresKey === "boolean"
+      ? spec.requiresKey
+      : base.pricing !== "free";
   if (!base.buildRequest) {
     base.buildRequest = function ({
       messages,

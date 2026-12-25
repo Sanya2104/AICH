@@ -10,6 +10,9 @@ export default defineOpenAIModel({
   name: "Claudexia",
   icon: '<i class="ti ti-sparkles"></i>',
   description: "шлюз к Claude, GPT и другим моделям",
+  // Шлюз: baseUrl + apiKey вводит пользователь → в UI помечаем «нужен ключ».
+  pricing: "custom",
+  requiresKey: true,
   priority: 0,
   cooldownMs: 30_000,
   endpoint: "",

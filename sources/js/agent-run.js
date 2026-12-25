@@ -404,7 +404,12 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       if (Array.isArray(resumeState.changedFiles)) {
         for (const p of resumeState.changedFiles) ctx.changedFiles.add(p);
       }
-      if (Array.isArray(resumeState.plan)) ctx.plan = resumeState.plan;
+      if (Array.isArray(resumeState.plan)) {
+        ctx.plan = resumeState.plan;
+        // Панель плана: показываем восстановленный план как индикатор
+        // прогресса (ход уже подтверждён — без кнопок «Принять»).
+        _emit({ type: "plan_restored", steps: ctx.plan }, onEvent);
+      }
 
       const changedList = [...ctx.changedFiles];
       const filesNote = changedList.length
@@ -673,13 +678,17 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           _agentControl.paused = false;
           ctx.history.push({
             role: "user",
-            content: "✅ План подтверждён. Выполняй его по шагам.",
+            content:
+              "✅ План подтверждён. Выполняй его по шагам. В КАЖДОМ действии " +
+              'указывай "plan_step": <индекс выполняемого шага плана, 0-based>.',
           });
           _emit({ type: "plan_approved", steps: ctx.plan }, onEvent);
         } else {
           ctx.history.push({
             role: "user",
-            content: "✅ План подтверждён. Выполняй его по шагам.",
+            content:
+              "✅ План подтверждён. Выполняй его по шагам. В КАЖДОМ действии " +
+              'указывай "plan_step": <индекс выполняемого шага плана, 0-based>.',
           });
         }
         continue;
@@ -706,6 +715,17 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         }
 
         updateAgentLog(`✓ Шаг ${ctx.step}: Готово.`);
+
+        // Задача завершена: оставшиеся шаги плана — «готово» (кроме
+        // ошибок). Панель плана показывает полный прогресс до скрытия.
+        if (Array.isArray(ctx.plan) && ctx.plan.length) {
+          for (const st of ctx.plan) {
+            if (!st || st.status === "error" || st.status === "failed") continue;
+            st.status = "done";
+          }
+          _emit({ type: "plan_update", steps: ctx.plan }, onEvent);
+        }
+
         const doneMsg = addMessage("assistant", toolAction.message || "Готово.", {
           provider: ctx.lastProvider,
           providerName: ctx.lastProviderName,
@@ -807,6 +827,22 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           content: "Пользователь отклонил действие.",
         });
         continue;
+      }
+
+      // Прогресс плана: модель указывает plan_step (0-based) — отмечаем
+      // шаг «выполняется», предыдущие (кроме error) — «готово». UI
+      // перерисовывает панель плана по событию plan_update.
+      if (Array.isArray(ctx.plan) && ctx.plan.length) {
+        const ps = Number(toolAction.plan_step);
+        if (Number.isInteger(ps) && ps >= 0 && ps < ctx.plan.length) {
+          for (let i = 0; i < ctx.plan.length; i++) {
+            const st = ctx.plan[i];
+            if (!st || st.status === "error" || st.status === "failed") continue;
+            if (i < ps) st.status = "done";
+            else if (i === ps) st.status = "running";
+          }
+          _emit({ type: "plan_update", steps: ctx.plan }, onEvent);
+        }
       }
 
       startProgressTimer("Выполняю");

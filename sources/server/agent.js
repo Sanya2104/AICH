@@ -419,6 +419,14 @@ export function validateActionShape(action) {
   }
   if (action.offset != null) action.offset = Number(action.offset);
   if (action.limit != null) action.limit = Number(action.limit);
+  // plan_step — необязательный маркер текущего шага плана (UI-прогресс).
+  // Невалидные значения молча дропаем: это косметика, ронять ход из-за
+  // неё нельзя.
+  if (action.plan_step != null) {
+    const ps = Number(action.plan_step);
+    if (Number.isInteger(ps) && ps >= 0) action.plan_step = ps;
+    else delete action.plan_step;
+  }
   if (typeof action.path === "string") action.path = action.path.trim();
   return action;
 }

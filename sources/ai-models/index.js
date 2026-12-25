@@ -17,7 +17,6 @@ import llm7Gemini from "./llm7-gemini.js";
 import hackclub from "./hackclub.js";
 import blockrun from "./blockrun.js";
 import vireonix from "./vireonix.js";
-import chAt from "./ch-at.js";
 
 export const AI_MODELS = [
   freellmapi,
@@ -35,5 +34,4 @@ export const AI_MODELS = [
   hackclub,
   blockrun,
   vireonix,
-  chAt,
 ];

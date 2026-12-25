@@ -9,4 +9,8 @@ export default defineOpenAIModel({
   endpoint: "https://api.kilo.ai/api/gateway/chat/completions",
   auth: "Bearer anonymous",
   model: "kilo-auto/free",
+
+  // Публичный эндпоинт: работает без API-ключа (пометка в UI).
+  pricing: "free",
+  requiresKey: false,
 });

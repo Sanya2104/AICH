@@ -9,4 +9,8 @@ export default defineOpenAIModel({
   endpoint: "https://vireonix.ai/v1/chat/completions",
   auth: null,
   model: "default",
+
+  // Публичный эндпоинт: работает без API-ключа (пометка в UI).
+  pricing: "free",
+  requiresKey: false,
 });

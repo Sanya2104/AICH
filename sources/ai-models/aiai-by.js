@@ -15,6 +15,8 @@ export default defineOpenAIModel({
   endpoint: "",
   auth: null,
   model: "gpt-6-luna",
+  // Шлюз: baseUrl + API-ключ вводит пользователь → не «free».
+  pricing: "custom",
   // Нативный tool-calling: AIAI.BY — OpenAI-совместимый шлюз, модели
   // gpt-класса поддерживают tools в Chat Completions. Если модель в
   // настройках не support'ит tools — сработает автоматический fallback

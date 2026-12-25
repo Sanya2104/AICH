@@ -913,6 +913,8 @@ const AGENT_PANEL_STATE = {
   written: 0,
   elapsedMs: 0,
   planSteps: [],
+  planAwaitingApproval: false, // план построен, ждёт «Принять/Отклонить»
+  planCollapsed: false, // пользователь свернул панель плана
   lastActionText: "",
   errorCount: 0, // подряд ошибок (для индикатора)
   requestMode: "", // режим любого запроса: "agent" | "ask" | "analyze" | ""
@@ -933,6 +935,20 @@ function _formatAgentClock(ms) {
   return String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
 }
 
+// Скрыть панель плана вручную (кнопка ✕ в хедере): состояние чистится,
+// новый ход перерисует панель по событию plan/plan_restored.
+function _hideAgentPlanPanel() {
+  const block = _agentPanelEl();
+  if (block) {
+    block.style.display = "none";
+    block.innerHTML = "";
+    block.classList.remove("collapsed");
+  }
+  AGENT_PANEL_STATE.planSteps = [];
+  AGENT_PANEL_STATE.planAwaitingApproval = false;
+  AGENT_PANEL_STATE.planCollapsed = false;
+}
+
 function _renderAgentPlan() {
   const block = _agentPanelEl();
   if (!block) return;
@@ -943,49 +959,124 @@ function _renderAgentPlan() {
     return;
   }
   block.style.display = "block";
+  block.classList.toggle("collapsed", !!AGENT_PANEL_STATE.planCollapsed);
   block.innerHTML = "";
 
+  const doneCount = steps.filter(
+    (s) => s.status === "done" || s.status === "error" || s.status === "failed",
+  ).length;
+
+  // Кликабельный хедер: сворачивание/разворачивание + счётчик прогресса.
   const head = document.createElement("div");
   head.className = "agent-plan-head";
-  head.innerHTML = '<i class="ti ti-clipboard"></i> План';
+  head.title = AGENT_PANEL_STATE.planCollapsed
+    ? "Развернуть план"
+    : "Свернуть план";
+  const headIcon = document.createElement("i");
+  headIcon.className = "ti ti-clipboard";
+  head.appendChild(headIcon);
+  const headText = document.createElement("span");
+  headText.textContent = AGENT_PANEL_STATE.planAwaitingApproval
+    ? "План — ожидает подтверждения"
+    : "План выполнения";
+  head.appendChild(headText);
+  // Свёрнутый вид: показываем текущий выполняемый шаг (ellipsis) —
+  // понятно, чем занят агент, без разворота панели.
+  if (AGENT_PANEL_STATE.planCollapsed) {
+    const runningStep = steps.find(
+      (s) =>
+        s &&
+        (s.status === "running" ||
+          s.status === "auto" ||
+          s.status === "in_progress"),
+    );
+    if (runningStep && String(runningStep.text || "").trim()) {
+      const current = document.createElement("span");
+      current.className = "agent-plan-current";
+      current.textContent =
+        "▸ " + String(runningStep.text).replace(/\s+/g, " ").trim();
+      current.title = String(runningStep.text);
+      head.appendChild(current);
+    }
+  }
+  const counter = document.createElement("span");
+  counter.className = "agent-plan-count";
+  counter.textContent = `${doneCount}/${steps.length}`;
+  head.appendChild(counter);
+  // Кнопка «Закрыть план»: убрать панель вручную. Активна, когда хода
+  // НЕТ (завершение/отмена) — дожидаться автоскрытия не обязательно.
+  // Пока ход идёт (active или awaiting-подтверждение) — приглушена:
+  // во время выполнения план закрывать нельзя (индикатор прогресса).
+  const closeBtn = document.createElement("span");
+  closeBtn.className = "agent-plan-close";
+  const turnIdle =
+    !AGENT_PANEL_STATE.active && !AGENT_PANEL_STATE.planAwaitingApproval;
+  closeBtn.classList.toggle("disabled", !turnIdle);
+  closeBtn.innerHTML = '<i class="ti ti-x"></i>';
+  closeBtn.title = turnIdle
+    ? "Закрыть план"
+    : "План останется виден после завершения хода";
+  if (turnIdle) {
+    closeBtn.onclick = (e) => {
+      e.stopPropagation();
+      _hideAgentPlanPanel();
+    };
+  } else {
+    closeBtn.onclick = (e) => e.stopPropagation();
+  }
+  head.appendChild(closeBtn);
+  const chevron = document.createElement("span");
+  chevron.className = "agent-plan-chevron";
+  chevron.innerHTML = '<i class="ti ti-chevron-down"></i>';
+  head.appendChild(chevron);
+  head.onclick = () => {
+    AGENT_PANEL_STATE.planCollapsed = !AGENT_PANEL_STATE.planCollapsed;
+    block.classList.toggle("collapsed", !!AGENT_PANEL_STATE.planCollapsed);
+    head.title = AGENT_PANEL_STATE.planCollapsed
+      ? "Развернуть план"
+      : "Свернуть план";
+  };
   block.appendChild(head);
 
   const list = document.createElement("ol");
   list.className = "agent-plan-list";
   block.appendChild(list);
 
-  // Кнопки подтверждения плана (видны только когда агент ждёт).
-  const actions = document.createElement("div");
-  actions.className = "agent-plan-actions";
-  const acceptBtn = document.createElement("button");
-  acceptBtn.type = "button";
-  acceptBtn.className = "agent-plan-accept";
-  acceptBtn.innerHTML = '<i class="ti ti-circle-check"></i> Принять план';
-  acceptBtn.title = "Агент начнёт выполнять план";
-  acceptBtn.onclick = () => {
-    try {
-      if (typeof window.approveAgentPlan === "function") {
-        window.approveAgentPlan();
+  // Кнопки подтверждения плана — ТОЛЬКО пока агент ждёт решения.
+  // После одобрения панель остаётся как индикатор прогресса.
+  if (AGENT_PANEL_STATE.planAwaitingApproval) {
+    const actions = document.createElement("div");
+    actions.className = "agent-plan-actions";
+    const acceptBtn = document.createElement("button");
+    acceptBtn.type = "button";
+    acceptBtn.className = "agent-plan-accept";
+    acceptBtn.innerHTML = '<i class="ti ti-circle-check"></i> Принять план';
+    acceptBtn.title = "Агент начнёт выполнять план";
+    acceptBtn.onclick = () => {
+      try {
+        if (typeof window.approveAgentPlan === "function") {
+          window.approveAgentPlan();
+        }
+      } catch (e) {
+        console.warn("[agent-ui] approveAgentPlan:", e);
       }
-    } catch (e) {
-      console.warn("[agent-ui] approveAgentPlan:", e);
-    }
-  };
-  const rejectBtn = document.createElement("button");
-  rejectBtn.type = "button";
-  rejectBtn.className = "agent-plan-reject";
-  rejectBtn.innerHTML = '<i class="ti ti-circle-x"></i> Отклонить';
-  rejectBtn.title = "Остановить агента";
-  rejectBtn.onclick = () => {
-    try {
-      if (typeof window.stopAgent === "function") window.stopAgent();
-    } catch (e) {
-      console.warn("[agent-ui] stopAgent:", e);
-    }
-  };
-  actions.appendChild(acceptBtn);
-  actions.appendChild(rejectBtn);
-  block.appendChild(actions);
+    };
+    const rejectBtn = document.createElement("button");
+    rejectBtn.type = "button";
+    rejectBtn.className = "agent-plan-reject";
+    rejectBtn.innerHTML = '<i class="ti ti-circle-x"></i> Отклонить';
+    rejectBtn.title = "Остановить агента";
+    rejectBtn.onclick = () => {
+      try {
+        if (typeof window.stopAgent === "function") window.stopAgent();
+      } catch (e) {
+        console.warn("[agent-ui] stopAgent:", e);
+      }
+    };
+    actions.appendChild(acceptBtn);
+    actions.appendChild(rejectBtn);
+    block.appendChild(actions);
+  }
 
   for (const s of steps) {
     const li = document.createElement("li");
@@ -1041,17 +1132,38 @@ function handleAgentEvent(ev) {
         AGENT_PANEL_STATE.planSteps = Array.isArray(ev.steps)
           ? ev.steps.slice()
           : [];
+        // План построен и ждёт решения пользователя — кнопки «Принять /
+        // Отклонить» видны; панель развёрнута.
+        AGENT_PANEL_STATE.planAwaitingApproval = true;
+        AGENT_PANEL_STATE.planCollapsed = false;
+        _renderAgentPlan();
+        break;
+      }
+      case "plan_restored": {
+        // Ход возобновлён после перезапуска: план уже подтверждён —
+        // показываем его как индикатор прогресса, БЕЗ кнопок.
+        AGENT_PANEL_STATE.planSteps = Array.isArray(ev.steps)
+          ? ev.steps.slice()
+          : [];
+        AGENT_PANEL_STATE.planAwaitingApproval = false;
+        AGENT_PANEL_STATE.planCollapsed = false;
+        if (AGENT_PANEL_STATE.planSteps.length) _renderAgentPlan();
+        break;
+      }
+      case "plan_update": {
+        // Прогресс выполнения: модель отметила plan_step. Перерисовываем
+        // список шагов + счётчик в хедере.
+        AGENT_PANEL_STATE.planSteps = Array.isArray(ev.steps)
+          ? ev.steps.slice()
+          : AGENT_PANEL_STATE.planSteps;
         _renderAgentPlan();
         break;
       }
       case "plan_approved": {
-        // План подтверждён — скрываем блок плана, статус-бар показывает выполнение.
-        const block = _agentPanelEl();
-        if (block) {
-          block.style.display = "none";
-          block.innerHTML = "";
-        }
-        AGENT_PANEL_STATE.planSteps = [];
+        // План подтверждён — панель остаётся видимой как индикатор
+        // прогресса (кнопки скрываются), свёрнутость не сбрасываем.
+        AGENT_PANEL_STATE.planAwaitingApproval = false;
+        _renderAgentPlan();
         _renderAgentStatusBar();
         break;
       }
@@ -1069,15 +1181,13 @@ function handleAgentEvent(ev) {
         AGENT_PANEL_STATE.errorCount = 0;
         AGENT_PANEL_STATE.lastStopped = false;
         _renderAgentStatusBar();
+        // Ход закончен: активируем кнопку ✕ на панели плана (перерисовка,
+        // если она видна); автоскрытие через 4с — как прежде.
+        if (AGENT_PANEL_STATE.planSteps.length) _renderAgentPlan();
         _stopAgentPanelTimer();
         setTimeout(() => {
           if (!AGENT_PANEL_STATE.active) {
-            const block = _agentPanelEl();
-            if (block) {
-              block.style.display = "none";
-              block.innerHTML = "";
-            }
-            AGENT_PANEL_STATE.planSteps = [];
+            _hideAgentPlanPanel();
           }
         }, 4000);
         break;
@@ -1096,6 +1206,13 @@ function handleAgentEvent(ev) {
         AGENT_PANEL_STATE.lastStopped = true;
         _stopAgentPanelTimer();
         _renderAgentStatusBar();
+        // Жёсткий стоп: план остаётся как индикатор, но кнопки решения
+        // убираем (ход мёртв — подтверждать нечего). Кнопка ✕ активна —
+        // ход закончен, панель можно закрыть вручную.
+        if (AGENT_PANEL_STATE.planAwaitingApproval) {
+          AGENT_PANEL_STATE.planAwaitingApproval = false;
+        }
+        if (AGENT_PANEL_STATE.planSteps.length) _renderAgentPlan();
         setTimeout(() => {
           if (!AGENT_PANEL_STATE.active) {
             AGENT_PANEL_STATE.lastStopped = false;

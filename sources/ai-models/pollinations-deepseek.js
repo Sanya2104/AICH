@@ -9,4 +9,8 @@ export default defineOpenAIModel({
   endpoint: "https://text.pollinations.ai/openai",
   auth: null,
   model: "deepseek",
+
+  // Публичный эндпоинт: работает без API-ключа (пометка в UI).
+  pricing: "free",
+  requiresKey: false,
 });
