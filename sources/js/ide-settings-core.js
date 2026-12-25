@@ -78,7 +78,8 @@ function loadIdeSettings() {
   ) {
     window.ideSettings.providerConfigs = {};
   }
-  window.ideSettings.showReasoning = true;
+  // showReasoning НЕ перетираем: значение берётся из localStorage
+  // (дефолт true уже проставлен в DEFAULT_IDE_SETTINGS).
   const validThemes = ["dark", "light", "system"];
   if (!validThemes.includes(window.ideSettings.theme)) {
     window.ideSettings.theme = "system";
@@ -104,10 +105,6 @@ function saveIdeSettings() {
 function getDisabledProviders() {
   const arr = window.ideSettings?.disabledProviders;
   return new Set(Array.isArray(arr) ? arr : []);
-}
-
-function getDisabledProvidersArray() {
-  return Utils.getDisabledProvidersArray();
 }
 
 function applyProviderVisibility() {
@@ -196,5 +193,4 @@ window.saveIdeSettings = saveIdeSettings;
 window.applyIdeSettings = applyIdeSettings;
 window.applyEditorSettingsToCM = applyEditorSettingsToCM;
 window.getDisabledProviders = getDisabledProviders;
-window.getDisabledProvidersArray = getDisabledProvidersArray;
 window.applyProviderVisibility = applyProviderVisibility;

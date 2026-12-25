@@ -88,19 +88,7 @@ async function restoreSession() {
     }
   }
   if (!currentSessionId) {
-    if (saved && Array.isArray(saved.chatHistory) && saved.chatHistory.length) {
-      const session = createSession();
-      session.messages = saved.chatHistory;
-      const sessions = loadSessions();
-      const idx = sessions.findIndex((s) => s.id === session.id);
-      if (idx >= 0) {
-        sessions[idx].messages = saved.chatHistory;
-        saveSessions(sessions);
-      }
-      currentSessionId = session.id;
-    } else {
-      ensureCurrentSession();
-    }
+    ensureCurrentSession();
   }
 
   const messages = loadSessionMessages(currentSessionId);
@@ -184,6 +172,11 @@ async function restoreSession() {
   }
   if (saved.thinkMode) {
     thinkingEnabled = true;
+    if (typeof updateReasoningUI === "function") updateReasoningUI();
+  } else if (saved.thinkMode === false) {
+    // Симметрично save: явный false тоже восстанавливаем (reasoningLevel
+    // и showReasoning хранятся отдельно и выше/в ideSettings).
+    thinkingEnabled = false;
     if (typeof updateReasoningUI === "function") updateReasoningUI();
   }
 

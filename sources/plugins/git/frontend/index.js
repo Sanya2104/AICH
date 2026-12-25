@@ -556,8 +556,10 @@ async function refreshGit() {
       gitSelectedPath = null;
     }
   } finally {
+    // gitLoading сбрасываем ВСЕГДА: при смене проекта во время запроса
+    // флаг иначе залипает навсегда и весь Git-раздел блокируется.
+    gitLoading = false;
     if (currentRoot === requestedRoot) {
-      gitLoading = false;
       renderGitCommitSection();
       updateGitBadge();
       // Маркеры изменённых строк в редакторе зависят от статуса.

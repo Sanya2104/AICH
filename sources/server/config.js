@@ -43,11 +43,14 @@ export const RUN_SHELL_OUTPUT_MAX = 16_000;
 // Блокировка destructive-команд. Расширенный набор альтернатив:
 //  • rm -rf с путями ~, / или диском (в любом порядке флагов);
 //  • del с двумя slash-флагами (del /f /q ...);
-//  • Remove-Item с -Recurse/-Force в любом месте аргументов.
+//  • Remove-Item с -Recurse/-Force в любом месте аргументов;
+//  • rd/rmdir (алиас rmdir) со slash-флагами (/s, /q, /f в любом
+//    порядке) и диском в аргументах — в т.ч. форма «rmdir /s /q C:\»,
+//    где между /s и диском стоит /q.
 // Легитимные команды (rm -rf node_modules внутри проекта, del file.txt,
-// rm -r src/old) НЕ блокируются.
+// rm -r src/old, rd docs без /s, dir C:\) НЕ блокируются.
 export const RUN_SHELL_BLOCKED_RE =
-  /rm\s+-[a-z]*r[a-z]*f?\s+\/(\s|$)|rm\s+-[a-z]*f[a-z]*r\s+\/(\s|$)|rm\s+(-[a-z]+\s+)*-?[a-z]*[rf][a-z]*\s+(~|\/|[a-z]:\\)|format\s+[a-z]:|del\s+\/[sfq]\s+[a-z]:\\(\s|\*)|del\s+\/[a-z]+\s+\/[a-z]+|mkfs|dd\s+if=.*of=\/dev|shutdown|Restart-Computer|Stop-Computer|remove-item\s+.*-recurse.*c:\\(\s|$)|remove-item\s+.*-(recurse|force)|rmdir\s+\/s\s+[a-z]:\\(\s|$)|:\(\)\s*\{\s*:\|:\s*&\s*\};\s*:/i;
+  /rm\s+-[a-z]*r[a-z]*f?\s+\/(\s|$)|rm\s+-[a-z]*f[a-z]*r\s+\/(\s|$)|rm\s+(-[a-z]+\s+)*-?[a-z]*[rf][a-z]*\s+(~|\/|[a-z]:\\)|format\s+[a-z]:|del\s+\/[sfq]\s+[a-z]:\\(\s|\*)|del\s+\/[a-z]+\s+\/[a-z]+|mkfs|dd\s+if=.*of=\/dev|shutdown|Restart-Computer|Stop-Computer|remove-item\s+.*-recurse.*c:\\(\s|$)|remove-item\s+.*-(recurse|force)|rmdir\s+\/s\s+[a-z]:\\(\s|$)|\b(?:rd|rmdir)\s+(?:\/[a-z]+\s+)*\/[sqf]\s*\b[a-z]:\\?|:\(\)\s*\{\s*:\|:\s*&\s*\};\s*:/i;
 
 export const GREP_MAX_FILES = 500;
 export const GREP_MAX_MATCHES = 50;

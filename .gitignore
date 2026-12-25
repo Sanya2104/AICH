@@ -11,6 +11,11 @@ WebView2Data/
 
 .ai-backups/
 
+# Временные тесты/артефакты разработки (не коммитить)
+.test/*
+!.test/smoke.mjs
+!.test/native-tools-live.mjs
+
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 

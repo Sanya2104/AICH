@@ -12,6 +12,7 @@ import {
   mkdir,
   writeFile,
   rm,
+  realpath,
 } from "node:fs/promises";
 import {
   AGENT_TOOL_RESULT_MAX,
@@ -142,8 +143,10 @@ function _recordSnapshot(root, relPath, content) {
     fileSnapshots.set(key, arr);
     _evictSnapshotsIfNeeded();
   }
-  // Не храним дубликаты подряд (агент дважды сохранил тот же контент).
-  if (arr.length && arr[arr.length - 1].content === content) return;
+  // Дедупликацию подряд идущих одинаковых снапшотов НЕ делаем: при двух
+  // подряд мутациях с одинаковым «до» второй снапшот — это шаг отката,
+  // его потеря лишает агента возможности откатиться. Количество ограничено
+  // кольцевым буфером MAX_SNAPSHOTS_PER_FILE.
   arr.push({ content, timestamp: Date.now(), seq: ++snapshotSeq });
   if (arr.length > MAX_SNAPSHOTS_PER_FILE) arr.shift();
 }
@@ -383,7 +386,14 @@ async function doRecallFile(root, toolAction) {
       fileContentCache.delete(key);
       try {
         const fresh = await readFileCached(root, relPath);
-        cached = { content: fresh.content, mtimeMs: s.mtimeMs, size: s.size };
+        // mtime/size берём ИЗНОВА после перечитывания: s может быть null
+        // (файл удалён/не застатил), обращение к s.mtimeMs уронило бы вызов.
+        const s2 = await stat(resolveInsideRoot(root, relPath)).catch(() => null);
+        cached = {
+          content: fresh.content,
+          mtimeMs: s2 ? s2.mtimeMs : 0,
+          size: s2 ? s2.size : fresh.size,
+        };
       } catch {
         return {
           text:
@@ -560,9 +570,17 @@ async function doGrep(root, toolAction) {
   if (patStr.length > 500) {
     throw new Error("grep: pattern слишком длинный (> 500 симв.)");
   }
-  if (/\([^)]*[+*][^)]*\)[+*{]/.test(patStr)) {
+  // Группа (в т.ч. non-capture/lookahead) с квантификатором внутри
+  // и квантификатором снаружи: (a+)+, (?:x*)* и т.п.
+  if (/\((?:\?[:=!])?[^)]*[+*][^)]*\)[+*{]/.test(patStr)) {
     throw new Error(
       "grep: pattern содержит потенциально опасную конструкцию (вложенные квантификаторы). Упрости pattern.",
+    );
+  }
+  // Форма (...)+ / (...)* / (...){n,} — квантификатор над группой.
+  if (/\([^)]+\)[+*]|\([^)]+\)\{\d/.test(patStr)) {
+    throw new Error(
+      "grep: pattern содержит квантификатор над группой (...)+ / (...)* / (...){n}. Упрости pattern (например, без скобок).",
     );
   }
   const flags = toolAction.caseSensitive === true ? "" : "i";
@@ -579,6 +597,17 @@ async function doGrep(root, toolAction) {
   const startPath = resolveInsideRoot(root, toolAction.path || ".");
   const matches = [];
   let scanned = 0;
+  // Защита от циклов через симлинк-каталоги (a → b → a).
+  const visitedDirs = new Set();
+  const rootResolved = path.resolve(root);
+  // realpath-проверка «путь внутри root»: симлинк не должен вести наружу.
+  async function isInsideRootReal(p) {
+    const real = await realpath(p).catch(() => null);
+    if (!real) return false;
+    return (
+      real === rootResolved || real.startsWith(rootResolved + path.sep)
+    );
+  }
 
   let contextLines = Math.max(
     0,
@@ -629,6 +658,28 @@ async function doGrep(root, toolAction) {
       if (e.isDirectory()) {
         if (IGNORE_DIRS.has(e.name)) continue;
         await scanDir(full);
+      } else if (e.isSymbolicLink()) {
+        // Симлинки: lstat → stat. Файл — читаем; каталог — рекурсия
+        // (циклы отсекаются visitedDirs, выход за root — realpath-проверкой).
+        const st = await stat(full).catch(() => null);
+        if (!st) continue;
+        if (!(await isInsideRootReal(full))) continue;
+        if (st.isDirectory()) {
+          if (IGNORE_DIRS.has(e.name)) continue;
+          let realDir = null;
+          try {
+            realDir = await realpath(full);
+          } catch {
+            continue;
+          }
+          if (visitedDirs.has(realDir)) continue;
+          visitedDirs.add(realDir);
+          await scanDir(full);
+        } else if (st.isFile()) {
+          const ext = path.extname(e.name).toLowerCase();
+          if (!isAllowedFile(e.name, ext)) continue;
+          await scanFile(full);
+        }
       } else if (e.isFile()) {
         const ext = path.extname(e.name).toLowerCase();
         if (!isAllowedFile(e.name, ext)) continue;

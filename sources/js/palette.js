@@ -245,8 +245,13 @@ function renderPaletteList() {
       item.action();
     };
     el.onmouseenter = () => {
+      // Точечное переключение selected — без полного renderPaletteList()
+      // (пересборка DOM на каждый навод мыши).
+      if (paletteState.selectedIndex === idx) return;
       paletteState.selectedIndex = idx;
-      renderPaletteList();
+      const prev = cpList.querySelector(".palette-item.selected");
+      if (prev) prev.classList.remove("selected");
+      el.classList.add("selected");
     };
     cpList.appendChild(el);
   });

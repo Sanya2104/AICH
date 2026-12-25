@@ -78,6 +78,13 @@ export async function createApp() {
   // Deny-list первых сегментов пути для app://: служебные каталоги
   // не отдаём через протокол вообще (даже если они внутри appRoot).
   const APP_PROTOCOL_DENY = new Set([".data", ".git", ".koda", "node_modules"]);
+  // Секреты: любой сегмент, начинающийся с ".env" (.env, .env.local,
+  // .env.production и т.п.), не отдаётся.
+  const isDeniedSegment = (s) => {
+    if (!s) return false;
+    const low = s.toLowerCase();
+    return APP_PROTOCOL_DENY.has(low) || low.startsWith(".env");
+  };
 
   win.registerProtocol("app", async (request) => {
     const url = new URL(request.url);
@@ -93,11 +100,7 @@ export async function createApp() {
     // Deny-list проверяем по ВСЕМ сегментам пути: запрос вида
     // sources/../.git/config иначе обходит проверку первого сегмента.
     const segments = decodedPath.split("/");
-    if (
-      segments.some(
-        (s) => s && APP_PROTOCOL_DENY.has(s.toLowerCase()),
-      )
-    ) {
+    if (segments.some(isDeniedSegment)) {
       return new Response("Forbidden", {
         status: 403,
         headers: { "Content-Type": "text/plain; charset=utf-8" },

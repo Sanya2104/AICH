@@ -7,12 +7,13 @@
 //     (нет guardNoProgress / guardTotalReads / guardIdleStreak /
 //     guardRepeatedFragments / guardLoopDetection / пинков).
 //   • События через onEvent (opts.onEvent) — UI рисует прогресс/план/
-//     кнопки Пауза/Стоп/Продолжить.
+//     кнопки подтверждения плана и стопа.
 //   • План задачи (опц.): opts.planMode → агент сначала строит план,
 //     ждёт подтверждения, потом выполняет.
 //   • Чекпоинты: состояние сохраняется в msg.agentRunState после
 //     каждого шага → резюме/продолжение после сбоя.
-//   • Пауза/стоп: pauseAgent() / stopAgent() / resumePausedAgent().
+//   • Стоп: stopAgent() (пауза — внутреннее состояние _agentControl.paused,
+//     ставится режимом плана и снимается approveAgentPlan()).
 //   • Очередь доп. сообщений: window.agentMessageQueue вливается
 //     в историю на каждом шаге (agent-run-queue.js).
 //
@@ -22,8 +23,8 @@
 //
 // Вынесено в отдельные файлы:
 //   • agent-run-queue.js  — очередь доп. сообщений пользователя
-//   • agent-run-guards.js — checkHardLimits, isRefusalMessage (единственные
-//     оставшиеся защиты: мягкий лимит + детект отказа)
+//   • agent-run-guards.js — checkHardLimits (единственная оставшаяся
+//     защита: мягкий лимит шагов + таймаут + подряд ошибок)
 //   • agent-context.js    — buildPriorAgentContext, describeLastAction
 
 function findResumableAgentState() {
@@ -110,9 +111,8 @@ function _markUserMessageTaskKind(taskKind) {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// Управление запуском: пауза / стоп / продолжение.
+// Управление запуском: стоп / продолжение.
 // ═══════════════════════════════════════════════════════════════════
-
 const _agentControl = {
   paused: false,
   stopRequested: false,
@@ -120,7 +120,8 @@ const _agentControl = {
   planApproveCallback: null,
 };
 
-// Пауза между шагами: цикл ждёт resumePausedAgent() или stopAgent().
+// Пауза между шагами: цикл ждёт стопа (stopAgent()) или снятия паузы
+// (approveAgentPlan() / таймаут ожидания плана).
 function _waitIfPaused(ctx) {
   return new Promise((resolve) => {
     const check = () => {
@@ -136,29 +137,6 @@ function _waitIfPaused(ctx) {
     };
     check();
   });
-}
-
-function pauseAgent() {
-  _agentControl.paused = true;
-  try {
-    if (typeof projectProgressEl !== "undefined" && projectProgressEl) {
-      projectProgressEl.textContent = "⏸ Агент на паузе…";
-    }
-  } catch {}
-  // Панель помечает паузу (жёлтая точка), НЕ красный «остановлено» —
-  // см. case "stopped" в handleAgentEvent (agent-ui.js).
-  _emit({ type: "stopped", reason: "paused" });
-}
-
-function resumePausedAgent() {
-  _agentControl.paused = false;
-  // Снимаем paused-состояние панели агента.
-  try {
-    if (typeof AGENT_PANEL_STATE === "object" && AGENT_PANEL_STATE) {
-      AGENT_PANEL_STATE.paused = false;
-    }
-    if (typeof _renderAgentStatusBar === "function") _renderAgentStatusBar();
-  } catch {}
 }
 
 function stopAgent() {
@@ -619,7 +597,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           content: JSON.stringify(toolAction),
         });
         // Режим плана: ждём подтверждения пользователя.
-        // ставим паузу → цикл ждёт resumePausedAgent() или stopAgent().
+        // ставим паузу → цикл ждёт стопа или approveAgentPlan().
         if (ctx.planMode && !ctx.planApproved) {
           updateAgentLog("План построен. Ожидаю подтверждения…");
           _agentControl.paused = true;
@@ -729,9 +707,15 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       // и так ограничивает root через resolveInsideRoot.)
       if (typeof isAgentSandbox === "function" && isAgentSandbox()) {
         const p = toolAction.path;
-        // Блокируем и абсолютные диски (C:\...), и UNC-пути (\\server\share).
-        if (p && (/^[A-Za-z]:[\\/]/.test(p) || /^\\\\/.test(p))) {
-          // Абсолютный/UNC путь — вне проекта. Блокируем.
+        // Блокируем и абсолютные диски (C:\...), и UNC-пути (\\server\share),
+        // и относительные выходы за корень (../, foo/../bar, foo\..\bar).
+        if (
+          p &&
+          (/^[A-Za-z]:[\\/]/.test(p) ||
+            /^\\\\/.test(p) ||
+            /(^|[/\\])\.\.([/\\]|$)/.test(p))
+        ) {
+          // Абсолютный/UNC/выход за корень — вне проекта. Блокируем.
           updateAgentLog(`📁 Sandbox: путь «${p}» вне проекта — заблокировано.`);
           ctx.history.push({
             role: "user",
@@ -896,7 +880,9 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         _emit({ type: "checkpoint", step: ctx.step }, onEvent);
       } else {
         const errText = String(execRes.data);
-        updateCardStatus(toolAction, "done", "Ошибка: " + errText.slice(0, 300), false, null, errText);
+        // Статус "error" (а не "done") — UI отображает его как ошибку
+        // (describeActionCompact читает isError, см. agent-ui.js).
+        updateCardStatus(toolAction, "error", "Ошибка: " + errText.slice(0, 300), false, null, errText);
 
         ctx.consecutiveErrors++;
         if (ctx.consecutiveErrors >= ctx.MAX_CONSECUTIVE_ERRORS) {
@@ -1057,7 +1043,5 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
 
 window.findResumableAgentState = findResumableAgentState;
 window.runAgent = runAgent;
-window.pauseAgent = pauseAgent;
-window.resumePausedAgent = resumePausedAgent;
 window.stopAgent = stopAgent;
 window.approveAgentPlan = approveAgentPlan;

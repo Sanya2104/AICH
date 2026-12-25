@@ -208,8 +208,9 @@ async function runChatRequest(opts) {
       res = await Promise.race([
         window.ipcCall(ipcAction, payload, {
           onProgress: (phase, msg) => {
-            // Любой прогресс = сервер жив: сбрасываем idle-таймер.
-            if (phase && phase !== "stream") restartTimeout();
+            // Любой прогресс = сервер жив: сбрасываем idle-таймер
+            // (включая stream-дельты — они тоже прогресс).
+            if (phase) restartTimeout();
             onProgress(phase, msg);
           },
         }),
@@ -228,7 +229,9 @@ async function runChatRequest(opts) {
           },
           {
             onProgress: (phase, msg) => {
-              if (phase && phase !== "stream") restartTimeout();
+              // Любой прогресс = сервер жив: сбрасываем idle-таймер
+              // (включая stream-дельты — они тоже прогресс).
+              if (phase) restartTimeout();
               onProgress(phase, msg);
             },
           },

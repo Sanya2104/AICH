@@ -611,7 +611,14 @@ async function checkPlugins(r) {
 
   const missing = [];
   for (const m of manifests) {
-    const dir = path.join(APP_ROOT, "sources", "plugins", m.id);
+    // Каталог плагина = имя каталога из скана реестра (dirName),
+    // а не manifest.id — они могут отличаться. Fallback: m.id.
+    const dir = path.join(
+      APP_ROOT,
+      "sources",
+      "plugins",
+      m.dirName || m.id,
+    );
     const files = [
       ...(m.styles || []),
       m.html,

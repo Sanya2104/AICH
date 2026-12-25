@@ -12,6 +12,10 @@
   let hasLoaded = false; // был ли уже первый ответ IPC (чтобы не показывать
   // «package.json не найден» на мгновение до первого ответа)
   let currentRun = null;
+  // Флаг «ожидание подтверждения запуска»: currentRun ставится только
+  // ПОСЛЕ await showConfirm, без этого флага двойной клик открывал бы
+  // два диалога подтверждения.
+  let runScriptInFlight = false;
   let panelRef = null;
   let panelHeaderRef = null;
   let panelBodyRef = null;
@@ -266,100 +270,106 @@
 
   async function runScript(name) {
     if (!currentRoot || !name) return;
-    if (currentRun) {
+    if (currentRun || runScriptInFlight) {
       showAlert(
         "Уже выполняется другая команда. Дождитесь завершения или остановите её.",
       );
       return;
     }
 
-    // Показываем точную команду и требуем подтверждение
-    // перед запуском. Сервер выдаёт одноразовый токен, который возвращается
-    // в npm-run-script — без него запуск отклоняется.
-    let confirmInfo = null;
+    // Блокируем повторный вызов СРАЗУ (до await showConfirm).
+    runScriptInFlight = true;
     try {
-      const cRes = await window.ipcCall("npm-scripts-confirm-run", {
-        root: currentRoot,
-        name,
-      });
-      if (!cRes.ok || !cRes.data?.token) {
-        showAlert(
-          "Не удалось получить подтверждение запуска: " +
-            String(cRes.data?.error || cRes.data || "?"),
+      // Показываем точную команду и требуем подтверждение
+      // перед запуском. Сервер выдаёт одноразовый токен, который возвращается
+      // в npm-run-script — без него запуск отклоняется.
+      let confirmInfo = null;
+      try {
+        const cRes = await window.ipcCall("npm-scripts-confirm-run", {
+          root: currentRoot,
+          name,
+        });
+        if (!cRes.ok || !cRes.data?.token) {
+          showAlert(
+            "Не удалось получить подтверждение запуска: " +
+              String(cRes.data?.error || cRes.data || "?"),
+          );
+          return;
+        }
+        confirmInfo = cRes.data;
+        const shellNote = confirmInfo.willUseShell
+          ? "\n\n⚠️ На Windows команда исполняется через shell (требуется для .cmd-файлов)."
+          : "";
+        const ok = await showConfirm(
+          `Запустить скрипт?\n\n` +
+            `Команда: ${confirmInfo.commandLine}\n` +
+            `Менеджер: ${confirmInfo.packageManager}${shellNote}\n\n` +
+            `Скрипты из package.json открытого проекта могут выполнять произвольный код.`,
+          { type: "warning", title: "Запуск npm-скрипта" },
         );
+        if (!ok) return;
+      } catch (e) {
+        showAlert("Ошибка подтверждения: " + (e.message || e));
         return;
       }
-      confirmInfo = cRes.data;
-      const shellNote = confirmInfo.willUseShell
-        ? "\n\n⚠️ На Windows команда исполняется через shell (требуется для .cmd-файлов)."
-        : "";
-      const ok = await showConfirm(
-        `Запустить скрипт?\n\n` +
-          `Команда: ${confirmInfo.commandLine}\n` +
-          `Менеджер: ${confirmInfo.packageManager}${shellNote}\n\n` +
-          `Скрипты из package.json открытого проекта могут выполнять произвольный код.`,
-        { type: "warning", title: "Запуск npm-скрипта" },
-      );
-      if (!ok) return;
-    } catch (e) {
-      showAlert("Ошибка подтверждения: " + (e.message || e));
-      return;
-    }
 
-    const { outEl, stopBtn } = openModal(name);
-    const runId = "npm_" + Date.now();
-    currentRun = { runId, name };
+      const { outEl, stopBtn } = openModal(name);
+      const runId = "npm_" + Date.now();
+      currentRun = { runId, name };
 
-    const scrollDown = () => {
-      if (outEl) outEl.scrollTop = outEl.scrollHeight;
-    };
+      const scrollDown = () => {
+        if (outEl) outEl.scrollTop = outEl.scrollHeight;
+      };
 
-    window._onNpmOutput = (id, text) => {
-      if (!currentRun || currentRun.runId !== runId) return;
-      const t = String(text ?? "");
-      if (!t || !outEl) return;
-      const cur = outEl.textContent || "";
-      if (cur.length + t.length > NPM_OUTPUT_MAX) {
-        outEl.textContent = cur.slice(-(NPM_OUTPUT_MAX - t.length)) + t;
-      } else {
-        outEl.textContent = cur + t;
-      }
-      scrollDown();
-    };
-
-    try {
-      const res = await window.ipcCall("npm-run-script", {
-        root: currentRoot,
-        name,
-        token: confirmInfo.token,
-      });
-      if (res.ok) {
-        const data = res.data || {};
-        if (data.stopped) {
-          if (outEl) outEl.textContent += "\n[остановлено пользователем]\n";
-        } else if (data.exitCode === 0) {
-          if (outEl) outEl.textContent += "\n✓ Завершено успешно (exit 0)\n";
+      window._onNpmOutput = (id, text) => {
+        if (!currentRun || currentRun.runId !== runId) return;
+        const t = String(text ?? "");
+        if (!t || !outEl) return;
+        const cur = outEl.textContent || "";
+        if (cur.length + t.length > NPM_OUTPUT_MAX) {
+          outEl.textContent = cur.slice(-(NPM_OUTPUT_MAX - t.length)) + t;
         } else {
-          if (outEl)
-            outEl.textContent += `\n✗ Завершено с кодом ${data.exitCode ?? "?"}\n`;
+          outEl.textContent = cur + t;
         }
-      } else {
-        const msg = String(res.data || "");
-        if (/остановлено|abort/i.test(msg)) {
-          if (outEl) outEl.textContent += "\n[остановлено]\n";
-        } else {
-          if (outEl) outEl.textContent += `\n[ошибка] ${msg}\n`;
-        }
-      }
-    } catch (e) {
-      if (outEl) outEl.textContent += `\n[ошибка] ${e.message || e}\n`;
-    } finally {
-      if (currentRun && currentRun.runId === runId) {
-        currentRun = null;
-        window._onNpmOutput = null;
-        if (stopBtn) stopBtn.style.display = "none";
         scrollDown();
+      };
+
+      try {
+        const res = await window.ipcCall("npm-run-script", {
+          root: currentRoot,
+          name,
+          token: confirmInfo.token,
+        });
+        if (res.ok) {
+          const data = res.data || {};
+          if (data.stopped) {
+            if (outEl) outEl.textContent += "\n[остановлено пользователем]\n";
+          } else if (data.exitCode === 0) {
+            if (outEl) outEl.textContent += "\n✓ Завершено успешно (exit 0)\n";
+          } else {
+            if (outEl)
+              outEl.textContent += `\n✗ Завершено с кодом ${data.exitCode ?? "?"}\n`;
+          }
+        } else {
+          const msg = String(res.data || "");
+          if (/остановлено|abort/i.test(msg)) {
+            if (outEl) outEl.textContent += "\n[остановлено]\n";
+          } else {
+            if (outEl) outEl.textContent += `\n[ошибка] ${msg}\n`;
+          }
+        }
+      } catch (e) {
+        if (outEl) outEl.textContent += `\n[ошибка] ${e.message || e}\n`;
+      } finally {
+        if (currentRun && currentRun.runId === runId) {
+          currentRun = null;
+          window._onNpmOutput = null;
+          if (stopBtn) stopBtn.style.display = "none";
+          scrollDown();
+        }
       }
+    } finally {
+      runScriptInFlight = false;
     }
   }
 

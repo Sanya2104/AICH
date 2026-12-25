@@ -4,7 +4,7 @@
 //   register, getSectionIds, getPaletteCommands, getSettingsSections,
 //   onSectionActivate, onSectionDeactivate, handleProgress,
 //   getDisabledSet, isSectionDisabled, applyDisabledState, setPluginEnabled,
-//   dispatch, reloadPlugin, pluginCtx,
+//   dispatch, reloadPlugin,
 //   addSidebarPanel, addEditorToolbarButton, addEditorPreviewPanel,
 //   addHotkey, addFileBadge, getFileBadge.
 // Использует Utils (sources/js/utils.js — подключается перед этим файлом).
@@ -527,6 +527,22 @@ window.AICH.plugins = {
     }
     this._hotkeys = this._hotkeys.filter((h) => h._plugin !== id);
 
+    // Guard-флаги плагинов блокируют повторную навеску слушателей при
+    // перезагрузке entry-скрипта (DOM уже удалён выше — старые
+    // document-level слушатели висят на document/window, но их целевые
+    // элементы пересоздаются _loadPlugin; сброс флагов позволяет
+    // entry-скрипту навесить обработчики заново).
+    for (const flag of [
+      "__gitUIBound",
+      "__terminalInited",
+      "__logcatInited",
+      "__searchUIBound",
+    ]) {
+      try {
+        delete window[flag];
+      } catch {}
+    }
+
     this._registry.delete(id);
 
     const workspace = document.querySelector(".workspace");
@@ -538,6 +554,22 @@ window.AICH.plugins = {
       await this._loadPlugin(m, workspace, rail, settingsBtn);
       const disabled = this.getDisabledSet().has(id);
       this._applyPluginVisibility(m, !disabled);
+      // Если секция плагина сейчас активна — переносим класс видимости
+      // на пересозданный DOM и повторно активируем runtime (иначе после
+      // reload секция остаётся скрытой, а привязка не происходит).
+      if (
+        m.section &&
+        typeof currentSection !== "undefined" &&
+        currentSection === m.section
+      ) {
+        const sec = document.getElementById("section-" + m.section);
+        if (sec) sec.classList.add("section-active");
+        try {
+          await this.onSectionActivate(m.section);
+        } catch (e) {
+          console.warn("[plugins] re-activate after reload:", e);
+        }
+      }
       try {
         if (typeof renderFileList === "function") renderFileList();
       } catch {}
@@ -547,33 +579,6 @@ window.AICH.plugins = {
       console.error("[plugins] reload failed:", id, e);
       return false;
     }
-  },
-
-  pluginCtx(id) {
-    return {
-      id,
-      get currentRoot() {
-        return typeof currentRoot !== "undefined" ? currentRoot : "";
-      },
-      get ideSettings() {
-        return window.ideSettings || {};
-      },
-      get busy() {
-        return typeof busy !== "undefined" ? busy : false;
-      },
-      get currentSection() {
-        return typeof currentSection !== "undefined" ? currentSection : "";
-      },
-      ipcCall: (...args) => window.ipcCall(...args),
-      switchSection: (...args) =>
-        typeof switchSection === "function" ? switchSection(...args) : null,
-      showAlert: (...args) =>
-        typeof showAlert === "function" ? showAlert(...args) : null,
-      showConfirm: (...args) =>
-        typeof showConfirm === "function" ? showConfirm(...args) : null,
-      saveState: (...args) =>
-        typeof saveState === "function" ? saveState(...args) : null,
-    };
   },
 
   addSidebarPanel({ id, title, render, collapsedByDefault, _plugin }) {

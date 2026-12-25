@@ -1,7 +1,7 @@
 # HANDOFF — AICH
 
 > Актуально на: 2026-12-25
-> Последняя правка: чистка отладочных артефактов (в _reverttest оставлены 2 регресс-теста)
+> Последняя правка: регресс-тесты перенесены в `.test/` (в gitignore, два живых теста оставлены отслеживаемыми через исключения)
 > Ветка: main
 
 ## 1. Что это за проект
@@ -22,6 +22,9 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
   вертикального выравнивания иконки относительно текста.
 - Критичные файлы AICH (перезапуск): `index.js`, `main.js`,
   `editor-codemirror.js`, `index.html`, `main.css`.
+- **Временные тесты/скрипты — только в `.test/`** (папка игнорируется git'ом,
+  кроме двух живых регресс-тестов: `smoke.mjs`, `native-tools-live.mjs`).
+  Не плодить тестовые артефакты по корню и sources/.
 - Стили агент-ответа — в конце `chat.css` / `themes.css`.
 - Промпт агента — `sources/server/config.js` → `AGENT_SYSTEM_PROMPT`.
 - `callAIWithFallback` ставит `setCooldown` при ошибке; `pingAllProviders` — нет.
@@ -162,6 +165,57 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-25] **Полный аудит проекта + массовое исправление багов** (34 файла,
+  изменения в рабочем дереве БЕЗ коммита — закоммитить только по команде):
+  - Сервер (`sources/server/*`): `config.js` — RUN_SHELL_BLOCKED_RE теперь
+    блокирует `rd`/`rmdir` с флагами в любом порядке (`rd /s /q C:\` и т.п.,
+    проверено живым прогоном регулярки); `fs.js` — resolveInsideRoot при
+    несуществующей цели поднимается до первого существующего предка и проверяет
+    его realpath (закрыт path traversal через junction; проверено реальным
+    symlink'ом), checkHtmlBalance лимит 200→5000 + честный note; `ipc.js` —
+    cancel-analysis отменяет только job'ы kind:"analysis" (kind добавлен всем
+    созданиям job), stopOsThemeWatcher вызывается в close-app/restart-app,
+    --selftest фильтруется из argv перезапуска; `ai.js` — история диалога
+    сохраняется в обеих ветках askAI (files/no-files), жёсткий лимит стрима
+    HARD_STREAM_LIMIT_MS=15мин → fallback на следующий провайдер, гонка
+    activeProviderId через счётчик конкурентных вызовов, canStream исключает
+    tools, 413-retry использует provider.maxTokens; `ai-providers.js` —
+    requestUrlStream получил параметр hardLimitMs; `agent.js` — однопроходный
+    unescapeJsonString() вместо последовательных replace; `agent-tools.js` —
+    усилен ReDoS-guard grep, симлинки файлов/каталогов сканируются (realpath +
+    visitedDirs), убрана дедупликация снапшотов _recordSnapshot, doRecallFile
+    защищён от null-stat; `window.js` — app:// deny для сегментов startsWith
+    ".env"; `theme-store.js` — атомарная запись темы (tmp+rename);
+    `plugin-registry.js`(server) — повторная инициализация после сбоя,
+    manifest.dirName; `selftest.js` — checkPlugins использует dirName;
+    `watcher.js` — удалён мёртвый getWatcherRoot.
+  - Фронтенд (`sources/js/*`, плагины): git-плагин — gitLoading сбрасывается в
+    finally всегда (дедлок при смене проекта устранён); `send.js` — idle-таймаут
+    сбрасывается на стрим-дельтах; `editor.js` — контент снимается до await,
+    dirty сбрасывается по ссылке вкладки; `chat.js` — отмена вызывает stopAgent();
+    `core-storage.js` — симметричный restore thinkMode, мёртвая ветка chatHistory
+    удалена; `ide-settings-core.js` — убран принудительный showReasoning=true;
+    `editor-tabs.js` — closeTab принимает объект вкладки (устойчив к сдвигу
+    массива); logcat — innerHTML статуса; `plugin-registry.js`(js) — reloadPlugin
+    сбрасывает guard-флаги и переактивирует секцию; search/npm-scripts — защита
+    от гонок (generation-key / inFlight-флаг); `actions.js` — внешние табы
+    сохраняются через save-absolute-file; `file-ops.js` — remap AttachmentPaths
+    при rename/cut (+ восстановлена строка oldName, прерванная правкой);
+    `agent-run.js` — sandbox блокирует относительные выходы ../, статус ошибки
+    инструмента "error"; busy-гейты в deleteSession/clearChat; palette — hover
+    без ре-рендера; chat-render — updatePendingLog по data-pending-id; sidebar —
+    нет «NaN KB». Удалён мёртвый код: isRefusalMessage, hasPendingQueuedMessages,
+    pauseAgent/resumePausedAgent, pluginCtx(id), дубль getDisabledProvidersArray.
+  - `index.html` — подняты ?v=N у 17 изменённых скриптов.
+  - Проверки: node --check всех файлов OK; npm run check 12/12; npm test 41/41;
+    smoke-тест revert и native-tools-live — ALL OK; headless smoke импорт 16/16
+    серверных модулей.
+- [2026-12-25] **Регресс-тесты перенесены `_reverttest/` → `.test/`** (git mv,
+  история сохранена). `.test/*` добавлен в .gitignore с исключениями для двух
+  живых тестов (`!.test/smoke.mjs`, `!.test/native-tools-live.mjs`) — новые
+  временные тесты класть туда, они игнорятся автоматически. Запуск:
+  `node .test/smoke.mjs`, `node .test/native-tools-live.mjs`.
+
 - [2026-12-25] **Нативный tool-calling агента** (`capabilities.tools:
   "native" | "json"`):
   - `sources/server/ai-compat.js`: `buildOpenAIRequest` принимает `tools`
@@ -210,8 +264,8 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
     OpenAI). Проверено ЖИВЫМ тестом на реальном AIAI.BY (qwen4-35b-a3b,
     ключ пользователя): модель вернула `read_file` через нативные
     tool_calls, конвейер `agentStep` отработал полностью (native=true,
-    action разобран). Ключ в репозиторий не клался (временный файл
-    удалён). Регресс-тест конвейера (без сети): `_reverttest/
+    action разобран).     Ключ в репозиторий не клался (временный файл
+    удалён). Регресс-тест конвейера (без сети): `.test/
     native-tools-live.mjs` (фейковый OpenAI-сервер, 14 проверок).
     одноразовые live-диагностики (real-aiai-live.mjs, diag-aiai.mjs,
     list-models-check.mjs) удалены как отладочный мусор.
@@ -440,7 +494,7 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
     (нет write-действий → `changedFiles` пуст).
   - Версии: chat-render v18, agent-ui v25, agent-run v44.
   - Проверка: `node --test sources/server/tests.test.js` — 27/27;
-    smoke-тест `_reverttest/smoke.mjs` (9 проверок: восстановление,
+    smoke-тест `.test/smoke.mjs` (9 проверок: восстановление,
     удаление созданных файлов, повторный откат, skip без изменений,
     многоходовой откат по своим markId, fallback без markId,
     неизвестная метка) — ALL OK.
@@ -934,7 +988,7 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 | `sources/server/tests.test.js`        | Тесты `node --test`                                               |                                                                                                                                    
                                                                                                                              
 |
-| `_reverttest/smoke.mjs`               | Smoke-тест «Откатить ход» (9 проверок)                            | запуск: `node _reverttest/smoke.mjs`; импортирует agent-tools напрямую (temp-каталог, без приложения)                                
+| `.test/smoke.mjs`                     | Smoke-тест «Откатить ход» (9 проверок)                            | запуск: `node .test/smoke.mjs`; импортирует agent-tools напрямую (temp-каталог, без приложения)                                
                                                                                                                              
 |
 

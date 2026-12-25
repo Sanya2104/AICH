@@ -91,6 +91,10 @@ function switchSession(id) {
 }
 
 async function deleteSession(id) {
+  if (busy) {
+    showAlert("Дождитесь завершения текущего запроса.");
+    return;
+  }
   const sessions = loadSessions();
   const s = sessions.find((x) => x.id === id);
   if (!s) return;

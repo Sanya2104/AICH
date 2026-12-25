@@ -3,6 +3,9 @@
 // Перенесено из sources/js/ui-panels.js (поиск/замена) + core.js (DOM refs).
 
 let searchDebounceTimer = null;
+// Generation-key запросов поиска: старый ответ не должен перезаписать
+// новый (паттерн как _gitMarkersReqKey в git-плагине).
+let _searchReqKey = 0;
 
 // ─── Утилиты (ленивый доступ к DOM) ───
 
@@ -88,6 +91,7 @@ async function runSearch() {
   if (resultsEl) resultsEl.innerHTML = "";
   updateReplaceButtonState(0);
 
+  const reqKey = ++_searchReqKey;
   try {
     const res = await window.ipcCall("search-in-project", {
       root: currentRoot,
@@ -98,6 +102,9 @@ async function runSearch() {
         wholeWord: !!wholeWordEl?.checked,
       },
     });
+    // Устаревший ответ (пока висел запрос, пользователь запустил новый)
+    // — не трогаем DOM.
+    if (reqKey !== _searchReqKey) return;
     if (!res.ok) {
       if (statusEl) {
         statusEl.textContent = "Ошибка: " + res.data;
@@ -115,6 +122,7 @@ async function runSearch() {
       statusEl.textContent = `Найдено ${results.length}${truncated ? " (обрезано)" : ""}.`;
     renderSearchResults(results, query);
   } catch (e) {
+    if (reqKey !== _searchReqKey) return;
     if (statusEl) {
       statusEl.textContent = "Ошибка: " + (e.message || e);
       statusEl.classList.add("error");

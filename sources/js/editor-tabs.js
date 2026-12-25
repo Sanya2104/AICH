@@ -64,7 +64,9 @@ function renderTabBar() {
     closeBtn.innerHTML = '<i class="ti ti-x"></i>';
     closeBtn.onclick = (e) => {
       e.stopPropagation();
-      closeTab(i);
+      // Стабильный идентификатор — сама ссылка на вкладку (индекс к
+      // моменту клика мог устареть, если массив сдвинулся).
+      closeTab(tab);
     };
     el.appendChild(closeBtn);
     el.onclick = () => switchTab(i);
@@ -139,7 +141,11 @@ function switchTab(index) {
   saveState();
 }
 
-async function closeTab(index) {
+async function closeTab(indexOrTab) {
+  // Принимает индекс ИЛИ сам объект вкладки (кнопка в тах-баре передаёт
+  // ссылку — она стабильна, индекс мог устареть).
+  const index =
+    typeof indexOrTab === "number" ? indexOrTab : openTabs.indexOf(indexOrTab);
   if (index < 0 || index >= openTabs.length) return;
   const tab = openTabs[index];
   if (tab.isDirty) {
@@ -147,6 +153,11 @@ async function closeTab(index) {
       `В файле ${tab.path} есть несохранённые изменения. Закрыть?`,
     );
     if (!ok) return;
+    // За время диалога openTabs мог сдвинуться — работаем по ССЫЛКЕ
+    // на вкладку, а не по захваченному индексу.
+    const curIdx = openTabs.indexOf(tab);
+    if (curIdx < 0) return; // вкладку уже закрыли — ничего не делаем
+    index = curIdx;
   }
   const wasActive = index === activeTabIndex;
   const closedPath = tab.path;

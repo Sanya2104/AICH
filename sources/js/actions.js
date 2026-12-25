@@ -194,14 +194,20 @@ async function saveAllOpenFiles() {
     const tab = openTabs[i];
     if (!tab.isDirty) continue;
     if (tab.kind === "image") continue;
-    if (!tab.root) continue;
     try {
       const content = i === activeTabIndex ? getEditorValue() : tab.content;
-      const res = await window.ipcCall("save-file", {
-        root: currentRoot,
-        path: tab.path,
-        content,
-      });
+      // Внешние файлы (без root) сохраняем через save-absolute-file —
+      // как saveCurrentFile в editor.js.
+      const res = tab.root
+        ? await window.ipcCall("save-file", {
+            root: currentRoot,
+            path: tab.path,
+            content,
+          })
+        : await window.ipcCall("save-absolute-file", {
+            path: tab.path,
+            content,
+          });
       if (res.ok) {
         tab.content = content;
         tab.isDirty = false;

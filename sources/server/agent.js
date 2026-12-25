@@ -209,6 +209,47 @@ function extractBalancedJsonObjects(text) {
   return results;
 }
 
+// Однопроходный unescape JSON-строки (правильный порядок: каждый escape
+// обрабатывается один раз слева направо). Последовательные replace'ы
+// ломали бы `\\n` (литеральный backslash+n): сначала \\→\ превратило бы
+// его в \n, а затем \n→newline — и литерал стал бы переводом строки.
+function unescapeJsonString(s) {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "\\" && i + 1 < s.length) {
+      const next = s[i + 1];
+      if (next === "n") {
+        out += "\n";
+        i++;
+        continue;
+      }
+      if (next === "r") {
+        out += "\r";
+        i++;
+        continue;
+      }
+      if (next === "t") {
+        out += "\t";
+        i++;
+        continue;
+      }
+      if (next === '"') {
+        out += '"';
+        i++;
+        continue;
+      }
+      if (next === "\\") {
+        out += "\\";
+        i++;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
 export function extractAction(text) {
   if (!text) return { action: "done", message: "Пустой ответ модели." };
 
@@ -261,7 +302,7 @@ export function extractAction(text) {
   );
   if (doneMatch) {
     let msg = doneMatch[1];
-    msg = msg.replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+    msg = unescapeJsonString(msg);
     return { action: "done", message: msg };
   }
 

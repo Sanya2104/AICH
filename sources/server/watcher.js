@@ -110,7 +110,3 @@ export function stopProjectWatcher() {
   pendingFullRefresh = false;
   pendingPaths.clear();
 }
-
-export function getWatcherRoot() {
-  return activeRoot;
-}

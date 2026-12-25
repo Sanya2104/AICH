@@ -64,7 +64,6 @@ async function _loadBackend(pluginId, manifest, pluginDir) {
 
 async function _init() {
   if (_initialized) return;
-  _initialized = true;
   try {
     const entries = await readdir(PLUGINS_DIR, { withFileTypes: true });
     for (const e of entries) {
@@ -72,24 +71,41 @@ async function _init() {
       const pluginDir = path.join(PLUGINS_DIR, e.name);
       const manifest = await _readManifest(pluginDir);
       if (!manifest) continue;
+      // Имя каталога плагина (может отличаться от manifest.id) —
+      // используется selftest'ом для проверки существования файлов.
+      manifest.dirName = e.name;
       _manifests.set(manifest.id, manifest);
       await _loadBackend(manifest.id, manifest, pluginDir);
     }
+    // Флаг «инициализировано» ставим только после успешного скана:
+    // при ошибке readdir реестр остался бы пустым навсегда.
+    _initialized = true;
     console.log(
       `[plugins] loaded ${_manifests.size} plugin(s), ${_handlers.size} action(s)`,
     );
   } catch (e) {
     if (e.code === "ENOENT") {
       console.log(`[plugins] no plugins dir: ${PLUGINS_DIR}`);
+      // Каталога реально нет — повторять скан бессмысленно.
+      _initialized = true;
     } else {
       console.error("[plugins] init error:", e);
+      // _initialized остаётся false — следующий ensurePluginsLoaded
+      // повторит инициализацию.
     }
   }
 }
 
 export async function ensurePluginsLoaded() {
+  if (_initialized) return;
   if (!_initPromise) _initPromise = _init();
-  await _initPromise;
+  try {
+    await _initPromise;
+  } finally {
+    // При неудаче сбрасываем промис, чтобы следующая попытка
+    // могла инициализироваться заново.
+    if (!_initialized) _initPromise = null;
+  }
 }
 
 export function listPluginManifests() {

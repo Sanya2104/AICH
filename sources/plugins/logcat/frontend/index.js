@@ -99,7 +99,9 @@ function logcatUpdateStatus() {
   parts.push(`Показано: ${logcatShown}`);
   if (logcatState.paused) parts.push('<i class="ti ti-player-pause"></i> Пауза');
   if (logcatState.running) parts.push("● Идёт поток");
-  el.textContent = parts.join(" · ");
+  // innerHTML: часть «Пауза» содержит иконку. Все части — статический
+  // текст и числа (данные пользователя сюда не попадают).
+  el.innerHTML = parts.join(" · ");
 }
 
 function logcatRenderAll() {

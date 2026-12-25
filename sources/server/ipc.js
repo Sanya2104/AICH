@@ -12,7 +12,7 @@ import { MAX_SAVE_BYTES, MAX_CONCURRENT_IPC } from "./config.js";
 import { AI_MODELS } from "../ai-models/index.js";
 import { setTitleBarColor } from "./dwm.js";
 import { saveThemePreference } from "./theme-store.js";
-import { getOsTheme } from "./os-theme.js";
+import { getOsTheme, stopOsThemeWatcher } from "./os-theme.js";
 import {
   askAI,
   summarizeChat,
@@ -285,6 +285,8 @@ registerIpc("pick-file", async () => await pickFile());
 registerIpc("close-app", async (_payload, ctx) => {
   ctx.reply(true, { closing: true });
   stopJobsWithProc();
+  // Останавливаем опрос реестра темы ОС (иначе интервал висит вечно).
+  stopOsThemeWatcher();
   setTimeout(() => process.exit(0), 300);
   return { __replied: true };
 });
@@ -433,11 +435,16 @@ registerIpc("is-self-edit", async (payload, ctx) => {
 registerIpc("restart-app", async (_payload, ctx) => {
   ctx.reply(true, { restarting: true });
   stopJobsWithProc();
+  // Останавливаем опрос реестра темы ОС перед перезапуском.
+  stopOsThemeWatcher();
   setTimeout(() => {
     try {
       const isPkg = typeof process.pkg !== "undefined";
       const isSEA = !!(process.versions && process.versions.sea);
-      const args = isPkg || isSEA ? [] : process.argv.slice(1);
+      // Аргументы selftest не наследуем: иначе --selftest повторится
+      // у ребёнка и он сразу уйдёт в самопроверку вместо GUI.
+      const rawArgs = isPkg || isSEA ? [] : process.argv.slice(1);
+      const args = rawArgs.filter((a) => !/^--selftest(=|$)/.test(a));
       const child = spawn(process.execPath, args, {
         detached: true,
         stdio: "ignore",
@@ -461,7 +468,7 @@ registerIpc("restart-app", async (_payload, ctx) => {
 });
 
 registerIpc("ask-ai", async (payload, ctx) => {
-  const job = { controller: new AbortController() };
+  const job = { controller: new AbortController(), kind: "ask" };
   activeJobs.set(ctx.id, job);
   try {
     const stream = !!payload.stream;
@@ -490,7 +497,7 @@ registerIpc("ask-ai", async (payload, ctx) => {
 });
 
 registerIpc("analyze-project", async (payload, ctx) => {
-  const job = { controller: new AbortController() };
+  const job = { controller: new AbortController(), kind: "analysis" };
   activeJobs.set(ctx.id, job);
   try {
     const stream = !!payload.stream;
@@ -516,7 +523,7 @@ registerIpc("analyze-project", async (payload, ctx) => {
 });
 
 registerIpc("analyze-project-full", async (payload, ctx) => {
-  const job = { controller: new AbortController() };
+  const job = { controller: new AbortController(), kind: "analysis" };
   activeJobs.set(ctx.id, job);
   try {
     const stream = !!payload.stream;
@@ -541,18 +548,24 @@ registerIpc("analyze-project-full", async (payload, ctx) => {
   }
 });
 
+// Отмена анализа: abortим ТОЛЬКО задачи анализа (kind:"analysis").
+// Раньше abort шёл по всем activeJobs — отмена анализа убивала бы
+// параллельные ask-ai / agent-step / agent-execute / plugin-задачи.
 registerIpc("cancel-analysis", async () => {
-  for (const job of activeJobs.values()) {
+  let cancelled = 0;
+  for (const [id, job] of activeJobs) {
+    if (!job || job.kind !== "analysis") continue;
     try {
       job.controller.abort();
     } catch {}
+    activeJobs.delete(id);
+    cancelled++;
   }
-  activeJobs.clear();
-  return { cancelled: true };
+  return { cancelled: cancelled > 0 };
 });
 
 registerIpc("agent-step", async (payload, ctx) => {
-  const job = { controller: new AbortController() };
+  const job = { controller: new AbortController(), kind: "agent" };
   activeJobs.set(ctx.id, job);
   try {
     return await agentStep(
@@ -574,7 +587,7 @@ registerIpc("agent-step", async (payload, ctx) => {
 });
 
 registerIpc("agent-execute", async (payload, ctx) => {
-  const job = { controller: new AbortController() };
+  const job = { controller: new AbortController(), kind: "agent" };
   activeJobs.set(ctx.id, job);
   try {
     return await agentExecute(

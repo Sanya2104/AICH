@@ -91,6 +91,28 @@ async function promptCreateFile(parentPath) {
   }
 }
 
+//REMAPPATHS-FIX
+function remapAttachmentPaths(fromPath, toPath, kind) {
+  // Синхронизирует пути вложений чата (detached/manual) при переименовании
+  // или перемещении файла/папки — аналогично табам и expandedFolders.
+  const prefix = fromPath + "/";
+  const remapSet = (set) => {
+    if (!set || typeof set.forEach !== "function") return;
+    const snapshot = [...set];
+    set.clear();
+    for (const p of snapshot) {
+      if (p === fromPath) set.add(toPath);
+      else if (kind === "folder" && p.startsWith(prefix))
+        set.add(toPath + p.slice(fromPath.length));
+      else set.add(p);
+    }
+  };
+  if (typeof detachedChatFiles !== "undefined")
+    remapSet(detachedChatFiles);
+  if (typeof manualChatAttachments !== "undefined")
+    remapSet(manualChatAttachments);
+}
+
 async function promptRename(pathStr, kind) {
   const oldName = basename(pathStr);
   const raw = await showPrompt("Новое имя:", oldName);
@@ -121,6 +143,7 @@ async function promptRename(pathStr, kind) {
 
     if (activeTabIndex >= 0) updateEditorTitle();
     renderTabBar();
+    remapAttachmentPaths(pathStr, newPath, kind);
     if (kind === "folder") {
       const updated = new Set();
       for (const f of expandedFolders) {
@@ -272,6 +295,7 @@ async function doPaste(targetFolderPath) {
       }
       if (activeTabIndex >= 0) updateEditorTitle();
       renderTabBar();
+      remapAttachmentPaths(srcPath, dstPath, kind);
       if (kind === "folder") {
         const updated = new Set();
         for (const f of expandedFolders) {

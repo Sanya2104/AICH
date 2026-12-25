@@ -63,10 +63,3 @@ function clearAgentMessageQueue() {
   }
   window.agentMessageQueue.length = 0;
 }
-
-function hasPendingQueuedMessages() {
-  return (
-    Array.isArray(window.agentMessageQueue) &&
-    window.agentMessageQueue.length > 0
-  );
-}

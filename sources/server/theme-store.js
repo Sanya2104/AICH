@@ -3,7 +3,7 @@
 // и инъекции data-theme в index.html до первой отрисовки).
 
 import path from "path";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 
 const THEME_FILE_NAME = "ui-theme.json";
 
@@ -31,11 +31,13 @@ export async function saveThemePreference(appRoot, pref) {
   if (pref !== "dark" && pref !== "light" && pref !== "system") return;
   try {
     await mkdir(path.join(appRoot, ".data"), { recursive: true });
-    await writeFile(
-      path.join(appRoot, ".data", THEME_FILE_NAME),
-      JSON.stringify({ theme: pref }),
-      "utf-8",
-    );
+    // Атомарная запись: сначала временный файл, затем rename.
+    // Прямая запись могла бы оборваться на середине и оставить
+    // битый ui-theme.json.
+    const finalPath = path.join(appRoot, ".data", THEME_FILE_NAME);
+    const tmpPath = finalPath + ".tmp";
+    await writeFile(tmpPath, JSON.stringify({ theme: pref }), "utf-8");
+    await rename(tmpPath, finalPath);
   } catch {}
 }
 

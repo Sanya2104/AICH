@@ -280,7 +280,11 @@ function renderNode(node, depth, parent, autoExpand, ctx, activeFile, dirty) {
         dirtyEl.textContent = "*";
         li.appendChild(dirtyEl);
       }
-      li.title = `${child.path}\n${(child.size / 1024).toFixed(1)} KB`;
+      // Размер есть не у всех узлов (папки, узлы без size) — без «NaN KB».
+      li.title =
+        typeof child.size === "number"
+          ? `${child.path}\n${(child.size / 1024).toFixed(1)} KB`
+          : child.path;
       if (child.path === activeFile) li.classList.add("active");
       if (usedFiles.has(child.path)) li.classList.add("used");
       // Изменённые файлы (git, относительно HEAD) — жёлтая подсветка.

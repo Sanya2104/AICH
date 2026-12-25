@@ -39,6 +39,39 @@ import {
 
 export { getProviderStatusList, pingAllProviders, getAILogs, clearAILogs };
 
+// Жёсткий верхний лимит суммарного времени одного стрима. Таймаут
+// requestUrlStream сбрасывается на каждом чанке, поэтому «залипший»
+// провайдер, льющий данные по капле, мог бы держать стрим вечно.
+// По превышении стрим обрывается (STREAM_TIMEOUT) и управление уходит
+// fallback-цепочке следующего провайдера.
+const HARD_STREAM_LIMIT_MS = 15 * 60_000;
+
+// Счётчик конкурентных вызовов на провайдера: aiState.activeProviderId
+// обнуляется в finally только когда последний конкурентный вызов этого
+// провайдера завершился (иначе finally одного вызова стирал бы активного
+// провайдера другого параллельного запроса).
+const providerActiveCounts = new Map();
+
+function acquireProvider(providerId) {
+  providerActiveCounts.set(
+    providerId,
+    (providerActiveCounts.get(providerId) || 0) + 1,
+  );
+  aiState.activeProviderId = providerId;
+}
+
+function releaseProvider(providerId) {
+  const c = (providerActiveCounts.get(providerId) || 1) - 1;
+  if (c <= 0) providerActiveCounts.delete(providerId);
+  else providerActiveCounts.set(providerId, c);
+  if (
+    aiState.activeProviderId === providerId &&
+    !providerActiveCounts.has(providerId)
+  ) {
+    aiState.activeProviderId = null;
+  }
+}
+
 const ZERO_TEMP_OPERATIONS = new Set([
   "agent-step",
   "ask",
@@ -268,6 +301,7 @@ async function tryProviderStream(
       AI_TIMEOUT_MS,
       signal,
       onLine,
+      HARD_STREAM_LIMIT_MS,
     );
     return { res, content, reasoning, finishReason, model, sawSSE, anyEmitted };
   } catch (e) {
@@ -361,7 +395,7 @@ export async function callAIWithFallback(
     );
 
     try {
-      aiState.activeProviderId = provider.id;
+      acquireProvider(provider.id);
 
       const temperature = tempFor(provider);
       const maxTokens = options.max_tokens ?? provider.maxTokens ?? 8192;
@@ -372,11 +406,15 @@ export async function callAIWithFallback(
             ? tools
             : null
           : null;
+      // Стрим исключается при наличии tools: в стрим-ответе tool_calls
+      // теряются (парсятся только content/reasoning дельты).
+      const hasTools = Array.isArray(tools) && tools.length > 0;
       const canStream =
         !!stream &&
         typeof onDelta === "function" &&
         !!provider.capabilities?.streaming &&
-        !thinking;
+        !thinking &&
+        !hasTools;
 
       const reqStart = Date.now();
       let response;
@@ -461,7 +499,7 @@ export async function callAIWithFallback(
         const retryReq = provider.buildRequest({
           messages: finalMessages,
           temperature,
-          maxTokens: options.max_tokens ?? 4096,
+          maxTokens: options.max_tokens ?? provider.maxTokens ?? 8192,
           stream: false,
           tools: useTools,
         });
@@ -742,6 +780,21 @@ export async function callAIWithFallback(
           requestChars: reqChars,
           errorMessage: `таймаут ${AI_TIMEOUT_MS / 1000}с`,
         });
+      } else if (e.message === "STREAM_TIMEOUT") {
+        // Превышен жёсткий лимит суммарного времени стрима — стрим
+        // оборван, управление уходит следующему провайдеру.
+        errors.push(
+          `${provider.name}: стрим превысил лимит ${Math.round(HARD_STREAM_LIMIT_MS / 60000)} мин`,
+        );
+        recordFailure(provider.id, "timeout", "превышен лимит стрима");
+        logAI({
+          provider,
+          model: provider.model,
+          operation,
+          status: "timeout",
+          requestChars: reqChars,
+          errorMessage: "превышен жёсткий лимит стрима",
+        });
       } else {
         errors.push(`${provider.name}: ${e.message}`);
         recordFailure(provider.id, "error", e.message);
@@ -755,7 +808,9 @@ export async function callAIWithFallback(
         });
       }
     } finally {
-      aiState.activeProviderId = null;
+      // Обнуляем активного провайдера только если это последний
+      // конкурентный вызов этого провайдера (см. releaseProvider).
+      releaseProvider(provider.id);
     }
   }
 
@@ -803,7 +858,7 @@ export async function askAI(
     ...cleanOptions
   } = options;
 
-  const tryOnce = async (maxChars) => {
+  const tryOnce = async () => {
     let userContent = "";
 
     // История диалога (если передана) — для regenerate/continuation.
@@ -815,7 +870,7 @@ export async function askAI(
       : [];
     if (history.length) {
       let hText = "";
-      const H_BUDGET = Math.min(8000, Math.floor(maxChars / 4));
+      const H_BUDGET = Math.min(8000, Math.floor(SINGLE_FILE_CHARS / 4));
       for (let i = history.length - 1; i >= 0; i--) {
         const line = `${history[i].role === "user" ? "Пользователь" : "Ассистент"}: ${String(history[i].content || "")}`;
         if (hText.length + line.length > H_BUDGET) break;
@@ -829,9 +884,11 @@ export async function askAI(
     if (files && files.length) {
       const perFile = Math.max(
         2000,
-        Math.floor(maxChars / Math.max(1, files.length)),
+        Math.floor(SINGLE_FILE_CHARS / Math.max(1, files.length)),
       );
-      userContent = `Запрос: ${prompt}\n\n`;
+      // Конкатенация, а не присваивание: история диалога сохраняется,
+      // запрос и файлы добавляются поверх неё.
+      userContent += `Запрос: ${prompt}\n\n`;
       files.forEach((f, i) => {
         let c = String(f.content || "");
         if (c.length > perFile) {
@@ -842,10 +899,11 @@ export async function askAI(
       });
     } else {
       let payloadCode = code || "";
-      if (payloadCode.length > maxChars)
+      if (payloadCode.length > SINGLE_FILE_CHARS)
         payloadCode =
-          payloadCode.slice(0, maxChars) + "\n// ... (файл обрезан)";
-      userContent = filePath ? `Файл: ${filePath}\n` : "";
+          payloadCode.slice(0, SINGLE_FILE_CHARS) + "\n// ... (файл обрезан)";
+      // Конкатенация: история диалога не затирается.
+      if (filePath) userContent += `Файл: ${filePath}\n`;
       userContent += `Запрос: ${prompt}`;
       if (payloadCode && payloadCode.trim())
         userContent += `\n\nКод:\n\`\`\`\n${payloadCode}\n\`\`\``;
@@ -856,7 +914,7 @@ export async function askAI(
       operation: "ask",
     });
   };
-  return await tryOnce(SINGLE_FILE_CHARS);
+  return await tryOnce();
 }
 
 export async function summarizeChat(

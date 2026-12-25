@@ -142,9 +142,14 @@ function _appendCursorTo(container) {
 // Рендер pending-блока (лог шагов / «Думает…» / стриминг-контент).
 // Во время стриминга намеренно не вызываем hljs/enhanceCodeBlocks —
 // это будет сделано один раз в renderMessage() на финале.
+// Блоку проставляется data-pending-id (стабильный id сообщения) —
+// updatePendingLog найдёт именно этот блок, а не «последний».
+let _pendingDomIdSeq = 0;
 function _renderPendingBlock(m) {
   const pendingDiv = document.createElement("div");
   pendingDiv.className = "turn-pending";
+  if (!m._pendingDomId) m._pendingDomId = "pd_" + ++_pendingDomIdSeq;
+  pendingDiv.dataset.pendingId = m._pendingDomId;
 
   // Стриминг: показываем уже полученный (и уже раскрытый) текст.
   if (m._streaming && (m.content || m.reasoning)) {
@@ -246,9 +251,19 @@ function _renderPendingBlock(m) {
 // что раньше приводило к fallback → replaceMessageAt → пересозданию
 // всего блока на каждом тике (мигание из-за animation: msg-in).
 function updatePendingLog(pendingMsg) {
-  const pendingDivs = chatMessagesEl.querySelectorAll(".turn-pending");
-  const pendingDiv =
-    pendingDivs.length > 0 ? pendingDivs[pendingDivs.length - 1] : null;
+  // Ищем блок именно переданного pending-сообщения (по data-pending-id);
+  // fallback — последний .turn-pending (старые сообщения без атрибута).
+  let pendingDiv = null;
+  if (pendingMsg && pendingMsg._pendingDomId) {
+    pendingDiv = chatMessagesEl.querySelector(
+      `.turn-pending[data-pending-id="${pendingMsg._pendingDomId}"]`,
+    );
+  }
+  if (!pendingDiv) {
+    const pendingDivs = chatMessagesEl.querySelectorAll(".turn-pending");
+    pendingDiv =
+      pendingDivs.length > 0 ? pendingDivs[pendingDivs.length - 1] : null;
+  }
   if (!pendingDiv) {
     const idx = chatHistory.indexOf(pendingMsg);
     if (idx >= 0) replaceMessageAt(idx, pendingMsg);

@@ -350,6 +350,12 @@ async function cancelAnalysis() {
   if (!busy) return;
   projectProgressEl.textContent = "Отмена…";
   cancelBtn.disabled = true;
+  // Останавливаем и локального агента: cancel-analysis трогает только
+  // серверную работу, а агент может ждать карточку подтверждения.
+  // stopAgent() идемпотентен (ставит флаг + abort контроллера).
+  try {
+    if (typeof window.stopAgent === "function") window.stopAgent();
+  } catch {}
   window.ipcCall("cancel-analysis").catch(() => {});
   setTimeout(() => {
     if (busy) {

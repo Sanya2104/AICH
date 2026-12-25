@@ -434,6 +434,10 @@ async function summarizeHistory() {
 }
 
 async function clearChat() {
+  if (busy) {
+    showAlert("Дождитесь завершения текущего запроса.");
+    return;
+  }
   if (agentRunning) {
     showAlert("Дождитесь агента.");
     return;

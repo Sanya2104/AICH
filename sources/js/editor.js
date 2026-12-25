@@ -240,6 +240,9 @@ async function saveCurrentFile() {
   if (!tab || !tab.isDirty) return;
   if (tab.kind === "image") return;
   const isExternal = !tab.root;
+  // Контент снимаем ДО await: за время запроса пользователь мог
+  // переключить вкладку — в старую вкладку не должен уйти контент новой.
+  const content = getEditorValue();
   const originalText = '<i class="ti ti-device-floppy"></i> Сохранить';
   saveBtn.disabled = true;
   saveBtn.innerHTML = '<i class="ti ti-loader"></i> Сохранение…';
@@ -247,12 +250,12 @@ async function saveCurrentFile() {
     const res = isExternal
       ? await window.ipcCall("save-absolute-file", {
           path: tab.path,
-          content: getEditorValue(),
+          content,
         })
       : await window.ipcCall("save-file", {
           root: currentRoot,
           path: tab.path,
-          content: getEditorValue(),
+          content,
         });
     if (!res.ok) {
       showAlert("Ошибка: " + res.data);
@@ -260,8 +263,20 @@ async function saveCurrentFile() {
       saveBtn.disabled = false;
       return;
     }
-    tab.content = getEditorValue();
-    setDirty(false);
+    // Сохраняем именно тот контент, что был снят до await, и только
+    // в целевую вкладку (по ссылке — она могла уже не быть активной).
+    tab.content = content;
+    // Dirty сбрасываем только для реально сохранённой вкладки:
+    // если её закрыли во время запроса — пропускаем.
+    const savedIdx = openTabs.indexOf(tab);
+    if (savedIdx >= 0) {
+      if (savedIdx === activeTabIndex) {
+        setDirty(false);
+      } else {
+        tab.isDirty = false;
+        renderTabBar();
+      }
+    }
     saveBtn.innerHTML = '<i class="ti ti-check"></i> Сохранено';
     saveBtn.disabled = false;
     setTimeout(() => {

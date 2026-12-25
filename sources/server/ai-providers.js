@@ -282,6 +282,9 @@ export function requestUrl(url, headers, body, timeoutMs, signal) {
 // вызывает onLine(line) для каждой строки (включая "data: ...").
 // Таймаут сбрасывается на каждом чанке — длинные ответы не отваливаются,
 // пока данные идут. Если данных нет timeoutMs — reject TIMEOUT.
+// hardLimitMs (опционально) — ЖЁСТКИЙ верхний лимит суммарного времени
+// стрима: таймаут на чанках его не продлевает. По превышении — reject
+// STREAM_TIMEOUT и обрыв соединения (управление уходит fallback-цепочке).
 // ═══════════════════════════════════════════════════════════════════
 export function requestUrlStream(
   url,
@@ -290,6 +293,7 @@ export function requestUrlStream(
   timeoutMs,
   signal,
   onLine,
+  hardLimitMs = null,
 ) {
   return new Promise((resolve, reject) => {
     let urlObj;
@@ -302,6 +306,7 @@ export function requestUrlStream(
     const lib = urlObj.protocol === "https:" ? https : http;
     let settled = false;
     let hardTimeout = null;
+    let hardTimer = null;
     let buffer = "";
     let totalText = "";
     let req = null;
@@ -310,6 +315,7 @@ export function requestUrlStream(
       if (settled) return;
       settled = true;
       if (hardTimeout) clearTimeout(hardTimeout);
+      if (hardTimer) clearTimeout(hardTimer);
       if (signal) signal.removeEventListener("abort", onAbort);
       fn(arg);
     };
@@ -323,6 +329,16 @@ export function requestUrlStream(
         } catch {}
       }, timeoutMs);
     };
+
+    // Жёсткий лимит суммарного времени стрима (не сбрасывается чанками).
+    if (hardLimitMs && hardLimitMs > 0) {
+      hardTimer = setTimeout(() => {
+        finish(reject, new Error("STREAM_TIMEOUT"));
+        try {
+          if (req) req.destroy();
+        } catch {}
+      }, hardLimitMs);
+    }
 
     const processLine = (line) => {
       resetTimeout();

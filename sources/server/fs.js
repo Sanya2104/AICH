@@ -205,18 +205,35 @@ export function resolveInsideRoot(root, relPath) {
     throw new Error("Путь вне выбранной папки");
   // realpath-проверка: если путь существует (или его родитель существует),
   // проверяем, что реальное место не выходит за root.
-  // Для несуществующих путей (создание новых файлов) проверяем родителя.
+  // Для несуществующих путей (создание новых файлов) поднимаемся вверх
+  // по дереву до ПЕРВОГО существующего предка и проверяем его realpath —
+  // иначе симлинк/junction внутри root («link/newdir/file.txt», где
+  // link → внешняя папка) обходил бы проверку: lexically путь внутри
+  // root, а фактическая запись ушла бы наружу.
   let checkTarget = full;
   try {
     statSync(full);
   } catch {
-    // Путь не существует — проверяем родителя, если он существует.
-    const parent = path.dirname(full);
-    try {
-      statSync(parent);
-      checkTarget = parent;
-    } catch {
-      // Родитель тоже не существует — lexically OK, создадим позже.
+    // Путь не существует — ищем первого существующего предка.
+    let probe = path.dirname(full);
+    let found = false;
+    while (true) {
+      try {
+        statSync(probe);
+        checkTarget = probe;
+        found = true;
+        break;
+      } catch {
+        const parent = path.dirname(probe);
+        // Дошли до root (он существует и лексически проверен выше) или
+        // до корня файловой системы — существующего предка нет.
+        if (parent === probe || probe === rootResolved) break;
+        probe = parent;
+      }
+    }
+    if (!found) {
+      // Ни одного существующего предка выше root — lexically OK,
+      // создадим позже (root сам по себе проверен при validateRoot).
       return full;
     }
   }
@@ -566,6 +583,11 @@ function checkHtmlBalance(content) {
   const stripped = stripUnparseableHtml(content);
   const tagRe = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)\b([^>]*)>/g;
   const openStack = [];
+  // Лимит стека открытых тегов. При превышении НЕ молча дропаем теги
+  // (это искажало бы результат), а останавливаем подсчёт и помечаем
+  // файл как непроверяемый (ok:true + note).
+  const MAX_OPEN_STACK = 5000;
+  let overflow = false;
   let m;
   while ((m = tagRe.exec(stripped))) {
     const close = m[1] === "/";
@@ -581,8 +603,18 @@ function checkHtmlBalance(content) {
         };
       }
     } else if (!selfClosing && !HTML_VOID_TAGS.has(tag)) {
-      if (openStack.length < 200) openStack.push(tag);
+      if (openStack.length >= MAX_OPEN_STACK) {
+        overflow = true;
+        break;
+      }
+      openStack.push(tag);
     }
+  }
+  if (overflow) {
+    return {
+      ok: true,
+      note: `Баланс тегов не проверялся: открытых тегов больше ${MAX_OPEN_STACK}`,
+    };
   }
   if (openStack.length) {
     const unclosed = openStack
