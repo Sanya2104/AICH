@@ -145,11 +145,20 @@ function pauseAgent() {
       projectProgressEl.textContent = "⏸ Агент на паузе…";
     }
   } catch {}
+  // Панель помечает паузу (жёлтая точка), НЕ красный «остановлено» —
+  // см. case "stopped" в handleAgentEvent (agent-ui.js).
   _emit({ type: "stopped", reason: "paused" });
 }
 
 function resumePausedAgent() {
   _agentControl.paused = false;
+  // Снимаем paused-состояние панели агента.
+  try {
+    if (typeof AGENT_PANEL_STATE === "object" && AGENT_PANEL_STATE) {
+      AGENT_PANEL_STATE.paused = false;
+    }
+    if (typeof _renderAgentStatusBar === "function") _renderAgentStatusBar();
+  } catch {}
 }
 
 function stopAgent() {
@@ -166,6 +175,13 @@ function stopAgent() {
 // Снимает паузу, чтобы _waitIfPaused вернулся в цикл.
 function approveAgentPlan() {
   _agentControl.paused = false;
+  // Снимаем paused-состояние панели агента.
+  try {
+    if (typeof AGENT_PANEL_STATE === "object" && AGENT_PANEL_STATE) {
+      AGENT_PANEL_STATE.paused = false;
+    }
+    if (typeof _renderAgentStatusBar === "function") _renderAgentStatusBar();
+  } catch {}
   if (typeof _agentControl.planApproveCallback === "function") {
     _agentControl.planApproveCallback();
   }
@@ -194,7 +210,8 @@ function _emit(event, onEvent) {
 // ═══════════════════════════════════════════════════════════════════
 // runAgent — главный цикл.
 // Сигнатура обратно совместима: (task, preferredProvider, resumeState).
-// 4-й аргумент opts (опц.): { onEvent, planMode, maxSteps, timeBudgetMs }.
+// 4-й аргумент opts (опц.): { onEvent, planMode, maxSteps, timeBudgetMs, files }.
+// files — список прикреплённых из чата путей (передаётся модели как контекст).
 // ═══════════════════════════════════════════════════════════════════
 
 async function runAgent(task, preferredProvider, resumeState = null, opts = {}) {
@@ -429,6 +446,19 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           (getActiveFile() ? `\n\nОткрытый файл: ${getActiveFile()}` : "");
       }
 
+      // Файлы, прикреплённые из поля ввода чата (📎): передаём список —
+      // агент может прочитать их через read_file.
+      const attachedFiles = Array.isArray(opts.files)
+        ? opts.files
+            .map((f) => (typeof f === "string" ? f : f && f.path))
+            .filter(Boolean)
+        : [];
+      if (attachedFiles.length) {
+        initialContent +=
+          "\n\nПрикреплённые файлы (прочитай их через read_file, если нужны для задачи):\n" +
+          attachedFiles.join("\n");
+      }
+
       // Режим плана: просим сначала план, без действий.
       if (planMode) {
         initialContent +=
@@ -537,7 +567,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         // Мягкая коррекция: модель ответила текстом / не JSON — один
         // напоминательный push в историю, БЕЗ счётчиков пинков и стопов.
         ctx.consecutiveErrors++;
-        if (ctx.consecutiveErrors > ctx.MAX_CONSECUTIVE_ERRORS) {
+        if (ctx.consecutiveErrors >= ctx.MAX_CONSECUTIVE_ERRORS) {
           ctx.stopReason = `Агент получил ${ctx.consecutiveErrors} ошибок подряд.`;
           break;
         }
@@ -594,31 +624,31 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           updateAgentLog("План построен. Ожидаю подтверждения…");
           _agentControl.paused = true;
           _emit({ type: "stopped", reason: "awaiting_plan_approval" }, onEvent);
-          
+
           // Ждём подтверждения (или стопа, или таймаут 60 сек).
+          // ВАЖНО: _waitIfPaused при паузе НЕ резолвится — без race
+          // проверка таймаута никогда не выполнялась (вечное ожидание).
           const PLAN_APPROVE_TIMEOUT_MS = 60000;
-          const startTime = Date.now();
-          let waitResult = null;
-          
-          while (true) {
-            if (Date.now() - startTime > PLAN_APPROVE_TIMEOUT_MS) {
-              updateAgentLog("⏱ Таймаут ожидания плана — продолжаю автоматически.");
-              waitResult = "ok";
-              break;
-            }
-            waitResult = await _waitIfPaused(ctx);
-            if (waitResult === "stop") break;
-            // Пауза снята (resumePausedAgent или approveAgentPlan) → выходим.
-            if (!_agentControl.paused) {
-              waitResult = "ok";
-              break;
-            }
-            await new Promise((r) => setTimeout(r, 200));
-          }
-          
+          let approveTimer = null;
+          const timeoutP = new Promise((resolve) => {
+            approveTimer = setTimeout(
+              () => resolve("timeout"),
+              PLAN_APPROVE_TIMEOUT_MS,
+            );
+          });
+          const waitResult = await Promise.race([
+            _waitIfPaused(ctx),
+            timeoutP,
+          ]);
+          clearTimeout(approveTimer);
+
           if (waitResult === "stop") {
             ctx.stopReason = "План отклонён пользователем.";
             break;
+          }
+          if (waitResult === "timeout") {
+            updateAgentLog("⏱ Таймаут ожидания плана — продолжаю автоматически.");
+            _agentControl.paused = false;
           }
           // Пользователь подтвердил план (или таймаут) → продолжаем выполнение.
           ctx.planApproved = true;
@@ -686,8 +716,9 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       // и так ограничивает root через resolveInsideRoot.)
       if (typeof isAgentSandbox === "function" && isAgentSandbox()) {
         const p = toolAction.path;
-        if (p && /^[A-Za-z]:[\\/]/.test(p)) {
-          // Абсолютный путь — вне проекта. Блокируем.
+        // Блокируем и абсолютные диски (C:\...), и UNC-пути (\\server\share).
+        if (p && (/^[A-Za-z]:[\\/]/.test(p) || /^\\\\/.test(p))) {
+          // Абсолютный/UNC путь — вне проекта. Блокируем.
           updateAgentLog(`📁 Sandbox: путь «${p}» вне проекта — заблокировано.`);
           ctx.history.push({
             role: "user",
@@ -740,7 +771,9 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         allowed = await showActionCard(toolAction, agentReasoning);
       }
       _emit(
-        { type: "action", action: toolAction.action, status: allowed ? "auto" : "denied" },
+        // action — ОБЪЕКТ toolAction: обработчик в agent-ui.js читает
+        // a.message/a.path/a.command/a.pattern (строка давала пустой статус).
+        { type: "action", action: toolAction, status: allowed ? "auto" : "denied" },
         onEvent,
       );
       if (!allowed) {
@@ -781,7 +814,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
 
         updateCardStatus(toolAction, "done", execText.slice(0, 300), true, execData.meta, execText);
         updateAgentLog(`✓ Шаг ${ctx.step}: Выполнено (${toolAction.action}).`);
-        _emit({ type: "action", action: toolAction.action, status: "done" }, onEvent);
+        _emit({ type: "action", action: toolAction, status: "done" }, onEvent);
 
         if (toolAction.action === "read_file" && toolAction.path) {
           const fragKey = `${toolAction.path}:${toolAction.offset || 0}`;
@@ -804,12 +837,27 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
             content: res.data.raw || "",
             tool_calls: res.data.toolCalls,
           });
-          for (const tc of res.data.toolCalls) {
+          // Выполняется только ПЕРВОЕ действие шага. Каждый tool_call
+          // обязан получить tool-ответ (иначе протокол OpenAI рвётся):
+          // для пропущенных id — служебный контент. Список пропущенных
+          // приходит от бэкенда (skippedToolCallIds); defensive fallback —
+          // все id кроме первого.
+          const tcs = res.data.toolCalls;
+          const skippedIds = new Set(
+            Array.isArray(res.data.skippedToolCallIds) &&
+              res.data.skippedToolCallIds.length
+              ? res.data.skippedToolCallIds
+              : tcs.slice(1).map((tc) => tc && tc.id),
+          );
+          for (const tc of tcs) {
+            const tcId = tc && tc.id;
+            const isSkipped = !tcId || skippedIds.has(tcId);
             ctx.history.push({
               role: "tool",
-              tool_call_id: tc.id || "",
-              content:
-                "РЕЗУЛЬТАТ " + toolAction.action + ":\n" + execText.slice(0, 20000),
+              tool_call_id: tcId || "",
+              content: isSkipped
+                ? "Действие пропущено: выполнено только первое действие шага."
+                : "РЕЗУЛЬТАТ " + toolAction.action + ":\n" + execText.slice(0, 20000),
             });
           }
         } else {
@@ -838,7 +886,7 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
         updateCardStatus(toolAction, "done", "Ошибка: " + errText.slice(0, 300), false, null, errText);
 
         ctx.consecutiveErrors++;
-        if (ctx.consecutiveErrors > ctx.MAX_CONSECUTIVE_ERRORS) {
+        if (ctx.consecutiveErrors >= ctx.MAX_CONSECUTIVE_ERRORS) {
           ctx.stopReason = `Агент получил ${ctx.consecutiveErrors} ошибок подряд.`;
           break;
         }
@@ -952,6 +1000,9 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
       stopReason: "crash: " + (e.message || e),
     };
     _emit({ type: "error", message: e.message || String(e) }, onEvent);
+    // Панель агента гасит active-состояние именно по "stopped" —
+    // иначе она залипала активной после краша (таймер, статус-бар).
+    _emit({ type: "stopped", reason: "crash" }, onEvent);
     console.error("runAgent crashed:", e);
   } finally {
     clearAgentMessageQueue();

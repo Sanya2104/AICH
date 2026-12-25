@@ -5,7 +5,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import path from "node:path";
-import { readFile, stat, unlink, rm } from "node:fs/promises";
+import { readFile, stat, open, unlink, rm } from "node:fs/promises";
 
 const execFileP = promisify(execFile);
 
@@ -128,10 +128,21 @@ async function applyNumstat(root, files) {
     if (!line) continue;
     const parts = line.split("\t");
     if (parts.length !== 3) continue;
-    map[parts[2]] = {
+    const stats = {
       additions: parseInt(parts[0], 10) || 0,
       deletions: parseInt(parts[1], 10) || 0,
     };
+    // Обычный путь.
+    map[parts[2]] = stats;
+    // Переименования: numstat отдаёт ключ вида "old => new" (или
+    // "dir/{old => new}/file"), а porcelain status использует путь НОВОЙ
+    // стороны. Маппим статистику и на новый путь, иначе R-файлы остаются
+    // без +/− цифр.
+    if (parts[2].includes(" => ")) {
+      let newPath = parts[2].slice(parts[2].lastIndexOf(" => ") + 4);
+      if (newPath.endsWith("}")) newPath = newPath.slice(0, -1);
+      if (newPath && !map[newPath]) map[newPath] = stats;
+    }
   }
   for (const f of files) {
     if (map[f.path]) {
@@ -218,7 +229,23 @@ async function getGitDiff(root, relPath) {
   ) {
     throw new Error("Путь вне проекта");
   }
+  // Бинарные/огромные файлы не диффим: читаем только заголовок 8 КБ.
+  const UNTRACKED_DIFF_MAX_BYTES = 1024 * 1024;
   try {
+    const s = await stat(fullPath);
+    if (s.size > UNTRACKED_DIFF_MAX_BYTES) {
+      return "[бинарный файл: больше 1 МБ — diff не показывается]";
+    }
+    const fh = await open(fullPath, "r");
+    try {
+      const head = Buffer.alloc(Math.min(8192, s.size));
+      await fh.read(head, 0, head.length, 0);
+      if (head.includes(0)) {
+        return "[бинарный файл — diff не показывается]";
+      }
+    } finally {
+      await fh.close();
+    }
     const content = await readFile(fullPath, "utf-8");
     return buildUntrackedDiff(content);
   } catch {

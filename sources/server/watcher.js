@@ -13,6 +13,14 @@ let debounceTimer = null;
 let pendingFullRefresh = false;
 const pendingPaths = new Set();
 
+// Debounce с жёстким потолком (max-wait): при непрерывных изменениях
+// простое продление таймера голодало бы бесконечно. Первый事件 ставит
+// метку времени, последующие события продлевают flush только до
+// MAX_WAIT_MS, по достижении которого flush выполняется принудительно.
+const DEBOUNCE_MS = 400;
+const MAX_WAIT_MS = 2000;
+let firstEventAt = 0;
+
 // Служебные/скрытые/игнорируемые пути.
 function shouldIgnorePath(rel) {
   if (!rel) return true;
@@ -32,6 +40,7 @@ function flushChanges(webview) {
   pendingFullRefresh = false;
   pendingPaths.clear();
   debounceTimer = null;
+  firstEventAt = 0;
   if (!hasFull && !paths.length) return;
   try {
     // hasFull → null (фронт делает полный refresh всех вкладок)
@@ -63,7 +72,14 @@ export function startProjectWatcher(webview, root) {
           pendingPaths.add(rel);
         }
         if (debounceTimer) clearTimeout(debounceTimer);
-        debounceTimer = setTimeout(() => flushChanges(webview), 400);
+        if (!firstEventAt) firstEventAt = Date.now();
+        // Продление только до жёсткого потолка MAX_WAIT_MS.
+        const elapsed = Date.now() - firstEventAt;
+        const delay = Math.max(
+          0,
+          Math.min(DEBOUNCE_MS, MAX_WAIT_MS - elapsed),
+        );
+        debounceTimer = setTimeout(() => flushChanges(webview), delay);
       },
     );
     activeWatcher.on("error", (e) => {
@@ -90,6 +106,7 @@ export function stopProjectWatcher() {
     clearTimeout(debounceTimer);
     debounceTimer = null;
   }
+  firstEventAt = 0;
   pendingFullRefresh = false;
   pendingPaths.clear();
 }

@@ -161,7 +161,14 @@ function initTheme() {
 }
 
 if (typeof document !== "undefined") {
-  document.addEventListener("DOMContentLoaded", initTheme);
+  // Единый путь инициализации: если DOM ещё парсится — ждём
+  // DOMContentLoaded, иначе вызываем сразу. Прямой вызов из boot.js
+  // убран (иначе initTheme выполнялся дважды).
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initTheme);
+  } else {
+    initTheme();
+  }
 } else {
   initTheme();
 }

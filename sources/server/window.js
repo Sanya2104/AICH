@@ -75,9 +75,28 @@ export async function createApp() {
     console.warn("[window] hwnd:", e.message);
   }
 
+  // Deny-list первых сегментов пути для app://: служебные каталоги
+  // не отдаём через протокол вообще (даже если они внутри appRoot).
+  const APP_PROTOCOL_DENY = new Set([".data", ".git", ".koda", "node_modules"]);
+
   win.registerProtocol("app", async (request) => {
     const url = new URL(request.url);
-    const decodedPath = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(url.pathname).replace(/^\/+/, "");
+    } catch {
+      return new Response("Bad request: invalid URI encoding", {
+        status: 400,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
+    const firstSegment = decodedPath.split("/")[0];
+    if (firstSegment && APP_PROTOCOL_DENY.has(firstSegment.toLowerCase())) {
+      return new Response("Forbidden", {
+        status: 403,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
+    }
     const resolved = path.resolve(appRoot, decodedPath);
     if (!resolved.startsWith(appRoot + path.sep) && resolved !== appRoot) {
       return new Response("Forbidden", {
@@ -150,9 +169,10 @@ export async function createApp() {
     }
   });
 
-  // devtools
-const devtoolsEnabled = true;
-const webview = win.createWebview({
+  // DevTools: по умолчанию включены (dev-поведение не меняем),
+  // продакшн может отключить через AICH_DEVTOOLS=0.
+  const devtoolsEnabled = process.env.AICH_DEVTOOLS !== "0";
+  const webview = win.createWebview({
   url: "about:blank",
   enableDevtools: devtoolsEnabled,
 });

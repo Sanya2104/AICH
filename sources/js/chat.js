@@ -118,14 +118,9 @@ function updateChatAttachChip() {
   const chip = document.getElementById("chatAttachChip");
   if (!chip) return;
 
-  const agentOn = isAgentEnabled();
-
-  if (agentOn) {
-    chip.innerHTML = "";
-    chip.style.display = "none";
-    closeAttachFilesPopover();
-    return;
-  }
+  // Чип показывается ВСЕГДА (в т.ч. в агент-режиме — вложения уходят
+  // агенту через opts.files). Поповер 📎 здесь НЕ закрываем: раньше
+  // closeAttachFilesPopover() убивал его при первом переключении файла.
 
   const activeFile = typeof getActiveFile === "function" ? getActiveFile() : "";
   const isImage = typeof isActiveTabImage === "function" && isActiveTabImage();

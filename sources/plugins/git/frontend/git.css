@@ -222,7 +222,8 @@
   color: var(--text-faint);
 }
 .git-file-ignored-icon .ti {
-  font-size: 14px;
+  /* Правило проекта: иконки .ti ≥ 16px (dd-списки — единственное исключение). */
+  font-size: 16px;
   line-height: 1;
 }
 .git-file-stat {
@@ -246,20 +247,6 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.git-empty-hint {
-  display: block;
-  margin-top: var(--sp-2);
-  color: var(--text-soft);
-  font-family: var(--font-mono);
-  font-size: 11px;
-}
-.git-empty-hint code {
-  background: var(--bg-code);
-  padding: 1px var(--sp-2);
-  border-radius: var(--r-xs);
-  color: var(--accent-green);
-}
-
 /* ============ История коммитов ============ */
 .git-history-section {
   display: flex;
@@ -380,7 +367,9 @@
 }
 .git-commit-ref {
   background: var(--accent);
-  color: #fff;
+  /* Контрастный текст для обеих тем: тёмная — #0f1517 на голубом,
+     светлая — белый на синем. Инлайн-цвет в JS убран. */
+  color: var(--accent-contrast);
   padding: 0 var(--sp-1);
   border-radius: var(--r-xs);
   font-size: 10px;

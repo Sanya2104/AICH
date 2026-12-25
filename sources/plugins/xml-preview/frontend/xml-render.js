@@ -969,8 +969,9 @@ function xmlSanitizeHtml(html) {
     }
     return body.innerHTML;
   } catch {
-    // Если sanitization упал — возвращаем исходный html (не ломаем рендер).
-    return String(html ?? "");
+    // Fail-closed: если sanitization упал, исходный HTML НЕ возвращаем
+    // (иначе опасный markup попадёт в DOM). Возвращаем пустоту.
+    return "";
   }
 }
 

@@ -229,6 +229,10 @@ async function regenerateMessage(idx) {
   try {
     let res;
     const mode = ctx.mode || "ask";
+    // История и режимозависимый тайм-аут — общие с runChatRequest
+    // (иначе analyze-project-full получал дефолтные 120 с IPC и умирал).
+    const historyMessages = buildHistoryMessages();
+    const ipcOpts = { onProgress, timeout: getModeTimeoutMs(mode) };
     const payload = buildAIPayload({
       preferredProvider: ctx.preferredProvider,
       thinking: ctx.thinking,
@@ -240,11 +244,12 @@ async function regenerateMessage(idx) {
         code: ctx.code || "",
         filePath: ctx.filePath || "",
         stream: true,
+        messages: historyMessages,
       };
       if (Array.isArray(ctx.files) && ctx.files.length) {
         askPayload.files = ctx.files;
       }
-      res = await window.ipcCall("ask-ai", askPayload, { onProgress });
+      res = await window.ipcCall("ask-ai", askPayload, ipcOpts);
     } else if (mode === "analyze-project") {
       res = await window.ipcCall(
         "analyze-project",
@@ -253,8 +258,9 @@ async function regenerateMessage(idx) {
           root: ctx.root,
           prompt: ctx.prompt,
           stream: true,
+          messages: historyMessages,
         },
-        { onProgress },
+        ipcOpts,
       );
     } else if (mode === "analyze-project-full") {
       res = await window.ipcCall(
@@ -264,8 +270,9 @@ async function regenerateMessage(idx) {
           root: ctx.root,
           prompt: ctx.prompt,
           stream: true,
+          messages: historyMessages,
         },
-        { onProgress },
+        ipcOpts,
       );
     } else {
       res = { ok: false, data: "Неизвестный режим: " + mode };

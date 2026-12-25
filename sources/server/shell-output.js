@@ -58,6 +58,9 @@ function _cyrRatio(str) {
   return cyr / str.length;
 }
 
+// Stateless-декодирование одного чанка (обратная совместимость).
+// Для потоков по одному пайпу используйте createShellDecoder() —
+// он корректно склеивает многбайтные UTF-8 символы на границах чанков.
 export function decodeShellChunk(chunk) {
   if (typeof chunk === "string") chunk = Buffer.from(chunk, "utf-8");
   if (!Buffer.isBuffer(chunk)) chunk = Buffer.from(String(chunk));
@@ -91,4 +94,63 @@ export function decodeShellChunk(chunk) {
 
   // 4) Fallback — ничего не теряем
   return chunk.toString("latin1");
+}
+
+// Состоянный декодер для ОДНОГО потока (stdout или stderr процесса):
+// держит «хвост» незавершённой многбайтной UTF-8 последовательности и
+// доклеивает его к следующему чанку. Эвристики кодировок (CP866/CP1251/
+// latin1) сохранены из decodeShellChunk.
+export function createShellDecoder() {
+  let pending = Buffer.alloc(0);
+  return function decode(chunk) {
+    if (typeof chunk === "string") chunk = Buffer.from(chunk, "utf-8");
+    if (!Buffer.isBuffer(chunk)) chunk = Buffer.from(String(chunk));
+    if (!chunk.length) return pending.length ? _flushPending() : "";
+
+    const buf = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+    pending = Buffer.alloc(0);
+
+    if (_isAllAscii(buf)) return buf.toString("ascii");
+
+    // 1) UTF-8 strict по всему буферу
+    try {
+      return _makeUtf8Strict().decode(buf);
+    } catch {}
+
+    // 2) Возможно, в хвосте обрезана многбайтная последовательность:
+    // отрезаем 1–3 байта с конца и запоминаем их как pending.
+    for (let cut = 1; cut <= 3 && cut < buf.length; cut++) {
+      try {
+        const head = _makeUtf8Strict().decode(buf.slice(0, buf.length - cut));
+        pending = Buffer.from(buf.slice(buf.length - cut));
+        return head;
+      } catch {}
+    }
+
+    // 3) Не UTF-8 → OEM-кодировки (Windows) / latin1
+    if (process.platform === "win32") {
+      const cp866 = _makeCp866();
+      if (cp866) {
+        const str866 = cp866.decode(buf);
+        if (_cyrRatio(str866) > 0.08) return str866;
+        const cp1251 = _makeCp1251();
+        if (cp1251) {
+          const str1251 = cp1251.decode(buf);
+          if (_cyrRatio(str1251) > _cyrRatio(str866)) return str1251;
+        }
+        return str866;
+      }
+      const cp1251 = _makeCp1251();
+      if (cp1251) return cp1251.decode(buf);
+    }
+    return buf.toString("latin1");
+  };
+
+  function _flushPending() {
+    // Незавершённая последовательность так и не завершилась —
+    // отдаём её байты как есть (ничего не теряем).
+    const out = pending.toString("latin1");
+    pending = Buffer.alloc(0);
+    return out;
+  }
 }

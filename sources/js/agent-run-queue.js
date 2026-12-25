@@ -13,6 +13,13 @@ function drainAgentMessageQueue(ctx) {
   ) {
     return 0;
   }
+  // Нативный tool-calling: не вливаем дополнения в середину пары
+  // assistant(tool_calls)/tool — только после закрытия tool-цикла
+  // (перед следующим запросом ассистента). Иначе протокол OpenAI рвётся.
+  const last = ctx.history[ctx.history.length - 1];
+  if (last && last.role === "assistant" && Array.isArray(last.tool_calls)) {
+    return 0; // повторим на следующем шаге, очередь не очищаем
+  }
   let count = 0;
   for (const q of window.agentMessageQueue) {
     ctx.history.push({

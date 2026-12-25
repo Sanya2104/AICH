@@ -426,7 +426,7 @@ async function refreshGitBadgeOnly() {
       if (currentSection === "git" && gitStatusCache.isRepo) {
         const branchEl = document.getElementById("gitBranch");
         if (branchEl)
-          branchEl.innerHTML = '<i class="ti ti-git-branch"></i> ' + (gitStatusCache.branch || "—");
+          branchEl.innerHTML = '<i class="ti ti-git-branch"></i> ' + (Utils.escapeHtml(gitStatusCache.branch || "—"));
         renderGitFiles();
       }
     }
@@ -532,7 +532,7 @@ async function refreshGit() {
       return;
     }
 
-    if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> ' + (gitStatusCache.branch || "—");
+    if (branchEl) branchEl.innerHTML = '<i class="ti ti-git-branch"></i> ' + (Utils.escapeHtml(gitStatusCache.branch || "—"));
     renderGitFiles();
     await loadGitHistory(requestedRoot);
 
@@ -627,8 +627,8 @@ function renderGitHistory(commits) {
           if (r.startsWith("HEAD -> ")) label = r.replace("HEAD -> ", "");
           const refBadge = document.createElement("span");
           refBadge.className = "git-commit-ref";
-          if (r.startsWith("HEAD -> "))
-            refBadge.style.backgroundColor = "#0e639c";
+          // Цвет бейджа задаётся классом .git-commit-ref (токены темы),
+          // инлайн-стиль не используем — иначе конфликт со светлой темой.
           refBadge.textContent = label;
           top.appendChild(refBadge);
         }
@@ -1045,6 +1045,11 @@ function renderGitDiff(container, diffText) {
 }
 
 (function bindGitUI() {
+  // Guard от повторной загрузки entry при reloadPlugin: document-level
+  // слушатели (click/keydown/blur) не должны навешиваться дважды.
+  if (window.__gitUIBound) return;
+  window.__gitUIBound = true;
+
   const btn = document.getElementById("gitRefreshBtn");
   if (btn) btn.addEventListener("click", () => refreshGit());
 

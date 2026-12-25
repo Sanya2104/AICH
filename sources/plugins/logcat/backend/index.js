@@ -86,9 +86,25 @@ function commonAdbCandidates() {
 // Валидация явного пути к adb.
 // Если путь не прошёл — возвращаем null, и resolveAdbPath падёт с ошибкой.
 const _userSelectedAdbPaths = new Set();
+const ADB_PATHS_MAX = 500;
+
+// Ключ сравнения: на Windows пути регистронезависимы (C:\X\adb.exe == c:\x\ADB.EXE).
+function _adbPathKey(p) {
+  const resolved = path.resolve(String(p));
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
 
 export function registerUserSelectedAdbPath(p) {
-  if (p) _userSelectedAdbPaths.add(path.resolve(String(p)));
+  if (!p) return;
+  const key = _adbPathKey(p);
+  // LRU: повторная регистрация переносит путь в конец очереди.
+  if (_userSelectedAdbPaths.has(key)) _userSelectedAdbPaths.delete(key);
+  _userSelectedAdbPaths.add(key);
+  // Ограничиваем размер списка, чтобы он не рос бесконечно.
+  while (_userSelectedAdbPaths.size > ADB_PATHS_MAX) {
+    const oldest = _userSelectedAdbPaths.values().next().value;
+    _userSelectedAdbPaths.delete(oldest);
+  }
 }
 
 async function validateAdbExplicitPath(exp) {
@@ -101,7 +117,7 @@ async function validateAdbExplicitPath(exp) {
     );
   }
   // Явно выбранный пользователем путь (через диалог) — доверяем.
-  if (_userSelectedAdbPaths.has(full)) {
+  if (_userSelectedAdbPaths.has(_adbPathKey(full))) {
     if (await fileExists(full)) return full;
   }
   // Доверенные каталоги: Android SDK + PATH.

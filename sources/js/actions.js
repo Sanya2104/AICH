@@ -12,7 +12,11 @@ async function pickFolder() {
     showAlert("Ошибка: " + res.data);
     return;
   }
-  await loadRoot(res.data);
+  try {
+    await loadRoot(res.data);
+  } catch (e) {
+    showAlert("Ошибка загрузки проекта: " + (e.message || e));
+  }
   saveState();
 }
 

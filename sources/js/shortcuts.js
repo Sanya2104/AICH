@@ -277,16 +277,22 @@ function updateModelSelectProvidersStatus(providers) {
     );
     if (!item) continue;
     const baseName = item.dataset.base || item.textContent;
+    // Сохраняем иконку <i class="ti …">: textContent затирал бы её.
+    const iconMatch = item.innerHTML.match(/^\s*(<i\b[^>]*>.*?<\/i>)/);
+    const iconHtml = iconMatch ? iconMatch[1] : "";
+    let label;
     if (disabled.has(p.id)) {
-      item.textContent = `${baseName} (выкл)`;
+      label = `${baseName} (выкл)`;
     } else if (p.available) {
-      item.textContent = baseName;
+      label = baseName;
     } else {
       const cooldown =
         typeof p.cooldownLeftMs === "number" ? p.cooldownLeftMs : 0;
       const left = Math.ceil(cooldown / 1000);
-      item.textContent = `${baseName} (⏸ ${left}с)`;
+      label = `${baseName} (⏸ ${left}с)`;
     }
+    item.innerHTML =
+      (iconHtml ? iconHtml + " " : "") + Utils.escapeHtml(label);
   }
 }
 
@@ -357,7 +363,13 @@ function renderAgentStatusList(providers) {
     item.className = "agent-status-item";
     const name = document.createElement("span");
     name.className = "agent-status-name";
-    name.innerHTML = p.name;
+    // p.name может содержать иконку (<i …>) в начале — иконку оставляем
+    // как HTML, текстовую часть экранируем (как в populateModelSelect).
+    const rawName = String(p.name ?? "");
+    const nameIconMatch = rawName.match(/^\s*(<i\b[^>]*>.*?<\/i>)([\s\S]*)$/);
+    name.innerHTML = nameIconMatch
+      ? nameIconMatch[1] + " " + Utils.escapeHtml(nameIconMatch[2].trim())
+      : Utils.escapeHtml(rawName);
     name.title = p.name.replace(/<[^>]*>/g, "").trim();
     const badge = document.createElement("span");
     badge.className = "status-badge";

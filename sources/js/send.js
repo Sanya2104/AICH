@@ -161,38 +161,16 @@ async function runChatRequest(opts) {
   try {
     const common = buildAIPayload({ preferredProvider, thinking });
 
-    // Лимит истории: последние 20 сообщений для экономии токенов.
-    // ВАЖНО: резем по границе turn-групп (предыдущее — user), чтобы не
-    // осиротить agent-action блоки (стартовали бы с чужого TOOL_RESULT).
-    const MAX_HISTORY_MESSAGES = 20;
-    let histStart = Math.max(0, chatHistory.length - MAX_HISTORY_MESSAGES);
-    while (
-      histStart > 0 &&
-      chatHistory[histStart] &&
-      chatHistory[histStart].role !== "user"
-    ) {
-      histStart--;
-    }
-    const limitedHistory = chatHistory.slice(histStart);
-    const historyMessages = limitedHistory
-      .filter((m) => m && m.role && !m.isPending)
-      .map((m) => ({
-        role: m.role,
-        content: m.content || "",
-        timestamp: m.timestamp,
-      }));
+    // Лимит истории: последние 20 сообщений для экономии токенов
+    // (общий хелпер — используется и в regenerateMessage).
+    const historyMessages = buildHistoryMessages();
 
     // Тайм-аут stream-ответа — режимозависимый + сбрасывается на прогрессе.
     // Полный анализ идёт минутами: жёсткий 60-сек таймер убивал его раньше.
-    const timeoutBaseMs =
-      mode === "analyze-project-full"
-        ? 1_800_000 // 30 мин — до десятков батчей
-        : mode === "analyze-project"
-          ? 300_000 // 5 мин
-          : 120_000; // ask / regenerate
-    const IDLE_TIMEOUT_MS = Math.min(timeoutBaseMs, 120_000);
+    const timeoutBaseMs = getModeTimeoutMs(mode);
     let timeoutMs = timeoutBaseMs;
     let timeoutTimer = null;
+    let timeoutPoll = null; // poll-интервал: чистится и в finally (иначе течёт вечно)
     let timedOut = false;
     const restartTimeout = () => {
       if (timeoutTimer) clearTimeout(timeoutTimer);
@@ -205,12 +183,14 @@ async function runChatRequest(opts) {
       const poll = setInterval(() => {
         if (!timedOut) return;
         clearInterval(poll);
+        timeoutPoll = null;
         reject(
           new Error(
             `Тайм-аут ответа (${Math.round(timeoutMs / 1000)} сек без прогресса)`,
           ),
         );
       }, 500);
+      timeoutPoll = poll;
     });
 
     if (mode === "ask") {
@@ -267,6 +247,12 @@ async function runChatRequest(opts) {
     }
   } finally {
     if (timeoutTimer) clearTimeout(timeoutTimer);
+    // Poll-интервал таймаута очищаем всегда — при успешном завершении
+    // он иначе крутился бы вечно (утечка).
+    if (timeoutPoll) {
+      clearInterval(timeoutPoll);
+      timeoutPoll = null;
+    }
     stopProgressTimer();
     // Стабильность: всегда сбрасываем busy после завершения
     setBusy(false);
@@ -390,6 +376,13 @@ async function sendMessage() {
 
     chatInputEl.value = "";
     resizeChatInput();
+    // Вложения из поля ввода (📎): список путей уходит агенту как контекст
+    // (opts.files → блок «Прикреплённые файлы» в первом сообщении; читать —
+    // через read_file). Счётчик токенов (updateTokenCounter) их учитывает
+    // через getChatAttachments — не трогаем.
+    const attachments =
+      typeof getChatAttachments === "function" ? getChatAttachments() : [];
+    const attachedPaths = attachments.map((a) => a.path);
     addMessage("user", text, {
       savedContext: {
         mode: "agent",
@@ -397,6 +390,7 @@ async function sendMessage() {
         root: currentRoot,
         preferredProvider,
         thinking,
+        ...(attachedPaths.length ? { files: attachedPaths } : {}),
       },
     });
 
@@ -411,7 +405,7 @@ async function sendMessage() {
       }
     }
 
-    await runAgent(text, preferredProvider);
+    await runAgent(text, preferredProvider, null, { files: attachedPaths });
     return;
   }
 

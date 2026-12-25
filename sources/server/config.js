@@ -3,7 +3,6 @@
 
 export const SELF_CRITICAL_FILES = new Set([
   "index.js",
-  "main.js",
   "editor-codemirror.js",
   "index.html",
   "main.css",
@@ -41,8 +40,14 @@ export const MAX_WRITE_FILE_CHARS = 50_000;
 // run_shell: выполнение команд агентом
 export const RUN_SHELL_TIMEOUT_MS = 120_000;
 export const RUN_SHELL_OUTPUT_MAX = 16_000;
+// Блокировка destructive-команд. Расширенный набор альтернатив:
+//  • rm -rf с путями ~, / или диском (в любом порядке флагов);
+//  • del с двумя slash-флагами (del /f /q ...);
+//  • Remove-Item с -Recurse/-Force в любом месте аргументов.
+// Легитимные команды (rm -rf node_modules внутри проекта, del file.txt)
+// НЕ блокируются.
 export const RUN_SHELL_BLOCKED_RE =
-  /rm\s+-[a-z]*r[a-z]*f?\s+\/(\s|$)|rm\s+-[a-z]*f[a-z]*r\s+\/(\s|$)|format\s+[a-z]:|del\s+\/[sfq]\s+[a-z]:\\(\s|\*)|mkfs|dd\s+if=.*of=\/dev|shutdown|Restart-Computer|Stop-Computer|remove-item\s+.*-recurse.*c:\\(\s|$)|rmdir\s+\/s\s+[a-z]:\\(\s|$)|:\(\)\s*\{\s*:\|:\s*&\s*\};\s*:/i;
+  /rm\s+-[a-z]*r[a-z]*f?\s+\/(\s|$)|rm\s+-[a-z]*f[a-z]*r\s+\/(\s|$)|rm\s+(-[a-z]+\s+)*-?[a-z]*[rf][a-z]*\s+(~|\/|[a-z]:\\)(\/|\s|$)|format\s+[a-z]:|del\s+\/[sfq]\s+[a-z]:\\(\s|\*)|del\s+\/[a-z]+\s+\/[a-z]+|mkfs|dd\s+if=.*of=\/dev|shutdown|Restart-Computer|Stop-Computer|remove-item\s+.*-recurse.*c:\\(\s|$)|remove-item\s+.*-(recurse|force)|rmdir\s+\/s\s+[a-z]:\\(\s|$)|:\(\)\s*\{\s*:\|:\s*&\s*\};\s*:/i;
 
 export const GREP_MAX_FILES = 500;
 export const GREP_MAX_MATCHES = 50;
@@ -152,7 +157,7 @@ export const EXTENSIONLESS_FILES = new Set([
   ".editorconfig",
   ".npmrc",
   ".aiignore",
-  ".env",
+  // .env НЕ включаем: секреты могут уйти в контекст ИИ через read-file.
 ]);
 
 export const BINARY_EXTENSIONS = new Set([
@@ -422,7 +427,7 @@ write_file — перезапись файла целиком (лимит 50000 
 Если проверка невозможна — явно укажи в message.
 ⚠️ Для CHAT / ANALYSIS — проверять нечего, сразу done.
 
-Критичные файлы AICH (после правки — перезапуск): index.js, main.js,
+Критичные файлы AICH (после правки — перезапуск): index.js,
 editor-codemirror.js, index.html, main.css. Напомни пользователю
 нажать 🔄 Перезапустить.
 

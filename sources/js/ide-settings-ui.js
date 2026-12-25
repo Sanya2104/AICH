@@ -960,39 +960,6 @@ function makeRangeRow(key, label, hint, min, max, step, formatter) {
   return row;
 }
 
-function makeSelectRow(key, label, hint, options) {
-  const row = document.createElement("div");
-  row.className = "ide-settings-row";
-  const left = document.createElement("div");
-  left.className = "ide-settings-row-label";
-  left.innerHTML =
-    `<span class="ide-settings-row-title">${label}</span>` +
-    (hint ? `<span class="ide-settings-row-hint">${hint}</span>` : "");
-  const right = document.createElement("div");
-  right.className = "ide-settings-row-control";
-
-  const sel = document.createElement("select");
-  sel.className = "ide-provider-select";
-  sel.id = key;
-  for (const o of options) {
-    const opt = document.createElement("option");
-    opt.value = o.value;
-    opt.textContent = o.label;
-    if (window.ideSettings[key] === o.value) opt.selected = true;
-    sel.appendChild(opt);
-  }
-  sel.onchange = () => {
-    window.ideSettings[key] = sel.value;
-    saveIdeSettings();
-    applyIdeSettings();
-  };
-
-  right.appendChild(sel);
-  row.appendChild(left);
-  row.appendChild(right);
-  return row;
-}
-
 // ─── Хук на switchSection ───
 
 (function hookSwitchSection() {

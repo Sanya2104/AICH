@@ -57,8 +57,8 @@ function _stopSplashPhases() {
 }
 
 if (typeof loadIdeSettings === "function") loadIdeSettings();
-if (typeof initTheme === "function") initTheme();
-else if (typeof applyTheme === "function") applyTheme();
+// initTheme НЕ вызываем здесь: theme.js сам инициализирует тему
+// (DOMContentLoaded или сразу) — прямой вызов давал двойной initTheme.
 
 _startSplashPhases();
 

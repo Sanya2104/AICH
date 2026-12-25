@@ -287,9 +287,10 @@ async function mapBatch(
           results.push(r);
         } catch (e2) {
           if (e2.isCancelled || (signal && signal.aborted)) throw e2;
+          // filesRead НЕ засчитываем: файлы этой части не были проанализированы.
           results.push({
             findings: `(часть пачки: ошибка ${e2.message.slice(0, 120)})`,
-            filesRead: part,
+            filesRead: [],
           });
         }
       }
@@ -359,9 +360,11 @@ export async function analyzeProjectFull(
         processed += r.filesRead.length;
       } catch (e) {
         if (e.isCancelled || (signal && signal.aborted)) return;
+        // filesRead НЕ засчитываем в processed/filesUsed: пачка с ошибкой
+        // не была реально обработана.
         results[i] = {
           findings: `(пачка ${i + 1}: ошибка ${e.message.slice(0, 120)})`,
-          filesRead: batch.paths,
+          filesRead: [],
         };
       } finally {
         completed++;

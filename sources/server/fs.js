@@ -86,6 +86,18 @@ export async function loadAiIgnoreMatcher(root) {
 
 // ─── Обход ───
 
+// Проверка «путь внутри root» с учётом регистра: на Windows realpath
+// может отличаться регистром от path.resolve(root) — сравниваем в
+// нижнем регистре, иначе легитимные пути отбрасывались бы.
+function isInsideRoot(realPath, rootResolved) {
+  if (process.platform === "win32") {
+    const r = String(realPath).toLowerCase();
+    const root = String(rootResolved).toLowerCase();
+    return r.startsWith(root + path.sep) || r === root;
+  }
+  return realPath.startsWith(rootResolved + path.sep) || realPath === rootResolved;
+}
+
 // Файл проходит фильтр, если у него «кодовое» расширение
 // или имя входит в список файлов без расширения (LICENSE, Makefile…).
 function isAllowedFile(name, ext) {
@@ -101,10 +113,7 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
     return [];
   }
   const rootResolved = path.resolve(root);
-  if (
-    !realDir.startsWith(rootResolved + path.sep) &&
-    realDir !== rootResolved
-  ) {
+  if (!isInsideRoot(realDir, rootResolved)) {
     return [];
   }
   if (visited.has(realDir)) return [];
@@ -156,10 +165,7 @@ async function walkDir(dir, root, depth, counter, isIgnored, visited) {
         if (realStat.size > MAX_READ_BYTES) continue;
         const realFile = await realpath(full).catch(() => null);
         if (!realFile) continue;
-        if (
-          !realFile.startsWith(rootResolved + path.sep) &&
-          realFile !== rootResolved
-        ) {
+        if (!isInsideRoot(realFile, rootResolved)) {
           continue;
         }
         if (counter.count >= MAX_FILES) break;
@@ -215,7 +221,7 @@ export function resolveInsideRoot(root, relPath) {
     }
   }
   const real = realpathSync(checkTarget);
-  if (!real.startsWith(rootResolved + path.sep) && real !== rootResolved) {
+  if (!isInsideRoot(real, rootResolved)) {
     throw new Error("Симлинк ведёт за пределы выбранной папки");
   }
   return full;
@@ -296,9 +302,21 @@ export async function readImageInRoot(root, relPath) {
 // через реальный диалог выбора файла (pickFile). Публичный IPC
 // register-allowed-path удалён; realpath-валидация симлинков добавлена.
 const allowedAbsolutePaths = new Set();
+// Лимит whitelist'а: иначе множество растёт бесконечно за сессию.
+// При превышении вытесняем самые старые записи (Set сохраняет порядок вставки).
+const MAX_ALLOWED_ABSOLUTE_PATHS = 500;
 
 export function registerAllowedPath(p) {
-  if (p) allowedAbsolutePaths.add(path.resolve(p));
+  if (!p) return;
+  const full = path.resolve(p);
+  // LRU: существующую запись переносим в конец, чтобы активные пути не вытеснялись.
+  allowedAbsolutePaths.delete(full);
+  allowedAbsolutePaths.add(full);
+  while (allowedAbsolutePaths.size > MAX_ALLOWED_ABSOLUTE_PATHS) {
+    const oldest = allowedAbsolutePaths.values().next().value;
+    if (oldest === undefined) break;
+    allowedAbsolutePaths.delete(oldest);
+  }
 }
 
 // realpath-валидация для абсолютных путей.
@@ -623,6 +641,8 @@ function runNodeCheckStdin(content, inputType) {
     const args = ["--check"];
     if (inputType) args.push("--input-type=" + inputType);
     const proc = spawn(process.execPath, args, { windowsHide: true });
+    // Асинхронный EPIPE (node --check упал до записи) не должен ронять процесс.
+    proc.stdin.on("error", () => {});
     let stderr = "";
     proc.stderr.on("data", (d) => (stderr += d.toString()));
     proc.on("close", (code) => {

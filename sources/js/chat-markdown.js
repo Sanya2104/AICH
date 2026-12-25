@@ -23,7 +23,14 @@ function renderMarkdown(text) {
   });
 
   src = Utils.escapeHtmlFull(src);
-  src = src.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+  // Inline-code выносим в плейсхолдеры ДО обработки bold/em,
+  // чтобы **жирный** внутри `...` не оборачивался в <strong>.
+  const inlineCodes = [];
+  src = src.replace(/`([^`\n]+)`/g, (_, code) => {
+    const idx = inlineCodes.length;
+    inlineCodes.push(`<code class="inline-code">${code}</code>`);
+    return `\x00IC${idx}\x00`;
+  });
 
   const lines = src.split("\n");
   const out = [];
@@ -117,6 +124,11 @@ function renderMarkdown(text) {
   for (let i = 0; i < codeBlocks.length; i++) {
     const block = codeBlocks[i];
     src = src.replace(`\x00CODE${i}\x00`, () => block);
+  }
+
+  // Возвращаем inline-code плейсхолдеры (после bold/em/ссылок).
+  for (let i = 0; i < inlineCodes.length; i++) {
+    src = src.replace(`\x00IC${i}\x00`, () => inlineCodes[i]);
   }
 
   return src;

@@ -725,7 +725,10 @@ function renderAgentTurn(items) {
   ) {
     const fu = document.createElement("div");
     fu.className = "files-used";
-    fu.innerHTML = '<i class="ti ti-folder"></i> ' + finalAssistant.msg.filesUsed.join(", ");
+    // Имена файлов экранируем — приходят с сервера.
+    fu.innerHTML =
+      '<i class="ti ti-folder"></i> ' +
+      finalAssistant.msg.filesUsed.map((f) => Utils.escapeHtml(f)).join(", ");
     el.appendChild(fu);
   }
 
@@ -1080,6 +1083,14 @@ function handleAgentEvent(ev) {
         break;
       }
       case "stopped": {
+        // Пауза (ручная или ожидание подтверждения плана) — НЕ стоп:
+        // помечаем paused-состояние (жёлтая точка), красный индикатор
+        // «остановлено» не включаем.
+        if (ev.reason === "paused" || ev.reason === "awaiting_plan_approval") {
+          AGENT_PANEL_STATE.paused = true;
+          _renderAgentStatusBar();
+          break;
+        }
         AGENT_PANEL_STATE.active = false;
         AGENT_PANEL_STATE.paused = false;
         AGENT_PANEL_STATE.lastStopped = true;
@@ -1193,21 +1204,6 @@ function _renderAgentStatusBar() {
   }
 }
 
-// ─── Кнопки панели ───
-
-// Обёртка для opts ядра: runAgent(task, provider, resume, withAgentPanelEvents(opts))
-// Вернёт opts с onEvent, который обновляет панель и прокидывает события
-// в пользовательский opts.onEvent (если задан).
-function withAgentPanelEvents(opts = {}) {
-  const userOnEvent = opts.onEvent;
-  return Object.assign({}, opts, {
-    onEvent: (ev) => {
-      handleAgentEvent(ev);
-      if (typeof userOnEvent === "function") userOnEvent(ev);
-    },
-  });
-}
-
 // ─── Переключатель режима плана ───
 
 function initAgentPlanModeToggle() {
@@ -1310,7 +1306,7 @@ async function revertAgentTurn(idx, btn) {
   if (!files.length || busy) return;
 
   const list = files.map((f) => "  • " + f).join("\n");
-  const ok = window.confirm(
+  const ok = await showConfirm(
     `Откатить ход агента?\n\nБудут восстановлены файлы (${files.length}):\n${list}\n\nСозданные агентом файлы будут удалены.`,
   );
   if (!ok) return;
@@ -1335,12 +1331,12 @@ async function revertAgentTurn(idx, btn) {
       btn.innerHTML = oldHtml;
       const errMsg = String((res && res.data) || "неизвестная ошибка");
       btn.title = "Ошибка отката: " + errMsg;
-      window.alert("Откат хода не удался:\n" + errMsg);
+      await showAlert("Откат хода не удался:\n" + errMsg);
     }
   } catch (e) {
     btn.disabled = false;
     btn.innerHTML = oldHtml;
-    window.alert("Откат хода не удался:\n" + (e?.message || e));
+    await showAlert("Откат хода не удался:\n" + (e?.message || e));
   }
 }
 
@@ -1348,6 +1344,5 @@ async function revertAgentTurn(idx, btn) {
 // Ядро агента (agent-run.js) вызывает window.handleAgentEvent для
 // событий статус-бара и плана.
 window.handleAgentEvent = handleAgentEvent;
-window.withAgentPanelEvents = withAgentPanelEvents;
 window.setStatusBarRequest = setStatusBarRequest;
 window.revertAgentTurn = revertAgentTurn;

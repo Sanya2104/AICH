@@ -370,11 +370,16 @@ function _bindSearchUI() {
 // ─── Само-инициализация при загрузке скрипта ───
 // Секция уже вставлена в DOM к моменту загрузки entry-скрипта (см.
 // plugin-registry._loadPlugin: HTML → rail → entry).
+// Guard от повторной загрузки entry при reloadPlugin: слушатели полей
+// не должны навешиваться дважды (DOM секции переживает перезагрузку).
 
-try {
-  _bindSearchUI();
-} catch (e) {
-  console.warn("[search plugin] init failed:", e);
+if (!window.__searchUIBound) {
+  window.__searchUIBound = true;
+  try {
+    _bindSearchUI();
+  } catch (e) {
+    console.warn("[search plugin] init failed:", e);
+  }
 }
 
 // ─── Экспорт в window для внешних ссылок ───

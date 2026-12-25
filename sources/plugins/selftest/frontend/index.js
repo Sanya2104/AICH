@@ -60,12 +60,16 @@ function _ensureModal() {
   });
   closeBtn.addEventListener("click", _closeModal);
   copyBtn.addEventListener("click", () => {
-    try {
-      const text = _lastReportText || "";
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text);
-      }
-    } catch {}
+    const text = _lastReportText || "";
+    // Clipboard API может быть недоступен (WebView2 без фокуса/permissions) —
+    // fallback через временный textarea + execCommand('copy').
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .catch(() => _fallbackCopy(text));
+    } else {
+      _fallbackCopy(text);
+    }
   });
 
   // Esc — закрыть.
@@ -80,6 +84,23 @@ function _ensureModal() {
 }
 
 let _lastReportText = "";
+
+// Fallback-копирование без Clipboard API (textarea + execCommand).
+function _fallbackCopy(text) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = String(text ?? "");
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  } catch {}
+}
 
 function _openModal() {
   const m = _ensureModal();

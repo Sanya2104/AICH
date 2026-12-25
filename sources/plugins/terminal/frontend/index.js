@@ -432,10 +432,15 @@ function initTerminal() {
 window.updateTerminalCwd = updateTerminalCwd;
 
 // ─── Self-init на загрузке скрипта ───
-try {
-  initTerminal();
-} catch (e) {
-  console.warn("[terminal] init failed:", e);
+// Guard от повторной загрузки entry при reloadPlugin: слушатели элементов
+// секции не должны навешиваться дважды (DOM секции переживает перезагрузку).
+if (!window.__terminalInited) {
+  window.__terminalInited = true;
+  try {
+    initTerminal();
+  } catch (e) {
+    console.warn("[terminal] init failed:", e);
+  }
 }
 
 // ─── Регистрация плагина ───
@@ -450,6 +455,22 @@ if (window.AICH && window.AICH.plugins) {
       }
     },
     async onActivate() {
+      try {
+        updateTerminalCwd();
+      } catch {}
+    },
+    // Аналог stopAll у npm-scripts: при закрытии проекта снимаем выполняемую
+    // команду (backend job) и сбрасываем UI-флаги, иначе процесс продолжает
+    // писаться в буфер мёртвой сессии.
+    onProjectClosed() {
+      if (terminalCurrentRun) {
+        try {
+          window.ipcCall("terminal-stop").catch(() => {});
+        } catch {}
+        terminalCurrentRun = null;
+        window._onTerminalOutput = null;
+        setTerminalRunning(false);
+      }
       try {
         updateTerminalCwd();
       } catch {}

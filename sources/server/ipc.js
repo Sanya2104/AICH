@@ -656,6 +656,11 @@ registerIpc("ai-list-models", async (payload) => {
     /\/chat\/completions\/?$/i,
     "/models",
   );
+  if (modelsUrl === updated.endpoint) {
+    throw new Error(
+      "endpoint не похож на Chat Completions API (ожидался суффикс /chat/completions)",
+    );
+  }
   const headers = {};
   if (updated.auth) headers["Authorization"] = updated.auth;
   const res = await fetch(modelsUrl, {
@@ -682,6 +687,13 @@ registerIpc("ai-logs-clear", async () => {
 
 async function processIpcMessage(req, webview, appRoot) {
   const { id, action, payload } = req;
+
+  // Жёсткая валидация id: интерполируется в evaluateScript на фронте,
+  // поэтому принимаем ТОЛЬКО конечное число (иначе — инъекция кода).
+  if (typeof id !== "number" || !Number.isFinite(id)) {
+    console.error("[IPC] отклонён запрос с невалидным id:", typeof id);
+    return;
+  }
 
   if (activeIpcCount >= MAX_CONCURRENT_IPC) {
     try {
@@ -754,10 +766,17 @@ export function registerIpcHandlers(webview, appRoot) {
     let req;
     try {
       req = JSON.parse(message.body.toString());
-    } catch {
+    } catch (e) {
+      // Битый JSON: логируем, иначе фронт молча висит в ожидании ответа.
+      console.error("[IPC] невалидный JSON-запрос:", e.message);
       return;
     }
-    if (!req.id) return;
+    if (!req || typeof req !== "object") return;
+    // id должен быть числом (см. проверку в processIpcMessage).
+    if (typeof req.id !== "number" || !Number.isFinite(req.id)) {
+      console.error("[IPC] сообщение без числового id отклонено");
+      return;
+    }
 
     processIpcMessage(req, webview, appRoot).catch((e) => {
       console.error("[IPC] uncaught:", e);

@@ -220,7 +220,7 @@ async function restoreSession() {
       continue;
     const stillExists = currentFiles.some((f) => f.path === t.path);
     if (!stillExists) continue;
-    await openFile(t.path, { skipDirtyCheck: true });
+    await openFile(t.path);
   }
 
   for (const tab of openTabs) {

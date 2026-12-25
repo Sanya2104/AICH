@@ -274,30 +274,11 @@
     return FILE_NAMES[String(name || "").toLowerCase()] || null;
   }
 
-  // ─── Регистрация бейджей с иконками (по расширению) ───
-  const exts = Object.keys(ICONS);
-  const extra = [
-    ".gitignore",
-    ".gitattributes",
-    ".npmrc",
-    ".nvmrc",
-    ".editorconfig",
-    ".babelrc",
-    ".eslintrc",
-    ".prettierrc",
-  ];
-  const allExts = [...new Set([...exts, ...extra])];
-
-  for (const ext of allExts) {
-    const icon = iconForExt(ext);
-    window.AICH.plugins.addFileBadge({
-      extensions: [ext],
-      label: "",
-      cls: "icon",
-      icon: '<i class="ti ' + icon + '"></i>',
-      _plugin: "file-icons",
-    });
-  }
+  // ─── Иконки файлов ───
+  // ВАЖНО: addFileBadge в plugin-registry отклоняет записи с пустым label
+  // (if (!label) return), поэтому регистрация бейджей здесь бесполезна.
+  // Иконки раздаются через хуки setFileIconFallback / setFileIconByName /
+  // setFolderIcon ниже — их ядро использует в badgeFor.
 
   // Иконка для неизвестных расширений (fallback).
   if (window.AICH.plugins.setFileIconFallback) {
@@ -320,5 +301,5 @@
     });
   }
 
-  console.log("[file-icons] registered", allExts.length, "file-type icons + folders");
+  console.log("[file-icons] registered file-type icon hooks (fallback/name/folder)");
 })();

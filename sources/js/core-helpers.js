@@ -213,6 +213,38 @@ function buildAIPayload(extra = {}) {
   };
 }
 
+// Расчёт тайм-аута по режиму запроса (общий для runChatRequest и
+// regenerateMessage). Полный анализ идёт минутами: жёсткий 60-сек
+// таймер убивал его раньше.
+function getModeTimeoutMs(mode) {
+  if (mode === "analyze-project-full") return 1_800_000; // 30 мин — до десятков батчей
+  if (mode === "analyze-project") return 300_000; // 5 мин
+  return 120_000; // ask / regenerate
+}
+
+// История для AI-запросов: последние 20 сообщений для экономии токенов.
+// ВАЖНО: резем по границе turn-групп (предыдущее — user), чтобы не
+// осиротить agent-action блоки (стартовали бы с чужого TOOL_RESULT).
+function buildHistoryMessages() {
+  const MAX_HISTORY_MESSAGES = 20;
+  let histStart = Math.max(0, chatHistory.length - MAX_HISTORY_MESSAGES);
+  while (
+    histStart > 0 &&
+    chatHistory[histStart] &&
+    chatHistory[histStart].role !== "user"
+  ) {
+    histStart--;
+  }
+  const limitedHistory = chatHistory.slice(histStart);
+  return limitedHistory
+    .filter((m) => m && m.role && !m.isPending)
+    .map((m) => ({
+      role: m.role,
+      content: m.content || "",
+      timestamp: m.timestamp,
+    }));
+}
+
 // ============ Редактор / вкладки ============
 
 function getExt(p) {

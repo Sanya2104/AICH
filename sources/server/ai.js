@@ -85,9 +85,10 @@ export function truncateByChars(messages, maxChars) {
   // system сохраняется целиком, старые сообщения режутся/дропаются первыми.
   const SUFFIX = "\n... [обрезано]";
   const MIN_KEEP = 64; // минимальный осмысленный кусок на сообщение
-  // БЮДЖЕТ считается от общего лимита maxChars (вместе с system),
-  // иначе итог превышал maxChars и обрезка оказывалась ineffective (413).
-  let available = Math.min(maxChars, systemLen + Math.max(0, maxChars - systemLen)) - systemLen;
+  // Бюджет для не-system сообщений: общий лимит минус system.
+  // Если system сам больше maxChars — available станет отрицательным,
+  // и ветка ниже вернёт только system (обрезав его в hard-cap цикле).
+  let available = maxChars - systemLen;
   if (available <= SUFFIX.length + MIN_KEEP) {
     // Некуда поставить даже одно сообщение — оставляем только system.
     return systemMsg ? [systemMsg] : [];
@@ -112,14 +113,16 @@ export function truncateByChars(messages, maxChars) {
   const out = systemMsg ? [systemMsg, ...truncated] : truncated;
 
   // ЖЁСТКИЙ CAP: суммарная длина (с system) не должна превышать maxChars.
-  // Если не укладываемся — режем хвост (самые свежие сообщения режем первыми
-  // только после дропа старых) до фактического лимита.
+  // Режем СТАРЫЕ сообщения (голову), хвост (свежие сообщения) сохраняем —
+  // иначе терялся самый актуальный контекст запроса.
   const lenOf = (arr) =>
     arr.reduce((s, m) => s + String(m.content || "").length, 0);
   let guard = 0;
   while (lenOf(out) > maxChars && guard++ < 500) {
     if (!out.length) break;
-    if (out.length === 1 && out[0].role === "system") {
+    // Первый не-system индекс — самое старое из сохранённых сообщений.
+    const idx = out.findIndex((m) => m.role !== "system");
+    if (idx === -1) {
       // остаётся только system — режем его под лимит
       const s = String(out[0].content || "");
       out[0] = {
@@ -128,15 +131,14 @@ export function truncateByChars(messages, maxChars) {
       };
       break;
     }
-    const lastIdx = out.length - 1;
-    const s = String(out[lastIdx].content || "");
+    const s = String(out[idx].content || "");
     if (s.length > SUFFIX.length + MIN_KEEP) {
-      out[lastIdx] = {
-        ...out[lastIdx],
+      out[idx] = {
+        ...out[idx],
         content: s.slice(0, Math.max(0, s.length - (lenOf(out) - maxChars))) + SUFFIX,
       };
     } else {
-      out.splice(lastIdx, 1);
+      out.splice(idx, 1);
     }
   }
   return out;
@@ -388,6 +390,13 @@ export async function callAIWithFallback(
           console.warn(
             `[AI] ${provider.name}: 400 при stream, повтор без stream`,
           );
+          // Если стрим уже успел отдать дельты клиенту — сбрасываем его,
+          // иначе retry-ответ доклеится к «мусору» на фронте.
+          if (streamingResult.anyEmitted && onDelta) {
+            try {
+              onDelta({ reset: true });
+            } catch {}
+          }
           streamingResult = null;
           const retryReq = provider.buildRequest({
             messages: finalMessages,

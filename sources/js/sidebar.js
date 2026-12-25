@@ -372,7 +372,8 @@ function onTreeContextMenu(e) {
     if (hasClipboard) {
       items.push({ sep: true });
       items.push({
-        label: `<i class="ti ti-clipboard"></i> Вставить "${basename(clipboardEntry.path)}"`,
+        // Имя файла экранируем — уходит в innerHTML пункта меню.
+        label: `<i class="ti ti-clipboard"></i> Вставить "${Utils.escapeHtml(basename(clipboardEntry.path))}"`,
         action: () => doPaste(""),
       });
     }
@@ -400,7 +401,8 @@ function onTreeContextMenu(e) {
     });
     if (hasClipboard) {
       items.push({
-        label: `<i class="ti ti-clipboard"></i> Вставить "${basename(clipboardEntry.path)}"`,
+        // Имя файла экранируем — уходит в innerHTML пункта меню.
+        label: `<i class="ti ti-clipboard"></i> Вставить "${Utils.escapeHtml(basename(clipboardEntry.path))}"`,
         action: () => doPaste(target.path),
       });
     }

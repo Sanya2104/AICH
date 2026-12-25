@@ -188,6 +188,10 @@ export function getProviderStatusList(options = {}) {
   return list;
 }
 
+// Кап размера ответа провайдера (страховка от зависшего/взломанного
+// сервера, льющего бесконечный поток): при превышении обрываем соединение.
+const MAX_RESPONSE_BYTES = 20 * 1024 * 1024;
+
 export function requestUrl(url, headers, body, timeoutMs, signal) {
   return new Promise((resolve, reject) => {
     let urlObj;
@@ -222,8 +226,22 @@ export function requestUrl(url, headers, body, timeoutMs, signal) {
       },
       (res) => {
         let data = "";
+        let bytes = 0;
         res.setEncoding("utf8");
         res.on("data", (chunk) => {
+          bytes += Buffer.byteLength(chunk);
+          if (bytes > MAX_RESPONSE_BYTES) {
+            finish(
+              reject,
+              new Error(
+                `Ответ провайдера слишком большой (> ${MAX_RESPONSE_BYTES / 1024 / 1024} МБ)`,
+              ),
+            );
+            try {
+              req.destroy();
+            } catch {}
+            return;
+          }
           data += chunk;
         });
         res.on("end", () =>
@@ -335,8 +353,22 @@ export function requestUrlStream(
         },
       },
       (res) => {
+        let bytes = 0;
         res.setEncoding("utf8");
         res.on("data", (chunk) => {
+          bytes += Buffer.byteLength(chunk);
+          if (bytes > MAX_RESPONSE_BYTES) {
+            finish(
+              reject,
+              new Error(
+                `Стрим провайдера слишком большой (> ${MAX_RESPONSE_BYTES / 1024 / 1024} МБ)`,
+              ),
+            );
+            try {
+              req.destroy();
+            } catch {}
+            return;
+          }
           buffer += chunk;
           let nl;
           while ((nl = buffer.indexOf("\n")) >= 0) {
@@ -399,7 +431,8 @@ export async function pingAllProviders(options = {}) {
     providers.map(async (p) => {
       if (!p.endpoint) return;
 
-      providerCooldowns.delete(p.id);
+      // ВАЖНО: диагностика НЕ снимает кулдаун до пинга. Кулдаун
+      // снимается только после успешного ответа 200 (legitimate heal).
 
       const reqStart = Date.now();
       let pingReq;
@@ -423,6 +456,8 @@ export async function pingAllProviders(options = {}) {
         );
         const latency = Date.now() - reqStart;
         if (res.status === 200) {
+          // Пинг успешен — кулдаун можно снять (провайдер жив).
+          providerCooldowns.delete(p.id);
           recordSuccess(p.id, latency);
           logAI({
             provider: p,

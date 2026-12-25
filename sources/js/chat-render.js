@@ -346,14 +346,12 @@ function updatePendingLog(pendingMsg) {
 }
 
 function renderChat() {
-  if (editingMessageIdx >= 0) {
-    if (
-      editingMessageIdx >= 0 &&
-      (editingMessageIdx >= chatHistory.length ||
-        chatHistory[editingMessageIdx].role !== "user")
-    ) {
-      editingMessageIdx = -1;
-    }
+  if (
+    editingMessageIdx >= 0 &&
+    (editingMessageIdx >= chatHistory.length ||
+      chatHistory[editingMessageIdx].role !== "user")
+  ) {
+    editingMessageIdx = -1;
   }
 
   chatMessagesEl.innerHTML = "";
@@ -642,7 +640,8 @@ function renderMessage(msg, idx) {
         const chip = document.createElement("span");
         chip.className = "chat-msg-attachment";
         const name = String(p).split(/[\\/]/).pop() || String(p);
-        chip.innerHTML = '<i class="ti ti-paperclip"></i> ' + name;
+        // Имя файла экранируем — приходит из savedContext сообщения.
+        chip.innerHTML = '<i class="ti ti-paperclip"></i> ' + Utils.escapeHtml(name);
         chip.title = p;
         attWrap.appendChild(chip);
       }
@@ -748,7 +747,9 @@ function renderMessage(msg, idx) {
   if (msg.filesUsed && msg.filesUsed.length) {
     const fu = document.createElement("div");
     fu.className = "files-used";
-    fu.innerHTML = '<i class="ti ti-folder"></i> ' + msg.filesUsed.join(", ");
+    fu.innerHTML =
+      '<i class="ti ti-folder"></i> ' +
+      msg.filesUsed.map((f) => Utils.escapeHtml(String(f))).join(", ");
     el.appendChild(fu);
   }
 

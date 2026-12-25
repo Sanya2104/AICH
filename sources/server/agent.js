@@ -255,8 +255,9 @@ export function extractAction(text) {
     if (obj && obj.action) return obj;
   }
 
+  // Нежадный захват: жадный ([\s\S]*) съедал всё до последней "}" в тексте.
   const doneMatch = text.match(
-    /\{\s*"action"\s*:\s*"done"\s*,\s*"message"\s*:\s*"([\s\S]*)"\s*\}/,
+    /\{\s*"action"\s*:\s*"done"\s*,\s*"message"\s*:\s*"([\s\S]*?)"\s*\}/,
   );
   if (doneMatch) {
     let msg = doneMatch[1];
@@ -391,25 +392,28 @@ function _normalizeTaskKind(raw) {
   return "agent";
 }
 
+// Бюджет символов для тримминга нативной истории по умолчанию.
+const NATIVE_HISTORY_MAX_CHARS = 45_000;
+
 // Тримминг нативной истории: оставляем историю[0] + хвост длиной
 // ~maxChars, но границы хвоста выровнены по парам tool-call'ов:
 // если хвост начинается с role:tool без предшествующего assistant с
 // этим tool_call_id — хвост сдвигается вперёд до следующего
 // «безопасного» assistant-сообщения (или до конца).
 export function _trimNativeHistory(history, maxChars) {
-  const KEEP = 12;
+  const LIMIT = Number.isFinite(maxChars) ? maxChars : NATIVE_HISTORY_MAX_CHARS;
   const total = history.reduce(
     (s, m) => s + String(m.content || "").length,
     0,
   );
-  if (total <= 45_000) return history;
+  if (total <= LIMIT) return history;
 
   const first = history[0];
   let end = history.length;
   let chars = 0;
   for (let i = history.length - 1; i >= 1; i--) {
     chars += String(history[i].content || "").length;
-    if (chars > 45_000) break;
+    if (chars > LIMIT) break;
     end = i;
   }
   // Выравнивание: хвост не начинается с «сиротского» tool.
@@ -420,7 +424,20 @@ export function _trimNativeHistory(history, maxChars) {
   ) {
     end++;
   }
-  if (end >= history.length) return [first, ...history.slice(1)];
+  // Крайний случай: даже последнее сообщение больше лимита (end не
+  // сдвинулся) — возвращаем МИНИМАЛЬНЫЙ хвост: первые сообщения до
+  // первого превышения бюджета (не всю историю без тримминга).
+  if (end >= history.length) {
+    let acc = 0;
+    let keepEnd = 1;
+    for (let i = 1; i < history.length; i++) {
+      const len = String(history[i].content || "").length;
+      if (acc + len > LIMIT && keepEnd > 1) break;
+      acc += len;
+      keepEnd = i + 1;
+    }
+    return [first, ...history.slice(1, keepEnd)];
+  }
   return [first, ...history.slice(end)];
 }
 
@@ -450,7 +467,8 @@ export async function agentStep(
   if (history.length <= AGENT_HISTORY_KEEP) {
     trimmed = history;
   } else if (hasNativeMsgs && !isChatMode) {
-    trimmed = _trimNativeHistory(history, AGENT_HISTORY_KEEP);
+    // Бюджет — в СИМВОЛАХ (раньше сюда ошибочно передавался AGENT_HISTORY_KEEP=12).
+    trimmed = _trimNativeHistory(history, NATIVE_HISTORY_MAX_CHARS);
   } else {
     trimmed = [history[0], ...history.slice(-(AGENT_HISTORY_KEEP - 1))];
   }
@@ -546,6 +564,9 @@ export async function agentStep(
   });
 
   // ─── Нативная ветка: tool_calls ───
+  // Выполняется ТОЛЬКО первый tool_call (один шаг = одно действие).
+  // Id остальных возвращаются в skippedToolCallIds — фронт напишет для
+  // них role:tool с заглушкой, чтобы OpenAI-протокол не рвался.
   if (nativeTools && Array.isArray(r.toolCalls) && r.toolCalls.length) {
     const tc = r.toolCalls[0];
     let action;
@@ -562,6 +583,7 @@ export async function agentStep(
       action,
       raw: r.content || "",
       toolCalls: r.toolCalls,
+      skippedToolCallIds: r.toolCalls.slice(1).map((t) => t.id || ""),
       native: true,
       reasoning: r.reasoning || "",
       provider: r.provider || "",
@@ -588,6 +610,7 @@ export async function agentStep(
     action,
     raw: r.content,
     toolCalls: [],
+    skippedToolCallIds: [],
     native: false,
     reasoning: r.reasoning || "",
     provider: r.provider || "",

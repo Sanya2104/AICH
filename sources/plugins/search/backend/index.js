@@ -12,23 +12,68 @@ import {
   writeFileInRoot,
 } from "../../../server/fs.js";
 
+// Максимальная длина regex-паттерна. Жёсткий лимит: даже «безопасные»
+// по эвристике паттерны могут быть дорогими на больших файлах.
+const REGEX_MAX_LENGTH = 100;
+
+// Детектор катастрофических групп: квантификатор («)», за которым идёт
+// +, * или {n,m}) применён к группе, внутри которой есть свой квантификатор
+// (на любой глубине вложенности) либо альтернация «|».
+// Ловит: (a+)+, (x+x+)+y, ((a+)b)+, (a|b)*{2,}, (a|aa)+$.
+// Пропускает: ^[a-z]+$, \d{4}-\d{2}, (foo|bar)baz, a+b*c, (?:abc)+def.
+function _hasDangerousGroupQuantifier(q) {
+  const stack = [];
+  for (let i = 0; i < q.length; i++) {
+    const c = q[i];
+    if (c === "\\") {
+      i++; // экранированный символ — пропускаем
+      continue;
+    }
+    if (c === "(") {
+      stack.push(i);
+    } else if (c === ")") {
+      const open = stack.pop();
+      if (open === undefined) continue;
+      const next = q[i + 1] || "";
+      if (next !== "+" && next !== "*" && next !== "{") continue;
+      const inner = q.slice(open + 1, i);
+      // (?…)-префиксы (?:, ?=, ?!, ?<?) — не часть данных.
+      const body = inner.replace(/^\?[:=!<]/, "");
+      if (/[+*]|\{\d/.test(body) || body.includes("|")) return true;
+    }
+  }
+  return false;
+}
+// Файлы больше этого размера пропускаются при поиске/замене (regex по
+// ним слишком дорог; бинарные расширения отсеиваются отдельно).
+const SEARCH_MAX_FILE_BYTES = 2 * 1024 * 1024;
+
 function buildPattern(query, caseSensitive, useRegex, wholeWord) {
   if (useRegex) {
     // Защита от ReDoS. Ограничиваем длину паттерна и
     // отклоняем явно катастрофические конструкции (вложенные квантификаторы).
     const q = String(query || "");
-    if (q.length > 500) {
-      throw new Error("Regex слишком длинный (> 500 симв.)");
+    if (q.length > REGEX_MAX_LENGTH) {
+      throw new Error(
+        `Слишком сложный паттерн (> ${REGEX_MAX_LENGTH} симв.). Упростите выражение.`,
+      );
     }
-    // Простая эвристика: вложенные квантификаторы (a+)+, (a|b)*{2,} и т.п.
-    // Ищем паттерны вида (X)(quant)(quant) где X содержит квантификатор.
-    if (/\([^)]*[+*][^)]*\)[+*{]/.test(q)) {
+    // Эвристика ReDoS: для каждой группы «(…)+/*/{n,m}» смотрим содержимое —
+    // квантификатор внутри (на любой глубине: (a+)+, (x+x+)+y, ((a+)b)+) или
+    // альтернация внутри ((a|aa)+$ — полиномиальный бэктрекинг) → отклоняем.
+    if (_hasDangerousGroupQuantifier(q)) {
       throw new Error(
         "Regex содержит потенциально опасную конструкцию (вложенные квантификаторы). Упростите паттерн.",
       );
     }
+    let src = q;
+    // wholeWord при useRegex раньше молча игнорировался — оборачиваем
+    // паттерн в \b(?:…)\b, если он не начит/не заканчивается якорем.
+    if (wholeWord && !/^(?:\^|\\b)/.test(src) && !/(?:$|\\b)$/.test(src)) {
+      src = "\\b(?:" + src + ")\\b";
+    }
     try {
-      return new RegExp(query, caseSensitive ? "g" : "gi");
+      return new RegExp(src, caseSensitive ? "g" : "gi");
     } catch (e) {
       throw new Error("Некорректная регулярка: " + e.message);
     }
@@ -57,9 +102,11 @@ export async function searchInProject(root, query, options = {}) {
     const dot = f.path.lastIndexOf(".");
     const ext = dot >= 0 ? f.path.slice(dot).toLowerCase() : "";
     if (BINARY_EXTENSIONS.has(ext)) continue;
-    scanned++;
     try {
       const content = await readFileInRoot(root, f.path);
+      // Слишком большие файлы пропускаем: regex по ним слишком дорог.
+      if (content.length > SEARCH_MAX_FILE_BYTES) continue;
+      scanned++;
       const lines = content.split("\n");
       for (let i = 0; i < lines.length; i++) {
         pattern.lastIndex = 0;
@@ -97,6 +144,9 @@ export async function replaceInFile(
 
   try {
     const content = await readFileInRoot(root, relPath);
+    if (content.length > SEARCH_MAX_FILE_BYTES) {
+      return { path: relPath, count: 0, error: "Файл больше 2 МБ — замена пропущена" };
+    }
 
     const matches = content.match(pattern);
     const count = matches ? matches.length : 0;
@@ -139,6 +189,8 @@ export async function replaceInProject(root, query, replacement, options = {}) {
 
     try {
       const content = await readFileInRoot(root, f.path);
+      // Слишком большие файлы пропускаем: regex по ним слишком дорог.
+      if (content.length > SEARCH_MAX_FILE_BYTES) continue;
 
       const matches = content.match(pattern);
       if (!matches || matches.length === 0) continue;

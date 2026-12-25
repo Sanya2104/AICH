@@ -90,9 +90,11 @@ export function defineOpenAIModel(spec) {
     priority: 1000,
     cooldownMs: 30_000,
     auth: null,
-    capabilities: { streaming: true, ...(spec.capabilities || {}) },
     ...spec,
   };
+  // ВАЖНО: после spread — capabilities всегда мержится с дефолтом
+  // streaming:true (иначе spec.capabilities затрёт дефолт целиком).
+  base.capabilities = { streaming: true, ...(spec.capabilities || {}) };
   if (!base.buildRequest) {
     base.buildRequest = function ({
       messages,

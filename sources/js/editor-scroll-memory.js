@@ -153,6 +153,9 @@ const EditorScrollMemory = {
       requestAnimationFrame(() =>
         requestAnimationFrame(() => {
           try {
+            // Если вкладка успела смениться — не применяем позицию чужого файла
+            const t = typeof getActiveTab === "function" ? getActiveTab() : null;
+            if (!t || t.path !== tab.path || t.root !== tab.root) return;
             if (typeof isCmActive === "function" && isCmActive()) {
               window.cm.instance.scrollToTopLine(entry.line);
             } else if (typeof codeInput !== "undefined" && codeInput) {

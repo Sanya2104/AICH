@@ -131,7 +131,11 @@
       } else if (t.startsWith(".field")) {
         const m = t.match(/\.field[^(]*?([a-zA-Z_][a-zA-Z0-9_$]*):/);
         const typeMatch = t.match(/:\s*(\S+)/);
-        const accessMatch = t.match(/\.field\s+([^\s]+(?:\s+[^\s]+)*)\s/);
+        // Access — только ключевые слова модификаторов (1–3 токена).
+        // Прежний жадный ([^\s]+(?:\s+[^\s]+)*)\s захватывал имя поля в access.
+        const accessMatch = t.match(
+          /\.field\s+((?:public|private|protected|static|final|transient|synthetic)(?:\s+(?:public|private|protected|static|final|transient|synthetic))*)/,
+        );
         if (m && m[1])
           result.fields.push({
             name: m[1],

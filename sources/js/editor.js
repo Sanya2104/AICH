@@ -265,6 +265,8 @@ async function saveCurrentFile() {
     saveBtn.innerHTML = '<i class="ti ti-check"></i> Сохранено';
     saveBtn.disabled = false;
     setTimeout(() => {
+      // Возвращаем надпись, только если вкладка не сменилась и не стала снова грязной
+      if (getActiveTab() !== tab) return;
       saveBtn.innerHTML = originalText;
       saveBtn.disabled = !tab.isDirty;
     }, 1200);
@@ -276,7 +278,7 @@ async function saveCurrentFile() {
     }
   } catch (e) {
     showAlert("Ошибка: " + (e.message || e));
-    saveBtn.textContent = originalText;
+    saveBtn.innerHTML = originalText;
     saveBtn.disabled = false;
   }
 }

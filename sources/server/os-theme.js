@@ -13,6 +13,10 @@ const execFileAsync = promisify(execFile);
 let cached = null; // "dark" | "light" | null (не определено)
 let pollTimer = null;
 
+// Интервал запасного опроса реестра. reg.exe каждые 3с — лишняя нагрузка;
+// основной канал — нативное событие theme-changed, опрос лишь fallback.
+const OS_THEME_POLL_MS = 15_000;
+
 // Читаем AppsUseLightTheme из реестра. 0 = тёмная тема, 1 = светлая.
 async function readRegistryTheme() {
   try {
@@ -47,7 +51,7 @@ export async function getOsTheme() {
 // Привязка к событию theme-changed окна (вызывается из window.js).
 // При смене темы ОС переспрашивает реестр и пушит новую тему на
 // фронтенд через callback. Также запускает периодический опрос
-// реестра как запасной канал (каждые 3 секунды).
+// реестра как запасной канал (каждые OS_THEME_POLL_MS).
 export function attachThemeWatcher(win, onThemeChanged) {
   if (!win || typeof win.on !== "function") return;
 
@@ -68,10 +72,10 @@ export function attachThemeWatcher(win, onThemeChanged) {
     console.warn("[os-theme] attachThemeWatcher:", e.message);
   }
 
-  // Канал 2: опрос реестра каждые 3 секунды (надёжный fallback).
+  // Канал 2: периодический опрос реестра (надёжный fallback).
   // Срабатывает только если тема реально изменилась.
   if (!pollTimer) {
-    pollTimer = setInterval(notify, 3000);
+    pollTimer = setInterval(notify, OS_THEME_POLL_MS);
   }
 }
 

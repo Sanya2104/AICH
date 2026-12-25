@@ -248,12 +248,17 @@
       );
       if (!ok) return;
       currentRun = null;
+      // Коллбэк вывода очищаем всегда при закрытии — иначе утечка.
+      window._onNpmOutput = null;
       modal.classList.remove("open");
       try {
         window.ipcCall("npm-stop-script").catch(() => {});
       } catch {}
       return;
     }
+    // Закрытие без активного запуска: тоже чистим коллбэк (защита от
+    // устаревшего window._onNpmOutput после предыдущего запуска).
+    window._onNpmOutput = null;
     modal.classList.remove("open");
   }
 

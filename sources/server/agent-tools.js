@@ -29,7 +29,7 @@ import {
   RUN_SHELL_BLOCKED_RE,
 } from "./config.js";
 import { listFiles, resolveInsideRoot, syntaxCheck } from "./fs.js";
-import { decodeShellChunk } from "./shell-output.js";
+import { createShellDecoder } from "./shell-output.js";
 
 // Файл проходит фильтр, если у него «кодовое» расширение
 // или имя входит в список файлов без расширения (LICENSE, Makefile…).
@@ -370,11 +370,30 @@ async function doReadFile(root, toolAction, readFragments) {
   }
 }
 
-function doRecallFile(root, toolAction) {
+async function doRecallFile(root, toolAction) {
   const relPath = toolAction.path;
   if (!relPath) throw new Error("Не указан путь для recall_file");
   const key = _cacheKey(root, relPath);
-  const cached = fileContentCache.get(key);
+  let cached = fileContentCache.get(key);
+  if (cached) {
+    // Свежесть кэша: сверяем mtime/size файла (как в readFileCached).
+    // Если файл изменился вне сессии — перечитываем, а не отдаём старьё.
+    const s = await stat(resolveInsideRoot(root, relPath)).catch(() => null);
+    if (!s || !s.isFile() || s.mtimeMs !== cached.mtimeMs || s.size !== cached.size) {
+      fileContentCache.delete(key);
+      try {
+        const fresh = await readFileCached(root, relPath);
+        cached = { content: fresh.content, mtimeMs: s.mtimeMs, size: s.size };
+      } catch {
+        return {
+          text:
+            `Файл ${relPath} изменился и кэш сброшен, но перечитать его не удалось.\n` +
+            `→ Попробуй read_file: {"action":"read_file","path":"${relPath}"}.`,
+          meta: { action: "recall_file", path: relPath, fromCache: false },
+        };
+      }
+    }
+  }
   if (!cached) {
     return {
       text:
@@ -835,6 +854,11 @@ async function doEditLines(root, toolAction, appRoot, signal) {
   const fullPath = resolveInsideRoot(root, relPath);
   let currentContent;
   try {
+    // Тот же лимит размера, что в doApplyPatch/doReadFile (MAX_READ_BYTES).
+    const s = await stat(fullPath);
+    if (!s.isFile()) throw new Error("Не файл");
+    if (s.size > MAX_READ_BYTES)
+      throw new Error(`Файл слишком большой: ${(s.size / 1024).toFixed(1)} KB`);
     currentContent = await readFile(fullPath, "utf-8");
   } catch (e) {
     if (e.code === "ENOENT") {
@@ -842,7 +866,9 @@ async function doEditLines(root, toolAction, appRoot, signal) {
         `Файл ${relPath} не найден. Для создания нового файла — write_file.`,
       );
     }
-    throw new Error(`Не удалось прочитать ${relPath}: ${e.message}`);
+    throw e instanceof Error && /слишком большой|Не файл/.test(e.message)
+      ? e
+      : new Error(`Не удалось прочитать ${relPath}: ${e.message}`);
   }
 
   // Нормализуем к LF для корректной построчной работы. В конце вернём
@@ -939,7 +965,16 @@ async function doWriteFile(root, toolAction, appRoot, signal) {
   let oldContent = null;
   try {
     oldContent = await readFile(fullPath, "utf-8");
-  } catch {}
+  } catch (e) {
+    // Ловим ТОЛЬКО «файла нет» (ENOENT). Любая другая ошибка чтения
+    // (EACCES и т.п.) пробрасывается — иначе существующий файл был бы
+    // ошибочно помечен как «созданный агентом», и revert_file удалил бы его.
+    if (e.code !== "ENOENT") {
+      throw new Error(
+        `Не удалось прочитать старый ${relPath}: ${e.message}`,
+      );
+    }
+  }
   await mkdir(path.dirname(fullPath), { recursive: true });
   const content = String(toolAction.content ?? "");
 
@@ -1311,14 +1346,25 @@ function doRunShell(root, toolAction, signal) {
       fn();
     };
 
+    // Стриминговые декодеры: многбайтные UTF-8 символы не рвутся на
+    // границах чанков (отдельное состояние на stdout и stderr).
+    const decodeOut = createShellDecoder();
+    const decodeErr = createShellDecoder();
+
+    // Общий суммарный бюджет вывода: stdout и stderr делят его,
+    // иначе stderr мог раздуть результат вдвое от лимита.
     const appendOut = (chunk) => {
       if (stdout.length + stderr.length >= RUN_SHELL_OUTPUT_MAX) {
         truncated = true;
         return;
       }
-      const s = decodeShellChunk(chunk);
-      if (stdout.length + s.length > RUN_SHELL_OUTPUT_MAX) {
-        stdout += s.slice(0, RUN_SHELL_OUTPUT_MAX - stdout.length);
+      const s = decodeOut(chunk);
+      const remaining = Math.max(
+        0,
+        RUN_SHELL_OUTPUT_MAX - stdout.length - stderr.length,
+      );
+      if (s.length > remaining) {
+        stdout += s.slice(0, remaining);
         truncated = true;
       } else {
         stdout += s;
@@ -1329,9 +1375,13 @@ function doRunShell(root, toolAction, signal) {
         truncated = true;
         return;
       }
-      const s = decodeShellChunk(chunk);
-      if (stderr.length + s.length > RUN_SHELL_OUTPUT_MAX) {
-        stderr += s.slice(0, RUN_SHELL_OUTPUT_MAX - stderr.length);
+      const s = decodeErr(chunk);
+      const remaining = Math.max(
+        0,
+        RUN_SHELL_OUTPUT_MAX - stdout.length - stderr.length,
+      );
+      if (s.length > remaining) {
+        stderr += s.slice(0, remaining);
         truncated = true;
       } else {
         stderr += s;
@@ -1341,10 +1391,27 @@ function doRunShell(root, toolAction, signal) {
     proc.stdout?.on("data", appendOut);
     proc.stderr?.on("data", appendErr);
 
-    const timer = setTimeout(() => {
+    // Убийство дерева процессов: proc.kill убивает только cmd.exe,
+    // а дочерние процессы (дети shell'а) остаются живы. На win32 —
+    // taskkill /T /F (паттерн из ipc.js stopJobsWithProc), с fallback.
+    const killProcTree = () => {
       try {
-        proc.kill("SIGKILL");
-      } catch {}
+        if (process.platform === "win32" && proc.pid) {
+          spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], {
+            windowsHide: true,
+          });
+        } else {
+          proc.kill("SIGKILL");
+        }
+      } catch {
+        try {
+          proc.kill("SIGKILL");
+        } catch {}
+      }
+    };
+
+    const timer = setTimeout(() => {
+      killProcTree();
       finish(() =>
         reject(
           new Error(
@@ -1356,9 +1423,7 @@ function doRunShell(root, toolAction, signal) {
     }, RUN_SHELL_TIMEOUT_MS);
 
     const onAbort = () => {
-      try {
-        proc.kill("SIGKILL");
-      } catch {}
+      killProcTree();
       const err = new Error("Отменено пользователем");
       err.isCancelled = true;
       finish(() => reject(err));
@@ -1437,7 +1502,7 @@ export async function agentExecute(
     case "read_file":
       return await doReadFile(root, toolAction, readFragments);
     case "recall_file":
-      return doRecallFile(root, toolAction);
+      return await doRecallFile(root, toolAction);
     case "list_dir":
       return await doListDir(root, toolAction);
     case "find_files":

@@ -676,10 +676,15 @@ function renderLogcatSettingsSection(root) {
 }
 
 // ─── Self-init на загрузке скрипта ───
-try {
-  initLogcat();
-} catch (e) {
-  console.warn("[logcat] init failed:", e);
+// Guard от повторной загрузки entry при reloadPlugin: слушатели элементов
+// секции не должны навешиваться дважды (DOM секции переживает перезагрузку).
+if (!window.__logcatInited) {
+  window.__logcatInited = true;
+  try {
+    initLogcat();
+  } catch (e) {
+    console.warn("[logcat] init failed:", e);
+  }
 }
 
 // ─── Регистрация плагина ───

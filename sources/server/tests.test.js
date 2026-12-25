@@ -100,6 +100,30 @@ test("defineOpenAIModel: capabilities.tools по умолчанию не native"
   assert.notEqual(m.capabilities.tools, "native");
 });
 
+test("defineOpenAIModel: capabilities.streaming=true сохраняется при своих capabilities", () => {
+  // Регресс: spread ...spec не должен затырать дефолт streaming (баг AIAI.BY)
+  const m = defineOpenAIModel({
+    id: "t2",
+    endpoint: "",
+    model: "m",
+    capabilities: { tools: "native" },
+  });
+  assert.equal(m.capabilities.streaming, true);
+  assert.equal(m.capabilities.tools, "native");
+});
+
+test("truncateByChars: при превышении бюджета сохраняется хвост (свежие сообщения)", () => {
+  const msgs = [
+    { role: "user", content: "s".repeat(500) },
+    { role: "user", content: "t".repeat(500) },
+    { role: "user", content: "u".repeat(500) },
+    { role: "user", content: "LAST" },
+  ];
+  const out = truncateByChars(msgs, 1200);
+  const last = out[out.length - 1];
+  assert.equal(last.content, "LAST", "самое свежее сообщение должно сохраняться");
+});
+
 test("AGENT_TOOL_SCHEMAS: все действия агента покрыты схемами", () => {
   const names = AGENT_TOOL_SCHEMAS.map((s) => s.function.name);
   const required = [

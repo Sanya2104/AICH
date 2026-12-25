@@ -5,13 +5,6 @@
 function renderSessionsList() {
   if (!sessionsListEl) return;
   const sessions = loadSessions()
-    .map((s) => {
-      // ensure each session has its own cache object
-      if (!s.cache) {
-        s.cache = {};
-      }
-      return s;
-    })
     .sort((a, b) => b.updatedAt - a.updatedAt);
   sessionsListEl.innerHTML = "";
   if (!sessions.length) {
@@ -67,6 +60,8 @@ async function newChat() {
   currentSessionId = session.id;
   chatHistory.length = 0;
   editingMessageIdx = -1;
+  // Вложения не должны переезжать в новый чат.
+  if (typeof clearDetachedChatFiles === "function") clearDetachedChatFiles();
   renderChat();
   if (sessionNameEl) sessionNameEl.textContent = session.name;
   renderSessionsList();
@@ -85,6 +80,8 @@ function switchSession(id) {
   chatHistory.length = 0;
   for (const m of messages) chatHistory.push(m);
   editingMessageIdx = -1;
+  // Вложения не должны переезжать в другой чат.
+  if (typeof clearDetachedChatFiles === "function") clearDetachedChatFiles();
   renderChat();
   const sessions = loadSessions();
   const s = sessions.find((x) => x.id === id);
@@ -115,6 +112,8 @@ async function deleteSession(id) {
       const messages = loadSessionMessages(currentSessionId);
       chatHistory.length = 0;
       for (const m of messages) chatHistory.push(m);
+      // Вложения не должны переезжать в другую сессию.
+      if (typeof clearDetachedChatFiles === "function") clearDetachedChatFiles();
       renderChat();
       const cur = filtered.find((x) => x.id === currentSessionId);
       if (sessionNameEl) sessionNameEl.textContent = cur ? cur.name : "Чат";
@@ -124,6 +123,7 @@ async function deleteSession(id) {
       currentSessionId = fresh.id;
       chatHistory.length = 0;
       editingMessageIdx = -1;
+      if (typeof clearDetachedChatFiles === "function") clearDetachedChatFiles();
       renderChat();
       if (sessionNameEl) sessionNameEl.textContent = fresh.name;
     }

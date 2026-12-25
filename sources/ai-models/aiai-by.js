@@ -69,9 +69,12 @@ export default defineOpenAIModel({
     );
     const apiKey = String(cfg?.apiKey || "").trim();
     if (!apiKey) return null;
-    const endpoint = /\/v1$/i.test(base)
-      ? `${base}/chat/completions`
-      : `${base}/v1/chat/completions`;
+    // Если пользователь вставил уже полный Chat Completions URL — не дублируем суффикс
+    const endpoint = /\/chat\/completions\/?$/i.test(base)
+      ? base
+      : /\/v1$/i.test(base)
+        ? `${base}/chat/completions`
+        : `${base}/v1/chat/completions`;
     return {
       endpoint,
       auth: `Bearer ${apiKey}`,
