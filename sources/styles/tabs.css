@@ -26,7 +26,8 @@
   min-height: 36px;
   gap: var(--sp-1);
   padding: var(--sp-1) 0 var(--sp-1);
-  scrollbar-width: none;
+  /* scrollbar-width: none УБРАН — по конвенции проекта (main.css) он
+     отключает стили ::-webkit-scrollbar*; скрытие — через webkit-псевдо. */
   -ms-overflow-style: none;
 }
 

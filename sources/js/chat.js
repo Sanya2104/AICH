@@ -75,7 +75,9 @@ function _makeAttachmentChip({ path, isActive, isDetached }) {
 
   const label = document.createElement("span");
   label.className = "chat-attach-label";
-  label.innerHTML = '<i class="ti ti-paperclip"></i> ' + name;
+  // Имя файла экранируем — приходит с диска, XSS через имя невозможно допустить.
+  label.innerHTML =
+    '<i class="ti ti-paperclip"></i> ' + Utils.escapeHtml(name);
   label.title = isDetached
     ? `Файл «${path}» откреплён. Кликните, чтобы прикрепить.`
     : `Файл «${path}» прикреплён. Нажмите × чтобы открепить.`;
@@ -224,9 +226,10 @@ function openAttachFilesPopover() {
     activeBtn.type = "button";
     activeBtn.className = "chat-attach-action";
     const isAttached = !isFileDetachedFromChat(activeFile);
+    // Подпись соответствует СОСТОЯНИЮ: прикреплён → «прикреплён», откреплён → «откреплён».
     activeBtn.innerHTML = isAttached
-      ? '<i class="ti ti-file-text"></i> Активный файл (откреплён)'
-      : '<i class="ti ti-file-text"></i> Активный файл (прикреплён)';
+      ? '<i class="ti ti-file-text"></i> Активный файл (прикреплён)'
+      : '<i class="ti ti-file-text"></i> Активный файл (откреплён)';
     activeBtn.title = activeFile;
     activeBtn.onclick = () => {
       if (isFileDetachedFromChat(activeFile)) attachFileToChat(activeFile);

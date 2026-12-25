@@ -370,7 +370,7 @@ function renderAgentStatusList(providers) {
     name.innerHTML = nameIconMatch
       ? nameIconMatch[1] + " " + Utils.escapeHtml(nameIconMatch[2].trim())
       : Utils.escapeHtml(rawName);
-    name.title = p.name.replace(/<[^>]*>/g, "").trim();
+    name.title = rawName.replace(/<[^>]*>/g, "").trim();
     const badge = document.createElement("span");
     badge.className = "status-badge";
     if (p.isActive) {
@@ -378,7 +378,7 @@ function renderAgentStatusList(providers) {
       badge.textContent = "В работе";
     } else if (!p.available) {
       badge.classList.add("status-cooldown");
-      const sec = Math.ceil(p.cooldownLeftMs / 1000);
+      const sec = Math.ceil((Number(p.cooldownLeftMs) || 0) / 1000);
       badge.textContent = `Кулдаун (${sec}с)`;
     } else {
       switch (p.status) {

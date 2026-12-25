@@ -649,6 +649,19 @@ async function runAgent(task, preferredProvider, resumeState = null, opts = {}) 
           if (waitResult === "timeout") {
             updateAgentLog("⏱ Таймаут ожидания плана — продолжаю автоматически.");
             _agentControl.paused = false;
+            // Снимаем paused-индикатор панели (жёлтая точка) сразу,
+            // не дожидаясь следующего события step.
+            try {
+              if (
+                typeof AGENT_PANEL_STATE === "object" &&
+                AGENT_PANEL_STATE
+              ) {
+                AGENT_PANEL_STATE.paused = false;
+              }
+              if (typeof _renderAgentStatusBar === "function") {
+                _renderAgentStatusBar();
+              }
+            } catch {}
           }
           // Пользователь подтвердил план (или таймаут) → продолжаем выполнение.
           ctx.planApproved = true;

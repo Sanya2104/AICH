@@ -87,13 +87,15 @@ function saveCurrentChat() {
   // Ограничиваем размер сессии (защита от переполнения localStorage).
   if (s.messages.length > MAX_MESSAGES_PER_SESSION) {
     let cut = s.messages.length - MAX_MESSAGES_PER_SESSION;
-    let found = false;
     while (cut < s.messages.length && s.messages[cut].role !== "user") {
       cut++;
-      if (cut < s.messages.length) found = true;
     }
-    // Если user-сообщение не найдено — просто режем хвост, историю не обнуляем
-    s.messages = found ? s.messages.slice(cut) : s.messages.slice(-MAX_MESSAGES_PER_SESSION);
+    // Резать по грани user-сообщения только если оно действительно найдено;
+    // иначе (в хвосте нет user) — просто отрезаем голову, историю не обнуляем.
+    const hasUser = cut < s.messages.length;
+    s.messages = hasUser
+      ? s.messages.slice(cut)
+      : s.messages.slice(-MAX_MESSAGES_PER_SESSION);
   }
   s.updatedAt = Date.now();
   if (!s.name || s.name === "Новый чат") {

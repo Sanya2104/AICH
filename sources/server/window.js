@@ -90,8 +90,14 @@ export async function createApp() {
         headers: { "Content-Type": "text/plain; charset=utf-8" },
       });
     }
-    const firstSegment = decodedPath.split("/")[0];
-    if (firstSegment && APP_PROTOCOL_DENY.has(firstSegment.toLowerCase())) {
+    // Deny-list проверяем по ВСЕМ сегментам пути: запрос вида
+    // sources/../.git/config иначе обходит проверку первого сегмента.
+    const segments = decodedPath.split("/");
+    if (
+      segments.some(
+        (s) => s && APP_PROTOCOL_DENY.has(s.toLowerCase()),
+      )
+    ) {
       return new Response("Forbidden", {
         status: 403,
         headers: { "Content-Type": "text/plain; charset=utf-8" },

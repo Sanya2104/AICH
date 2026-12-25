@@ -436,6 +436,17 @@ export function _trimNativeHistory(history, maxChars) {
       acc += len;
       keepEnd = i + 1;
     }
+    // Если хвост заканчивается на assistant с tool_calls без tool-ответов —
+    // откатываем на сообщение до него (OpenAI требует пару tool_calls+tool).
+    while (
+      keepEnd > 1 &&
+      history[keepEnd - 1] &&
+      history[keepEnd - 1].role === "assistant" &&
+      Array.isArray(history[keepEnd - 1].tool_calls) &&
+      history[keepEnd - 1].tool_calls.length
+    ) {
+      keepEnd--;
+    }
     return [first, ...history.slice(1, keepEnd)];
   }
   return [first, ...history.slice(end)];

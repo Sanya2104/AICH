@@ -82,16 +82,24 @@ export function truncateByChars(messages, maxChars) {
   const nonSystem = messages.filter((m) => m.role !== "system");
   const systemLen = systemMsg ? String(systemMsg.content || "").length : 0;
 
-  // system сохраняется целиком, старые сообщения режутся/дропаются первыми.
+  // system сохраняется целиком; если system сам больше maxChars — режем и его,
+  // иначе oversized system уходит провайдеру как есть (413).
   const SUFFIX = "\n... [обрезано]";
   const MIN_KEEP = 64; // минимальный осмысленный кусок на сообщение
   // Бюджет для не-system сообщений: общий лимит минус system.
-  // Если system сам больше maxChars — available станет отрицательным,
-  // и ветка ниже вернёт только system (обрезав его в hard-cap цикле).
   let available = maxChars - systemLen;
   if (available <= SUFFIX.length + MIN_KEEP) {
-    // Некуда поставить даже одно сообщение — оставляем только system.
-    return systemMsg ? [systemMsg] : [];
+    // Некуда поставить ни одного сообщения — оставляем только system,
+    // при необходимости обрезая его под общий лимит.
+    if (!systemMsg) return [];
+    const s = String(systemMsg.content || "");
+    if (s.length <= maxChars) return [systemMsg];
+    return [
+      {
+        ...systemMsg,
+        content: s.slice(0, Math.max(0, maxChars - SUFFIX.length)) + SUFFIX,
+      },
+    ];
   }
   available -= SUFFIX.length; // резерв под суффиксы обрезки
 
@@ -113,7 +121,8 @@ export function truncateByChars(messages, maxChars) {
   const out = systemMsg ? [systemMsg, ...truncated] : truncated;
 
   // ЖЁСТКИЙ CAP: суммарная длина (с system) не должна превышать maxChars.
-  // Режем СТАРЫЕ сообщения (голову), хвост (свежие сообщения) сохраняем —
+  // Жертвы — СТАРЫЕ сообщения (самое старое режется/дропается первым);
+  // внутри сообщения сохраняется начало, хвост (свежие сообщения) уцелевает —
   // иначе терялся самый актуальный контекст запроса.
   const lenOf = (arr) =>
     arr.reduce((s, m) => s + String(m.content || "").length, 0);
@@ -788,10 +797,34 @@ export async function askAI(
   options = {},
 ) {
   const files = Array.isArray(options.files) ? options.files : null;
-  const { files: _dropFiles, ...cleanOptions } = options;
+  const {
+    files: _dropFiles,
+    messages: _dropMessages,
+    ...cleanOptions
+  } = options;
 
   const tryOnce = async (maxChars) => {
     let userContent = "";
+
+    // История диалога (если передана) — для regenerate/continuation.
+    // Ограничиваем бюджет, чтобы не вытеснить код/файлы из запроса.
+    const history = Array.isArray(options.messages)
+      ? options.messages.filter(
+          (m) => m && (m.role === "user" || m.role === "assistant"),
+        )
+      : [];
+    if (history.length) {
+      let hText = "";
+      const H_BUDGET = Math.min(8000, Math.floor(maxChars / 4));
+      for (let i = history.length - 1; i >= 0; i--) {
+        const line = `${history[i].role === "user" ? "Пользователь" : "Ассистент"}: ${String(history[i].content || "")}`;
+        if (hText.length + line.length > H_BUDGET) break;
+        hText = line + "\n" + hText;
+      }
+      if (hText.trim()) {
+        userContent += `Контекст диалога (для непрерывности):\n${hText.trim()}\n\n`;
+      }
+    }
 
     if (files && files.length) {
       const perFile = Math.max(

@@ -352,11 +352,23 @@ async function sendMessage() {
 
   if (busy) {
     if (agentRunning) {
+      // Вложения к очереди дополнений: чтобы файлы доехали до агента
+      // (drainAgentMessageQueue прильёт их в content).
+      const qFiles =
+        typeof getChatAttachments === "function"
+          ? getChatAttachments()
+              .map((a) => a && a.path)
+              .filter(Boolean)
+          : [];
       const msg = addMessage("user", text, { isQueued: true });
       if (!Array.isArray(window.agentMessageQueue)) {
         window.agentMessageQueue = [];
       }
-      window.agentMessageQueue.push({ text, msgRef: msg });
+      window.agentMessageQueue.push({
+        text,
+        msgRef: msg,
+        files: qFiles.length ? qFiles : undefined,
+      });
       chatInputEl.value = "";
       resizeChatInput();
       return;

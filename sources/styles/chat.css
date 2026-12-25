@@ -1969,7 +1969,8 @@
   max-height: 240px;
   line-height: 1.5;
   overflow-y: auto;
-  scrollbar-width: none;
+  /* scrollbar-width: none УБРАН — по конвенции проекта (main.css) он
+     отключает стили ::-webkit-scrollbar*; скрытие — через webkit-псевдо. */
   -ms-overflow-style: none;
   outline: none;
 }

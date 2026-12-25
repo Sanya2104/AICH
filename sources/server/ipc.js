@@ -480,6 +480,8 @@ registerIpc("ask-ai", async (payload, ctx) => {
           ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
           : null,
         files: Array.isArray(payload.files) ? payload.files : null,
+        // История диалога (messages) — для regenerate/continuation в askAI.
+        messages: Array.isArray(payload.messages) ? payload.messages : null,
       },
     );
   } finally {

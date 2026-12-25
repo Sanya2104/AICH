@@ -119,7 +119,8 @@ function parsePorcelainStatus(porcelain) {
 async function applyNumstat(root, files) {
   let stdout;
   try {
-    stdout = (await gitRun(root, ["diff", "--numstat", "HEAD"])).stdout;
+    // -M: переименования видны в numstat даже при diff.renames=false.
+    stdout = (await gitRun(root, ["diff", "--numstat", "-M", "HEAD"])).stdout;
   } catch {
     return;
   }
@@ -137,10 +138,20 @@ async function applyNumstat(root, files) {
     // Переименования: numstat отдаёт ключ вида "old => new" (или
     // "dir/{old => new}/file"), а porcelain status использует путь НОВОЙ
     // стороны. Маппим статистику и на новый путь, иначе R-файлы остаются
-    // без +/− цифр.
+    // без +/− цифр. Brace-форма: префикс и суффикс {…} склеиваются.
     if (parts[2].includes(" => ")) {
       let newPath = parts[2].slice(parts[2].lastIndexOf(" => ") + 4);
       if (newPath.endsWith("}")) newPath = newPath.slice(0, -1);
+      const braceOpen = parts[2].lastIndexOf("{");
+      if (braceOpen >= 0) {
+        // dir/{old => new}/file → dir/ + new + /file
+        const prefix = parts[2].slice(0, braceOpen);
+        const suffix = parts[2].slice(parts[2].lastIndexOf(" => ") + 4);
+        const suffixPath = suffix.endsWith("}")
+          ? suffix.slice(suffix.indexOf("}") + 1)
+          : "";
+        newPath = prefix + newPath + suffixPath;
+      }
       if (newPath && !map[newPath]) map[newPath] = stats;
     }
   }

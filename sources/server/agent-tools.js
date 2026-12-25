@@ -1397,8 +1397,14 @@ function doRunShell(root, toolAction, signal) {
     const killProcTree = () => {
       try {
         if (process.platform === "win32" && proc.pid) {
-          spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], {
+          const tk = spawn("taskkill", ["/pid", String(proc.pid), "/T", "/F"], {
             windowsHide: true,
+          });
+          // Асинхронный "error" (ENOENT и т.п.) без слушателя уронил бы процесс.
+          tk.on("error", () => {
+            try {
+              proc.kill("SIGKILL");
+            } catch {}
           });
         } else {
           proc.kill("SIGKILL");
@@ -1435,6 +1441,34 @@ function doRunShell(root, toolAction, signal) {
     });
 
     proc.on("close", (code) => {
+      // Добиваем хвосты декодеров: если процесс завершился на середине
+      // многбайтной UTF-8-последовательности, до 3 байта могли остаться.
+      const tailOut = decodeOut(Buffer.alloc(0));
+      if (tailOut) {
+        const rem = Math.max(
+          0,
+          RUN_SHELL_OUTPUT_MAX - stdout.length - stderr.length,
+        );
+        if (tailOut.length > rem) {
+          stdout += tailOut.slice(0, rem);
+          truncated = true;
+        } else {
+          stdout += tailOut;
+        }
+      }
+      const tailErr = decodeErr(Buffer.alloc(0));
+      if (tailErr) {
+        const rem = Math.max(
+          0,
+          RUN_SHELL_OUTPUT_MAX - stdout.length - stderr.length,
+        );
+        if (tailErr.length > rem) {
+          stderr += tailErr.slice(0, rem);
+          truncated = true;
+        } else {
+          stderr += tailErr;
+        }
+      }
       finish(() => {
         const head = `Команда: ${command}\nКод выхода: ${code ?? "?"}`;
         let body = "";

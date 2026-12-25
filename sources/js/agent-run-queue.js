@@ -22,9 +22,16 @@ function drainAgentMessageQueue(ctx) {
   }
   let count = 0;
   for (const q of window.agentMessageQueue) {
+    let body = `📨 ДОПОЛНЕНИЕ ОТ ПОЛЬЗОВАТЕЛЯ (получено во время твоей работы; учти в своих дальнейших действиях и планах):\n${q.text}`;
+    // Вложения к дополнению (если были): агент прочитает их через read_file.
+    if (Array.isArray(q.files) && q.files.length) {
+      body +=
+        "\n\nПрикреплённые файлы (прочитай через read_file, если нужны для задачи):\n" +
+        q.files.join("\n");
+    }
     ctx.history.push({
       role: "user",
-      content: `📨 ДОПОЛНЕНИЕ ОТ ПОЛЬЗОВАТЕЛЯ (получено во время твоей работы; учти в своих дальнейших действиях и планах):\n${q.text}`,
+      content: body,
     });
     if (q.msgRef) {
       q.msgRef.isQueued = false;
