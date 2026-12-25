@@ -44,6 +44,7 @@ import {
   agentRevertTurn,
 } from "./agent.js";
 import { analyzeProject, analyzeProjectFull } from "./analysis.js";
+import { serverLog } from "./server-log.js";
 import {
   ensurePluginsLoaded,
   listPluginManifests,
@@ -252,19 +253,67 @@ function registerIpc(action, fn) {
 }
 
 // Серверный reasoning-gate: при thinking=false не пересылаем reasoningDelta клиенту.
+//
+// Буферизация дельт: при thinking-стриме чанков тысячи, а каждый
+// progress() — это нативный webview.evaluateScript. На финальном ответе
+// анализа с размышлением это забивало event loop сервера и WebView —
+// запрос формально шёл, но UI «подвисал» и ответ не доходил. Копим
+// дельты и отправляем пачкой раз в STREAM_FLUSH_MS; хвост гарантированно
+// сбрасывается через .flush() после завершения запроса.
+const STREAM_FLUSH_MS = 120;
 function makeStreamOnDelta(progress, thinking) {
-  return (delta) => {
-    if (!delta) return;
-    if (
-      !thinking &&
-      Object.prototype.hasOwnProperty.call(delta, "reasoningDelta")
-    ) {
-      if (delta.contentDelta === undefined) return;
-      progress("stream", { contentDelta: delta.contentDelta });
+  let accContent = "";
+  let accReasoning = "";
+  let timer = null;
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    const content = accContent;
+    const reasoning = accReasoning;
+    accContent = "";
+    accReasoning = "";
+    if (!content && !reasoning) return;
+    const delta = {};
+    if (content) delta.contentDelta = content;
+    // reasoning-gate: без thinking не отдаём размышления клиенту.
+    if (reasoning && thinking) delta.reasoningDelta = reasoning;
+    if (!delta.contentDelta && !delta.reasoningDelta) return;
+    try {
+      progress("stream", delta);
+    } catch {}
+  };
+  const schedule = () => {
+    if (timer) return;
+    timer = setTimeout(flush, STREAM_FLUSH_MS);
+  };
+  const fn = (delta, meta) => {
+    // meta-вызов из tryProviderStream (finishReason/model): сначала
+    // сбрасываем накопленное, чтобы порядок дельт не сбивался.
+    if (meta) {
+      flush();
       return;
     }
-    progress("stream", delta);
+    if (!delta) return;
+    if (delta.reset) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      accContent = "";
+      accReasoning = "";
+      try {
+        progress("stream", { reset: true });
+      } catch {}
+      return;
+    }
+    if (delta.contentDelta) accContent += delta.contentDelta;
+    if (delta.reasoningDelta) accReasoning += delta.reasoningDelta;
+    schedule();
   };
+  fn.flush = flush;
+  return fn;
 }
 
 registerIpc("plugins-list", async () => {
@@ -470,13 +519,14 @@ registerIpc("restart-app", async (_payload, ctx) => {
 registerIpc("ask-ai", async (payload, ctx) => {
   const job = { controller: new AbortController(), kind: "ask" };
   activeJobs.set(ctx.id, job);
+  let rawOnDelta = null;
   try {
     const stream = !!payload.stream;
     // onDelta с перехватом finish_reason=length: стриминговый путь
     // callAIWithFallback не отдаёт finishReason в результате, поэтому
     // сигнал «оборвано» ловится здесь по обёртке дельты.
     let sawLength = false;
-    const rawOnDelta = stream
+    rawOnDelta = stream
       ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
       : null;
     const onDelta = rawOnDelta
@@ -488,7 +538,7 @@ registerIpc("ask-ai", async (payload, ctx) => {
               ctx.progress("truncated", {});
             } catch {}
           }
-          rawOnDelta(delta);
+          rawOnDelta(delta, meta);
         }
       : null;
     return await askAI(
@@ -509,6 +559,9 @@ registerIpc("ask-ai", async (payload, ctx) => {
       },
     );
   } finally {
+    try {
+      if (rawOnDelta && typeof rawOnDelta.flush === "function") rawOnDelta.flush();
+    } catch {}
     activeJobs.delete(ctx.id);
   }
 });
@@ -516,9 +569,18 @@ registerIpc("ask-ai", async (payload, ctx) => {
 registerIpc("analyze-project", async (payload, ctx) => {
   const job = { controller: new AbortController(), kind: "analysis" };
   activeJobs.set(ctx.id, job);
+  let streamOnDelta = null;
+  const t0 = Date.now();
+  serverLog(
+    ctx.appRoot,
+    `analyze-project start id=${ctx.id} thinking=${!!payload.thinking} root=${payload.root}`,
+  );
   try {
     const stream = !!payload.stream;
-    return await analyzeProject(
+    streamOnDelta = stream
+      ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
+      : null;
+    const result = await analyzeProject(
       payload.root,
       payload.prompt,
       ctx.progress,
@@ -529,12 +591,21 @@ registerIpc("analyze-project", async (payload, ctx) => {
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
         stream,
-        onDelta: stream
-          ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
-          : null,
+        onDelta: streamOnDelta,
       },
     );
+    serverLog(
+      ctx.appRoot,
+      `analyze-project done id=${ctx.id} ms=${Date.now() - t0} ` +
+        `answerChars=${String(result && result.answer ? result.answer.length : 0)} ` +
+        `reasoningChars=${String(result && result.reasoning ? result.reasoning.length : 0)}`,
+    );
+    return result;
   } finally {
+    try {
+      if (streamOnDelta && typeof streamOnDelta.flush === "function")
+        streamOnDelta.flush();
+    } catch {}
     activeJobs.delete(ctx.id);
   }
 });
@@ -542,9 +613,18 @@ registerIpc("analyze-project", async (payload, ctx) => {
 registerIpc("analyze-project-full", async (payload, ctx) => {
   const job = { controller: new AbortController(), kind: "analysis" };
   activeJobs.set(ctx.id, job);
+  let streamOnDelta = null;
+  const t0 = Date.now();
+  serverLog(
+    ctx.appRoot,
+    `analyze-project-full start id=${ctx.id} thinking=${!!payload.thinking} root=${payload.root}`,
+  );
   try {
     const stream = !!payload.stream;
-    return await analyzeProjectFull(
+    streamOnDelta = stream
+      ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
+      : null;
+    const result = await analyzeProjectFull(
       payload.root,
       payload.prompt,
       ctx.progress,
@@ -555,12 +635,22 @@ registerIpc("analyze-project-full", async (payload, ctx) => {
         disabledProviders: payload.disabledProviders || [],
         providerConfigs: payload.providerConfigs || null,
         stream,
-        onDelta: stream
-          ? makeStreamOnDelta(ctx.progress, !!payload.thinking)
-          : null,
+        onDelta: streamOnDelta,
       },
     );
+    serverLog(
+      ctx.appRoot,
+      `analyze-project-full done id=${ctx.id} ms=${Date.now() - t0} ` +
+        `answerChars=${String(result && result.answer ? result.answer.length : 0)} ` +
+        `reasoningChars=${String(result && result.reasoning ? result.reasoning.length : 0)} ` +
+        `filesProcessed=${result && result.filesProcessed}`,
+    );
+    return result;
   } finally {
+    try {
+      if (streamOnDelta && typeof streamOnDelta.flush === "function")
+        streamOnDelta.flush();
+    } catch {}
     activeJobs.delete(ctx.id);
   }
 });
@@ -770,12 +860,32 @@ async function processIpcMessage(req, webview, appRoot) {
   const reply = (ok, data) => {
     if (replied) return;
     replied = true;
+    let json = "null";
     try {
-      webview.evaluateScript(
-        `window.onIpcResponse && window.onIpcResponse(${id}, ${ok}, ${JSON.stringify(data ?? null)})`,
-      );
+      json = JSON.stringify(data ?? null);
     } catch (e) {
-      console.error("[IPC] reply failed:", e.message);
+      serverLog(appRoot, `[IPC] reply stringify failed action=${action}: ${e.message}`);
+      json = JSON.stringify(`Не удалось сериализовать ответ: ${e.message}`);
+      ok = false;
+    }
+    const script = `window.onIpcResponse && window.onIpcResponse(${id}, ${ok}, ${json})`;
+    try {
+      webview.evaluateScript(script);
+    } catch (e) {
+      // Раньше ошибка тут только логировалась — клиент оставался ждать
+      // ответ вечно. Пишем в диагностический лог и отправляем хотя бы
+      // признак ошибки, чтобы UI не подвисал.
+      serverLog(
+        appRoot,
+        `[IPC] reply failed action=${action} id=${id} bytes=${script.length} err=${e.message}`,
+      );
+      try {
+        webview.evaluateScript(
+          `window.onIpcResponse && window.onIpcResponse(${id}, false, ${JSON.stringify(
+            "Не удалось передать ответ в интерфейс. См. .data/aich-server.log",
+          )})`,
+        );
+      } catch {}
     }
   };
   const progress = (phase, msg) => {
@@ -812,6 +922,10 @@ async function processIpcMessage(req, webview, appRoot) {
       reply(true, result);
     }
   } catch (e) {
+    serverLog(
+      appRoot,
+      `[IPC] handler error action=${action}: ${String(e && e.message ? e.message : e)}`,
+    );
     reply(false, String(e.message || e));
   } finally {
     activeIpcCount--;

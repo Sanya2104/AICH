@@ -21,9 +21,12 @@ window.ipcCall = (action, payload = {}, opts = {}) =>
     // Idle-таймаут: любой прогресс по этому вызову сбрасывает таймер.
     // Иначе абсолютный лимит убивал длинные стримы (>2 мин) и полный
     // анализ, хотя сервер жив и работает.
+    // ВАЖНО: таймер создаётся ВСЕГДА (в т.ч. первый раз). Раньше здесь
+    // стоял ранний `if (!timerId) return;` — из-за него первичный таймер
+    // никогда не ставился, restartTimer был no-op, и ipcCall висел
+    // вечно, если сервер не ответил (анализ «подвисал» без ошибки).
     const restartTimer = () => {
-      if (!timerId) return;
-      clearTimeout(timerId);
+      if (timerId) clearTimeout(timerId);
       timerId = setTimeout(() => {
         cleanup();
         resolve({ ok: false, data: `IPC тайм-аут (${timeoutMs}мс без прогресса)` });
@@ -38,6 +41,9 @@ window.ipcCall = (action, payload = {}, opts = {}) =>
         timeout: timerId,
         cleanup,
         restartTimer,
+        // cancelable: ожидание, которое разрывается кнопкой «Стоп»
+        // (чатовые запросы: ask / analyze). Plugin-вызовы не помечаем.
+        cancelable: !!(opts && opts.cancelable),
         onProgress:
           typeof opts.onProgress === "function" ? opts.onProgress : null,
       });
@@ -60,6 +66,33 @@ window.onIpcResponse = (id, ok, data) => {
     }
     item.resolve({ ok, data });
   }
+};
+
+// Локальная отмена чатовых ожиданий («Стоп»). Серверный abort уходит
+// отдельным cancel-job, но если сервер не ответил (завис/упал) — клиент
+// ждал бы вечно. Этот вызов разрывает ТОЛЬКО cancelable-ожидания
+// (ask / analyze), не трогая plugin-задачи (terminal, logcat, …).
+window.ipcAbortPending = () => {
+  let n = 0;
+  for (const [id, item] of Array.from(pending.entries())) {
+    if (!item || !item.cancelable) continue;
+    try {
+      if (typeof item.cleanup === "function") item.cleanup();
+      else {
+        clearTimeout(item.timeout);
+        pending.delete(id);
+      }
+    } catch {}
+    n++;
+    try {
+      item.resolve({
+        ok: false,
+        data: "ОТМЕНЕНО пользователем",
+        __cancelled: true,
+      });
+    } catch {}
+  }
+  return n;
 };
 
 window.onIpcProgress = (id, phase, msg) => {

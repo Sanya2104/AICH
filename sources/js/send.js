@@ -174,6 +174,14 @@ async function runChatRequest(opts) {
     scheduleUpdate();
   };
 
+  // Таймеры ответа объявлены ВНЕ блока try: `let` внутри try не виден в
+  // finally (отдельная область видимости) → ReferenceError в самом конце
+  // каждого запроса, до setBusy(false). Из-за этого busy залипал, ответ
+  // не подставлялся в сообщение, а «Стоп» выглядел неработающим.
+  let timeoutTimer = null;
+  let timeoutPoll = null; // poll-интервал: чистится и в finally (иначе течёт вечно)
+  let timedOut = false;
+
   try {
     const common = buildAIPayload({ preferredProvider, thinking });
 
@@ -185,9 +193,6 @@ async function runChatRequest(opts) {
     // Полный анализ идёт минутами: жёсткий 60-сек таймер убивал его раньше.
     const timeoutBaseMs = getModeTimeoutMs(mode);
     let timeoutMs = timeoutBaseMs;
-    let timeoutTimer = null;
-    let timeoutPoll = null; // poll-интервал: чистится и в finally (иначе течёт вечно)
-    let timedOut = false;
     const restartTimeout = () => {
       if (timeoutTimer) clearTimeout(timeoutTimer);
       timeoutTimer = setTimeout(() => {
@@ -231,6 +236,9 @@ async function runChatRequest(opts) {
           // Тайм-аут режима (idle-с сбросом на прогресс): без него
           // дефолтные 120 с core-ipc убивали длинные стримы и анализ.
           timeout: timeoutBaseMs,
+          // «Стоп» разрывает это ожидание локально (ipcAbortPending),
+          // не дожидаясь ответа сервера.
+          cancelable: true,
           onProgress: (phase, msg) => {
             // Любой прогресс = сервер жив: сбрасываем idle-таймер
             // (включая stream-дельты — они тоже прогресс).
@@ -295,6 +303,8 @@ async function runChatRequest(opts) {
           },
           {
             timeout: timeoutBaseMs,
+            // «Стоп» разрывает это ожидание локально (ipcAbortPending).
+            cancelable: true,
             onProgress: (phase, msg) => {
               // Любой прогресс = сервер жив: сбрасываем idle-таймер
               // (включая stream-дельты — они тоже прогресс).
@@ -343,6 +353,20 @@ async function runChatRequest(opts) {
   if (!res.ok) {
     const errMsg = String(res.data);
     const isCancelled = /отменено/i.test(errMsg);
+    // Тайм-аут IPC приходит как resolve({ok:false}), а не reject — в catch
+    // выше он не попадает. Гасим серверную задачу, иначе анализ продолжает
+    // жечь токены после того, как пользователь уже увидел ошибку.
+    if (!isCancelled && /IPC тайм-аут/i.test(errMsg)) {
+      try {
+        window.ipcCall("cancel-job", {
+          kinds: mode === "ask" ? ["ask"] : ["analysis"],
+        }).catch(() => {});
+      } catch {}
+    }
+    // Частичный результат (текст, уже стримившийся до отмены/таймаута)
+    // сохраняем — кнопки «Копировать» и «Продолжить» у ошибочного сообщения
+    // будут работать с ним, а не с пустотой.
+    const partialText = String(assistantMsg.content || "").trim();
     chatHistory[idx] = {
       role: "assistant",
       content: isCancelled ? "Отменено." : "Не удалось:\n" + errMsg,
@@ -350,6 +374,9 @@ async function runChatRequest(opts) {
       timestamp: Date.now(),
       progressLog: assistantMsg.progressLog,
       savedContext,
+      ...(partialText
+        ? { partialResult: partialText, partialReasoning: String(assistantMsg.reasoning || "") }
+        : {}),
     };
   } else if (mode === "ask") {
     const { content, reasoning, provider, providerName, model } = res.data;

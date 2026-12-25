@@ -358,7 +358,25 @@ async function cancelAnalysis() {
   try {
     if (typeof window.stopAgent === "function") window.stopAgent();
   } catch {}
+  // 1) Локально разрываем ожидание чатового запроса. Без этого, если
+  // сервер не ответил (завис/упал/потерял ответ), UI оставался в busy
+  // навсегда — «Стоп» выглядел как неработающая кнопка.
+  let aborted = 0;
+  try {
+    if (typeof window.ipcAbortPending === "function") {
+      aborted = window.ipcAbortPending();
+    }
+  } catch {}
+  // 2) Серверную задачу тоже гасим (иначе жжёт токены дальше).
   window.ipcCall("cancel-job", { kinds: ["analysis", "ask"] }).catch(() => {});
+  if (aborted > 0) {
+    // Ждём, пока finally отправки снимет busy, и восстанавливаем кнопку.
+    setTimeout(() => {
+      if (cancelBtn.disabled) cancelBtn.disabled = false;
+      if (busy) projectProgressEl.textContent = "Отмена отправлена — ожидание…";
+    }, 1500);
+    return;
+  }
   setTimeout(() => {
     if (busy) {
       cancelBtn.disabled = false;

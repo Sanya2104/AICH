@@ -806,13 +806,52 @@ function renderMessage(msg, idx) {
     el.appendChild(actions);
   }
 
-  if (
-    msg.role === "assistant" &&
-    !msg.isPending &&
-    !msg.isError &&
-    !msg.isSummary &&
-    idx >= 0
-  ) {
+  if (msg.role === "assistant" && !msg.isPending && !msg.isSummary && idx >= 0) {
+    // Кнопки для ошибочных сообщений: если частичный результат стрима
+    // сохранился (отмена/таймаут), даём «Копировать» и «Продолжить».
+    if (msg.isError) {
+      const hasPartial =
+        typeof msg.partialResult === "string" && msg.partialResult.length > 0;
+      const ctxMode = msg.savedContext && msg.savedContext.mode;
+      const canContinue = hasPartial || ctxMode === "analyze-project" || ctxMode === "analyze-project-full";
+      if (hasPartial || canContinue) {
+        const actions = document.createElement("div");
+        actions.className = "msg-actions msg-actions-top";
+
+        if (hasPartial) {
+          const copyBtn = document.createElement("button");
+          copyBtn.className = "msg-action-btn";
+          copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать';
+          copyBtn.title = "Скопировать частичный результат в буфер обмена";
+          copyBtn.onclick = async () => {
+            try {
+              await navigator.clipboard.writeText(msg.partialResult);
+              copyBtn.innerHTML = '<i class="ti ti-check"></i>';
+              setTimeout(() => (copyBtn.innerHTML = '<i class="ti ti-clipboard"></i> Копировать'), 1200);
+            } catch {}
+          };
+          actions.appendChild(copyBtn);
+        }
+
+        if (canContinue) {
+          const contBtn = document.createElement("button");
+          contBtn.className = "msg-action-btn";
+          contBtn.innerHTML = '<i class="ti ti-player-play"></i> Продолжить';
+          contBtn.title =
+            ctxMode === "agent"
+              ? "Продолжить задачу агента"
+              : ctxMode && ctxMode.startsWith("analyze")
+                ? "Перезапустить анализ (частичные находки будут учтены)"
+                : "Продолжить ответ";
+          contBtn.onclick = () => continueMessage(idx);
+          actions.appendChild(contBtn);
+        }
+
+        el.appendChild(actions);
+      }
+      return el;
+    }
+
     const actions = document.createElement("div");
     actions.className = "msg-actions msg-actions-top";
 
@@ -836,7 +875,7 @@ function renderMessage(msg, idx) {
 
     const contBtn = document.createElement("button");
     contBtn.className = "msg-action-btn";
-    contBtn.textContent = "⏵ Продолжить";
+    contBtn.innerHTML = '<i class="ti ti-player-play"></i> Продолжить';
     contBtn.onclick = () => continueMessage(idx);
     actions.appendChild(contBtn);
 

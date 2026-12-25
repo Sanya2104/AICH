@@ -839,12 +839,30 @@
   border-collapse: collapse;
   margin: var(--sp-3) 0;
   font-size: 13px;
+  /* Таблица НЕ должна вылезать за ширину сообщения и вызывать
+     горизонтальный скролл. table-layout: fixed + width 100% = колонки
+     делят ширину контейнера поровну; длинные inline-code/пути переносятся
+     (см. td/th ниже) вместо раздувания столбцов. */
+  display: table;
+  table-layout: fixed;
+  width: 100%;
+  max-width: 100%;
 }
 .chat-message.assistant .content th,
 .chat-message.assistant .content td {
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--border);
   text-align: left;
+  /* Длинные токены (пути, код) переносятся вместо расширения колонки */
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+/* Inline-code внутри таблицы: иначе white-space:nowrap выталкивает
+   таблицу за границы — разрешаем перенос только здесь. */
+.chat-message.assistant .content table .inline-code {
+  white-space: normal;
+  word-break: break-all;
 }
 .chat-message.assistant .content th {
   background: var(--bg-raised);

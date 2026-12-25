@@ -165,6 +165,72 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-26] **Таблицы в ответе чата не вылезают за границы / без
+  горизонтального скролла** (`sources/styles/chat.css`, `.chat-message.assistant
+  .content table`). Причина: у `.inline-code` стоит `white-space: nowrap`, поэтому
+  длинные кодовые вставки (`>20.0.0`, пути `sources/plugins/...`) раздували колонки
+  и таблица шире `.chat-message` (`max-width:92%`) → горизонтальный скролл.
+  Фикс: `table-layout: fixed; width:100%; max-width:100%` (колонки делят ширину
+  контейнера) + `td/th { word-break: break-word; overflow-wrap: anywhere;
+  vertical-align: top }` + переопределение `.content table .inline-code {
+  white-space: normal; word-break: break-all }` (снимает nowrap только в таблицах,
+  вне таблиц inline-code по-прежнему nowrap). Проверка: `npm run check` 12/12.
+  **Урок:** `table-layout:fixed` требует `overflow-wrap:anywhere` на ячейках —
+  иначе длинный nowrap-контент переполняет ячейку вместо переноса.
+
+- [2026-12-26] **Кнопки «Копировать» и «Продолжить» для прерванных ответов**
+  (отмена/таймаут анализа и ask). Что сделано:
+  - `send.js`: при `!res.ok` в сообщение кладутся `partialResult` (частичный
+    стримившийся текст) и `partialReasoning` — раньше частичный контент
+    терялся вместе с сообщением.
+  - `chat-render.js`: блок действийassistant'а больше не исключает `isError`;
+    для ошибочных сообщений с `partialResult` или analyze-контекстом рисуются
+    «Копировать» (копирует `partialResult`) и «⏵ Продолжить».
+  - `chat-actions.js continueMessage()`: для `analyze-project*` — перезапуск
+    через `runChatRequest` с исходным prompt + припиской «предыдущий запуск
+    прерван, частично собрано: …» (обрезка 6000 симв.); для ошибочного ask без
+    savedContext (старые сессии) — продолжение по последним 4000 символам
+    частичного текста через `sendCustomMessage`.
+  - Проверки: `node --check` OK, `npm test` 41/41, `npm run check` 12/12.
+
+- [2026-12-26] **КОРЕНЬ «анализ подвисает, Стоп не работает»: `ReferenceError` в
+  `finally` чата** (`sources/js/send.js`). `timeoutTimer` / `timeoutPoll` / `timedOut`
+  были объявлены через `let` **внутри блока `try`**, а использовались в `finally` —
+  у `let` своя область видимости блока, поэтому в `finally` их не было → исключение
+  в самом конце КАЖДОГО запроса, до `setBusy(false)`. Итог: `busy` залипал `true`,
+  ответ никогда не подставлялся в сообщение (оставалось «Выполняется…» / «Думаю… Ns»),
+  а кнопка «Стоп» срабатывала «в никуда». **Исправление:** три объявления перенесены
+  НАД `try`. Проверено: остальные `finally` в проекте (`agent-run.js`, `chat-actions.js`,
+  `shortcuts.js`, `boot.js`, `selftest.js`, `plugin-registry.js`, `ipc.js`) используют
+  переменные из внешней области — таких багов больше нет.
+  **ПРАВИЛО:** в `try/catch/finally` каждый блок — отдельная область видимости для
+  `let`/`const`; всё, что читается в `finally`, объявляется ДО `try`.
+  См. также ниже — сопутствующие правки IPC-транкта.
+
+- [2026-12-26] **Анализ («Быстрый»/«Полный») подвисал, кнопка «Стоп» не срабатывала** —
+  исправлены четыре дефекта в тракте IPC:
+  - `core-ipc.js`: `restartTimer()` начинался с `if (!timerId) return;` → **первичный
+    таймер ipcCall никогда не создавался**, сброс по прогрессу был no-op. Итог: если
+    сервер не отвечал, UI висел в `busy` бессрочно (никакого «IPC тайм-аут»).
+    Убран ранний выход — таймер ставится всегда.
+  - `core-ipc.js`: новый `window.ipcAbortPending()` — разрывает только `cancelable`
+    ожидания (ask/analyze, помечаются в `send.js` и `chat-actions.js` через
+    `cancelable: true`), plugin-задачи не трогает. `chat.js cancelAnalysis()` вызывает
+    её ПЕРЕД `cancel-job` — раньше «Стоп» зависел от ответа сервера и при зависшем
+    сервере ничего не делал.
+  - `ipc.js makeStreamOnDelta()`: буферизация stream-дельт (пачка раз в 120 мс,
+    `.flush()` в `finally` хендлеров). Раньше каждый чанк thinking-стрима = отдельный
+    нативный `webview.evaluateScript`; на финальном ответе анализа с размышлением это
+    забивало event loop и WebView.
+  - `ipc.js reply()`: ошибка `evaluateScript`/`JSON.stringify` больше не теряется
+    молча — пишется в лог и клиенту отправляется заглушка-ошибка (раньше ответ просто
+    пропадал и UI ждал вечно). Плюс `send.js`: при `IPC тайм-аут` (resolve, не reject)
+    теперь тоже вызывается `cancel-job` — иначе сервер жёг токены после ошибки.
+  - **Диагностика**: новый `sources/server/server-log.js` → `.data/aich-server.log`
+    (старт/итог `analyze-project*` с размерами answer/reasoning, сбои reply, ошибки
+    хендлеров). Если анализ снова подвиснет — смотреть этот файл.
+  - Проверки: `node --check` OK, `npm test` 41/41, `npm run check` 12/12.
+
 - [2026-12-25] **Кнопка «Закрыть план» (✕) в хедере панели**:
   `agent-ui.js` — новый `.agent-plan-close` рядом со шевроном; логика
   доступности `turnIdle = !active && !planAwaitingApproval`: ✕ активен

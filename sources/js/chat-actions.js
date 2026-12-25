@@ -232,7 +232,12 @@ async function regenerateMessage(idx) {
     // История и режимозависимый тайм-аут — общие с runChatRequest
     // (иначе analyze-project-full получал дефолтные 120 с IPC и умирал).
     const historyMessages = buildHistoryMessages();
-    const ipcOpts = { onProgress, timeout: getModeTimeoutMs(mode) };
+    const ipcOpts = {
+      timeout: getModeTimeoutMs(mode),
+      // «Стоп» разрывает это ожидание локально (ipcAbortPending).
+      cancelable: true,
+      onProgress,
+    };
     const payload = buildAIPayload({
       preferredProvider: ctx.preferredProvider,
       thinking: ctx.thinking,
@@ -330,6 +335,43 @@ async function continueMessage(idx) {
   const msg = chatHistory[idx];
   if (!msg || msg.role !== "assistant") return;
   const ctx = msg.savedContext;
+
+  // Продолжение анализа после отмены/таймаута: перезапускаем исходный
+  // analyze-запрос (кнопка «Повторить» делает то же, но здесь акцент на
+  // частичных данных — они сохраняются в partialResult и подставляются
+  // в промпт как «уже собрано»).
+  if (ctx && (ctx.mode === "analyze-project" || ctx.mode === "analyze-project-full")) {
+    const partial = String(msg.partialResult || "").trim();
+    let prompt = String(ctx.prompt || "");
+    if (partial) {
+      prompt +=
+        "\n\nВНИМАНИЕ: предыдущий запуск был прерван. Уже собранный частично " +
+        "текст (его можно использовать, но НЕ повторять дословно):\n" +
+        partial.slice(0, 6000);
+    }
+    await runChatRequest({
+      mode: ctx.mode,
+      prompt,
+      root: ctx.root || currentRoot,
+      thinking: ctx.thinking,
+      preferredProvider: ctx.preferredProvider,
+      userLabel: "⏵ Продолжить анализ" + (partial ? " (с учётом частичных данных)" : ""),
+    });
+    return;
+  }
+
+  // Ошибочное ask-сообщение без savedContext (старые сессии): пробуем
+  // продолжить хотя бы частичным текстом.
+  if (msg.isError && !ctx) {
+    const partial = String(msg.partialResult || "").trim();
+    if (!partial) return;
+    const continuePrompt =
+      "Продолжи прерванный ответ. Не повторяй написанное. Начни сразу с середины мысли.\n\nУже написанное:\n" +
+      partial.slice(-4000);
+    addMessage("user", "[Продолжить]");
+    await sendCustomMessage(continuePrompt, "", "", { silentUser: true });
+    return;
+  }
 
   if (ctx && ctx.mode === "agent") {
     let state = null;

@@ -244,7 +244,7 @@ async function restoreSession() {
       if (resume && String(resume.task || "").trim()) {
         addMessage(
           "assistant",
-          "⏸ Обнаружен прерванный ход агента. Нажмите Enter / «Продолжить», чтобы возобновить задачу.",
+          '<i class="ti ti-player-pause"></i> Обнаружен прерванный ход агента. Нажмите Enter / «Продолжить», чтобы возобновить задачу.',
           { isError: false },
         );
         chatInputEl.value = "продолжи";
