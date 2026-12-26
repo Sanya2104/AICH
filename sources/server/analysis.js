@@ -16,6 +16,8 @@ import {
   FULL_ANALYSIS_FINDING_MAX_CHARS,
   FULL_ANALYSIS_MAX_REDUCE_CHARS,
   FULL_ANALYSIS_CONCURRENCY,
+  FULL_ANALYSIS_BATCH_MAX_TOKENS,
+  FULL_ANALYSIS_FINAL_MAX_TOKENS,
   SYSTEM_PROMPT,
 } from "./config.js";
 import { callAI } from "./ai.js";
@@ -260,8 +262,21 @@ async function mapBatch(
       disabledProviders: options.disabledProviders,
       providerConfigs: options.providerConfigs,
       operation: "analyze-project-full",
+      // При think=on модель тратит БЮДЖЕТ max_tokens на размышление:
+      // дефолтные 8192 кончались до ответа (finish_reason=length,
+      // responseChars=0 — находки пачки терялись молча). Поднимаем лимит
+      // для операции анализа и явно помечаем её как «структурную» ниже.
+      max_tokens: FULL_ANALYSIS_BATCH_MAX_TOKENS,
     });
     const trimmed = (r.content || "").trim();
+    // finishReason доступен из callAI в meta; если ответ обрезан по лимиту
+    // и находок нет — помечаем пачку как «не обработана» (не молчим).
+    if (!trimmed && r.finishReason === "length") {
+      return {
+        findings: `(пачка не обработана: ответ обрезан по лимиту токенов)`,
+        filesRead: [],
+      };
+    }
     if (/^NOTHING$/i.test(trimmed)) return { findings: "", filesRead };
     return {
       findings: trimmed.slice(0, FULL_ANALYSIS_FINDING_MAX_CHARS),
@@ -424,7 +439,9 @@ export async function analyzeProjectFull(
       preferredProvider,
       {
         thinking,
-        max_tokens: 4096,
+        // Финальный ответ с размышлением: те же 8192 дефолта кончались
+        // reasoning'ом до ответа. Отдельный, более высокий лимит.
+        max_tokens: FULL_ANALYSIS_FINAL_MAX_TOKENS,
         disabledProviders: options.disabledProviders,
         providerConfigs: options.providerConfigs,
         operation: "analyze-project-full",

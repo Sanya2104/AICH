@@ -237,9 +237,11 @@ function buildHistoryMessages() {
   // превышен, в запрос уходит вся история от baseStart. Прежний дефолт
   // length давал slice(length) = ПУСТОЙ срез для любого чата короче
   // 60К символов — ИИ не видел ни истории, ни summary после сжатия.
+  // baseStart ОБЯЗАН быть объявлен и инициализирован ДО cut (TDZ:
+  // let-переменная в инициализаторе cut без этого — ReferenceError).
+  const baseStart = Math.max(0, chatHistory.length - MAX_HISTORY_MESSAGES);
   let chars = 0;
   let cut = baseStart;
-  const baseStart = Math.max(0, chatHistory.length - MAX_HISTORY_MESSAGES);
   for (let i = chatHistory.length - 1; i >= 0; i--) {
     const len = String(chatHistory[i]?.content || "").length;
     if (chars > MAX_HISTORY_CHARS && i > baseStart) {

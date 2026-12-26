@@ -27,6 +27,13 @@ export const FULL_ANALYSIS_PER_FILE_CHARS = 10_000;
 export const FULL_ANALYSIS_FINDING_MAX_CHARS = 2000;
 export const FULL_ANALYSIS_MAX_REDUCE_CHARS = 10_000;
 export const FULL_ANALYSIS_CONCURRENCY = 1;
+// Бюджет ответа на одну пачку полного анализа. Дефолт callAI (8192) при
+// think=on съедался размышлением — модель кончала бюджет до ответа
+// (finish_reason=length, responseChars=0), находки пачки терялись молча.
+export const FULL_ANALYSIS_BATCH_MAX_TOKENS = 16_384;
+// Бюджет финального ответа (reduce-стадия): раньше стоял 4096 — при
+// think=on кончался reasoning'ом до formation ответа.
+export const FULL_ANALYSIS_FINAL_MAX_TOKENS = 16_384;
 
 export const AGENT_HISTORY_KEEP = 12;
 

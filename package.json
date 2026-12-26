@@ -1,6 +1,7 @@
 {
   "name": "aich",
   "version": "1.0.0",
+  "private": true,
   "description": "AICH — десктопный AI-помощник для анализа и редактирования кода (WebView2)",
   "main": "index.js",
   "type": "module",
