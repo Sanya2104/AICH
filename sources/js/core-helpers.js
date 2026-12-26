@@ -231,10 +231,14 @@ function buildHistoryMessages() {
   const MAX_HISTORY_MESSAGES = 20;
   const MAX_HISTORY_CHARS = 60_000;
   // Хвостовой срез по символьному бюджету: старые сообщения дропаются
-  // первыми. Условие «chars > MAX && i > histStart» — иначе на первом же
+  // первыми. Условие «chars > MAX && i > baseStart» — иначе на первом же
   // сообщении (chars ещё 0) условие не выполнялось и cut оставался length.
+  // ВАЖНО: cut по умолчанию = baseStart (а НЕ length): если бюджет НЕ
+  // превышен, в запрос уходит вся история от baseStart. Прежний дефолт
+  // length давал slice(length) = ПУСТОЙ срез для любого чата короче
+  // 60К символов — ИИ не видел ни истории, ни summary после сжатия.
   let chars = 0;
-  let cut = chatHistory.length;
+  let cut = baseStart;
   const baseStart = Math.max(0, chatHistory.length - MAX_HISTORY_MESSAGES);
   for (let i = chatHistory.length - 1; i >= 0; i--) {
     const len = String(chatHistory[i]?.content || "").length;
