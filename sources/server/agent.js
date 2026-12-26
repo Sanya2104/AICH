@@ -9,6 +9,11 @@ import {
   MAX_WRITE_FILE_CHARS,
 } from "./config.js";
 import { callAIChat } from "./ai.js";
+import { getToolSchemas, validateToolAction } from "./tool-registry.js";
+// Регистрация умных инструментов Token Saver (smart_read/code_outline/
+// smart_search/token_stats) — side-effect импорт ДО вычисления
+// AGENT_TOOL_SCHEMAS ниже (ESM: все статические импорты отрабатывают раньше тела).
+import "./agent-tools-smart.js";
 
 // Реэкспорт для IPC-роутера (ipc.js импортирует agentExecute из agent.js).
 export {
@@ -22,152 +27,12 @@ export {
 // объявляет capabilities.tools === "native" (см. ai-compat.js / ai.js).
 // Аргументы зеркалят JSON-форму действия (validateActionShape).
 
-function _toolSchema(name, description, properties, required = []) {
-  return {
-    type: "function",
-    function: {
-      name,
-      description,
-      parameters: {
-        type: "object",
-        properties,
-        required,
-      },
-    },
-  };
-}
-
-const _strProp = (description) => ({ type: "string", description });
-
-export const AGENT_TOOL_SCHEMAS = [
-  _toolSchema(
-    "read_file",
-    "Прочитать файл проекта. ≤12000 символов — целиком; больше — по частям (offset/limit).",
-    {
-      path: _strProp("Путь файла относительно корня проекта"),
-      offset: { type: "number", description: "Смещение в символах (кратно 12000)" },
-      limit: { type: "number", description: "Максимум символов за чтение" },
-    },
-    ["path"],
-  ),
-  _toolSchema(
-    "recall_file",
-    "Вернуть уже прочитанный в этой сессии файл из кэша (дешевле read_file).",
-    {
-      path: _strProp("Путь файла"),
-      offset: { type: "number", description: "Смещение в символах" },
-      limit: { type: "number", description: "Максимум символов" },
-    },
-    ["path"],
-  ),
-  _toolSchema(
-    "list_dir",
-    "Содержимое папки проекта (один уровень).",
-    { path: _strProp("Путь папки относительно корня проекта") },
-    ["path"],
-  ),
-  _toolSchema(
-    "find_files",
-    "Поиск файлов ПО ИМЕНИ (glob-подстрока, например *test*). Не по содержимому.",
-    {
-      pattern: _strProp("Glob-шаблон имени; по умолчанию * (все файлы)"),
-      path: _strProp("Папка поиска (по умолчанию корень)"),
-      maxResults: { type: "number", description: "Лимит результатов (≤200)" },
-    },
-  ),
-  _toolSchema(
-    "grep",
-    "Поиск по СОДЕРЖИМОМУ файлов регулярным выражением (по умолчанию без учёта регистра).",
-    {
-      pattern: _strProp("Регулярное выражение"),
-      path: _strProp("Папка/файл поиска"),
-      context: { type: "number", description: "Контекст: 1 → ±1 строка" },
-      caseSensitive: { type: "boolean", description: "Учитывать регистр" },
-    },
-    ["pattern", "path"],
-  ),
-  _toolSchema(
-    "apply_patch",
-    "Точечная правка файла: массив пар search/replace. search КОПИРУЙ из read_file (≥2 строк или ≥30 символов).",
-    {
-      path: _strProp("Путь файла"),
-      patches: {
-        type: "array",
-        description: 'Патчи [{"search":"...","replace":"..."}]',
-        items: {
-          type: "object",
-          properties: {
-            search: _strProp("Фрагмент для замены (копия из файла)"),
-            replace: _strProp("Новый фрагмент (пустая строка = удаление)"),
-          },
-          required: ["search", "replace"],
-        },
-      },
-    },
-    ["path", "patches"],
-  ),
-  _toolSchema(
-    "edit_lines",
-    "Замена строк файла по номерам (1-based, включительно). newContent=\"\" — удалить строки.",
-    {
-      path: _strProp("Путь файла"),
-      startLine: { type: "number", description: "Перемая строка (≥1)" },
-      endLine: { type: "number", description: "Последняя строка (≥ startLine)" },
-      newContent: _strProp("Новое содержимое диапазона"),
-    },
-    ["path", "startLine", "endLine", "newContent"],
-  ),
-  _toolSchema(
-    "write_file",
-    "Создать файл или перезаписать его целиком (лимит 50000 символов).",
-    {
-      path: _strProp("Путь файла"),
-      content: _strProp("Полное содержимое файла"),
-    },
-    ["path", "content"],
-  ),
-  _toolSchema(
-    "revert_file",
-    "Откатить файл к снапшоту (состояние до последней правки агента в сессии).",
-    { path: _strProp("Путь файла") },
-    ["path"],
-  ),
-  _toolSchema(
-    "verify_syntax",
-    "Проверить синтаксис файла (JS/JSON/HTML/CSS) после правки.",
-    { path: _strProp("Путь файла") },
-    ["path"],
-  ),
-  _toolSchema(
-    "run_shell",
-    "Выполнить shell-команду (Windows cmd, таймаут 120с). Destructive-команды блокируются.",
-    { command: _strProp("Команда для выполнения") },
-    ["command"],
-  ),
-  _toolSchema(
-    "selftest",
-    "Запустить самопроверку AICH (только при само-правках AICH).",
-    { only: _strProp("Только указанная проверка") },
-  ),
-  _toolSchema(
-    "plan",
-    "Вернуть план задачи (режим PLAN): список шагов. НЕ выполняй действия — пользователь подтвердит план.",
-    {
-      steps: {
-        type: "array",
-        description: "Список шагов плана",
-        items: { type: "string" },
-      },
-    },
-    ["steps"],
-  ),
-  _toolSchema(
-    "done",
-    "Завершить задачу с готовым ответом/отчётом.",
-    { message: _strProp("Готовый ответ или отчёт о проделанной работе") },
-    ["message"],
-  ),
-];
+// OpenAI-совместимые function-схемы из реестра инструментов (tool-registry.js).
+// Встроенные регистрируются в agent-tools.js, умные (Token Saver) —
+// в agent-tools-smart.js. Схемы берутся ЛЕНИВО при каждом agentStep
+// (плагины/модули могут регистрировать инструменты асинхронно).
+// Аргументы зеркалят JSON-форму действия (validateActionShape).
+export const AGENT_TOOL_SCHEMAS = getToolSchemas();
 
 // ─── Парсинг JSON-ответа модели ───
 
@@ -320,6 +185,9 @@ export function validateActionShape(action) {
   if (typeof action.action !== "string" || !action.action.trim()) {
     throw new Error("Поле action обязательно и должно быть непустой строкой.");
   }
+  // Валидация формы действия инструментом-владельцем (registerTool validate).
+  // Ядро про конкретные инструменты не знает — план/done и общие проверки ниже.
+  validateToolAction(action);
   const pathRequired = [
     "read_file",
     "recall_file",
@@ -548,7 +416,7 @@ export async function agentStep(
       });
       const prov = list.find((p) => p.id === preferredProvider);
       if (prov && prov.capabilities?.tools === "native") {
-        nativeTools = AGENT_TOOL_SCHEMAS;
+        nativeTools = getToolSchemas();
       }
     } catch {
       nativeTools = null;
@@ -581,7 +449,7 @@ export async function agentStep(
         role: "user",
         content:
           `Вопрос о проекте/коде: "${task}"\n\n` +
-          `• Читай нужные файлы (read_file / grep / list_dir / find_files), но НЕ используй apply_patch / write_file / edit_lines / revert_file.\n` +
+          `• Читай нужные файлы (smart_read / smart_search / code_outline / grep / list_dir / find_files), но НЕ используй apply_patch / write_file / edit_lines / revert_file.\n` +
           `• Если файл уже в "КОНТЕКСТ ИЗ ПРЕДЫДУЩЕЙ РАБОТЫ" — recall_file вместо read_file.\n` +
           `• Ищешь ФАЙЛ по имени → find_files (а не grep).\n` +
           `• Заверши через done с готовым ответом.`,
@@ -591,7 +459,7 @@ export async function agentStep(
         role: "user",
         content:
           `Задача: спланируй решение для "${task}".\n\n` +
-          `• Изучи код (read_file / grep / list_dir / find_files), НЕ меняй файлы.\n` +
+          `• Изучи код (smart_read / smart_search / code_outline / grep / list_dir / find_files), НЕ меняй файлы.\n` +
           `• Верни план: что менять, в каких файлах, почему.\n` +
           `• Заверши через done.`,
       });

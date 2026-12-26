@@ -328,6 +328,19 @@ registerIpc("plugin-file", async (payload) => {
   return await readPluginFile(p);
 });
 
+// ─── Token Saver: статистика для UI ───
+registerIpc("ts-stats", async (_payload, ctx) => {
+  const { readTokenStats, summarizeStats } = await import("./token-stats-export.js");
+  const raw = await readTokenStats(ctx.appRoot);
+  return summarizeStats(raw);
+});
+
+registerIpc("ts-reset", async (_payload, ctx) => {
+  const { resetTokenStats } = await import("./token-stats-export.js");
+  await resetTokenStats(ctx.appRoot);
+  return { ok: true };
+});
+
 registerIpc("pick-folder", async () => await pickFolder());
 registerIpc("pick-file", async () => await pickFile());
 

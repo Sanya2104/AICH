@@ -31,6 +31,34 @@ import {
 } from "./config.js";
 import { listFiles, resolveInsideRoot, syntaxCheck } from "./fs.js";
 import { createShellDecoder } from "./shell-output.js";
+import {
+  dispatchAgentAction,
+  registerTool,
+  _toolSchema,
+  _strProp,
+} from "./tool-registry.js";
+import { recordToolUsage } from "./agent-tools-smart.js";
+
+// Умные инструменты пишут статистику Token Saver внутри себя —
+// обёртка agentExecute их пропускает, чтобы не считать дважды.
+const SMART_TOOLS = new Set([
+  "smart_read",
+  "smart_search",
+  "code_outline",
+  "token_stats",
+]);
+
+// Короткое описание действия для журнала «последних вызовов».
+function describeToolAction(a) {
+  if (!a || typeof a !== "object") return "";
+  for (const k of ["path", "pattern", "command", "query", "url"]) {
+    const v = a[k];
+    if (typeof v === "string" && v.trim()) {
+      return k + ": " + v.trim().slice(0, 100);
+    }
+  }
+  return "";
+}
 
 // Файл проходит фильтр, если у него «кодовое» расширение
 // или имя входит в список файлов без расширения (LICENSE, Makefile…).
@@ -1582,37 +1610,236 @@ export async function agentExecute(
   history = null,
   readFragments = null,
 ) {
-  const { action } = toolAction;
-  switch (action) {
-    case "read_file":
-      return await doReadFile(root, toolAction, readFragments);
-    case "recall_file":
-      return await doRecallFile(root, toolAction);
-    case "list_dir":
-      return await doListDir(root, toolAction);
-    case "find_files":
-      return await doFindFiles(root, toolAction);
-    case "grep":
-      return await doGrep(root, toolAction);
-    case "verify_syntax":
-      return await doVerifySyntax(root, toolAction);
-    case "apply_patch":
-      return await doApplyPatch(root, toolAction, appRoot, signal);
-    case "edit_lines":
-      return await doEditLines(root, toolAction, appRoot, signal);
-    case "write_file":
-      return await doWriteFile(root, toolAction, appRoot, signal);
-    case "revert_file":
-      return await doRevertFile(root, toolAction, appRoot, signal);
-    case "run_shell":
-      return doRunShell(root, toolAction, signal);
-    case "selftest":
-      return await doSelftest(root, appRoot, toolAction);
-    default:
-      throw new Error(
-        "Неизвестное действие: " +
-          action +
-          ". Используй одну из форм: read_file, recall_file, list_dir, find_files, grep, run_shell, apply_patch, edit_lines, write_file, revert_file, verify_syntax, selftest, done.",
-      );
+  // Диспетчеризация через реестр инструментов (tool-registry.js):
+  // switch заменён на registry.get(action).run(...). Встроенные
+  // инструменты зарегистрированы ниже в этом файле; умные (Token Saver)
+  // — в agent-tools-smart.js. Новые инструменты не требуют правки этого файла.
+  const result = await dispatchAgentAction(root, toolAction, {
+    appRoot,
+    signal,
+    history,
+    readFragments,
+  });
+  // Token Saver: учитываем использование ВСЕХ инструментов (вызовы и
+  // выданные символы). Умные пишут статистику внутри себя — пропускаем.
+  try {
+    const name = toolAction && toolAction.action;
+    if (name && !SMART_TOOLS.has(name)) {
+      let served = 0;
+      if (typeof result === "string") served = result.length;
+      else if (result && typeof result.text === "string")
+        served = result.text.length;
+      else served = JSON.stringify(result ?? "").length;
+      void recordToolUsage(appRoot, name, served, describeToolAction(toolAction));
+    }
+  } catch {
+    // Статистика не должна ронять выполнение инструмента.
   }
+  return result;
 }
+
+// ═══ Регистрация встроенных инструментов ═══
+// Схемы + исполнители в одном месте (раньше схемы жили в agent.js,
+// диспетчер — switch здесь; теперь единая точка registerTool).
+// plan/done — псевдо-инструменты: схема есть (для нативного
+// tool-calling), run нет — их обрабатывает фронтенд до agentExecute.
+
+const _P = _strProp;
+
+registerTool({
+  name: "read_file",
+  schema: _toolSchema(
+    "read_file",
+    "Прочитать файл проекта. ≤12000 символов — целиком; больше — по частям (offset/limit). Для повторных чтений и больших файлов предпочитай smart_read.",
+    {
+      path: _P("Путь файла относительно корня проекта"),
+      offset: { type: "number", description: "Смещение в символах (кратно 12000)" },
+      limit: { type: "number", description: "Максимум символов за чтение" },
+    },
+    ["path"],
+  ),
+  run: (root, action, ctx) => doReadFile(root, action, ctx.readFragments),
+});
+
+registerTool({
+  name: "recall_file",
+  schema: _toolSchema(
+    "recall_file",
+    "Вернуть уже прочитанный в этой сессии файл из кэша (дешевле read_file).",
+    {
+      path: _P("Путь файла"),
+      offset: { type: "number", description: "Смещение в символах" },
+      limit: { type: "number", description: "Максимум символов" },
+    },
+    ["path"],
+  ),
+  run: (root, action) => doRecallFile(root, action),
+});
+
+registerTool({
+  name: "list_dir",
+  schema: _toolSchema(
+    "list_dir",
+    "Содержимое папки проекта (один уровень).",
+    { path: _P("Путь папки относительно корня проекта") },
+    ["path"],
+  ),
+  run: (root, action) => doListDir(root, action),
+});
+
+registerTool({
+  name: "find_files",
+  schema: _toolSchema(
+    "find_files",
+    "Поиск файлов ПО ИМЕНИ (glob-подстрока, например *test*). Не по содержимому.",
+    {
+      pattern: _P("Glob-шаблон имени; по умолчанию * (все файлы)"),
+      path: _P("Папка поиска (по умолчанию корень)"),
+      maxResults: { type: "number", description: "Лимит результатов (≤200)" },
+    },
+  ),
+  run: (root, action) => doFindFiles(root, action),
+});
+
+registerTool({
+  name: "grep",
+  schema: _toolSchema(
+    "grep",
+    "Поиск по СОДЕРЖИМОМУ файлов регулярным выражением (по умолчанию без учёта регистра). Для рутинного поиска предпочитай smart_search (компактный вывод + кэш).",
+    {
+      pattern: _P("Регулярное выражение"),
+      path: _P("Папка/файл поиска"),
+      context: { type: "number", description: "Контекст: 1 → ±1 строка" },
+      caseSensitive: { type: "boolean", description: "Учитывать регистр" },
+    },
+    ["pattern", "path"],
+  ),
+  run: (root, action) => doGrep(root, action),
+});
+
+registerTool({
+  name: "apply_patch",
+  schema: _toolSchema(
+    "apply_patch",
+    "Точечная правка файла: массив пар search/replace. search КОПИРУЙ из read_file (≥2 строк или ≥30 символов).",
+    {
+      path: _P("Путь файла"),
+      patches: {
+        type: "array",
+        description: 'Патчи [{"search":"...","replace":"..."}]',
+        items: {
+          type: "object",
+          properties: {
+            search: _P("Фрагмент для замены (копия из файла)"),
+            replace: _P("Новый фрагмент (пустая строка = удаление)"),
+          },
+          required: ["search", "replace"],
+        },
+      },
+    },
+    ["path", "patches"],
+  ),
+  run: (root, action, ctx) =>
+    doApplyPatch(root, action, ctx.appRoot, ctx.signal),
+});
+
+registerTool({
+  name: "edit_lines",
+  schema: _toolSchema(
+    "edit_lines",
+    "Замена строк файла по номерам (1-based, включительно). newContent=\"\" — удалить строки.",
+    {
+      path: _P("Путь файла"),
+      startLine: { type: "number", description: "Первая строка (≥1)" },
+      endLine: { type: "number", description: "Последняя строка (≥ startLine)" },
+      newContent: _P("Новое содержимое диапазона"),
+    },
+    ["path", "startLine", "endLine", "newContent"],
+  ),
+  run: (root, action, ctx) => doEditLines(root, action, ctx.appRoot, ctx.signal),
+});
+
+registerTool({
+  name: "write_file",
+  schema: _toolSchema(
+    "write_file",
+    "Создать файл или перезаписать его целиком (лимит 50000 символов).",
+    {
+      path: _P("Путь файла"),
+      content: _P("Полное содержимое файла"),
+    },
+    ["path", "content"],
+  ),
+  run: (root, action, ctx) => doWriteFile(root, action, ctx.appRoot, ctx.signal),
+});
+
+registerTool({
+  name: "revert_file",
+  schema: _toolSchema(
+    "revert_file",
+    "Откатить файл к снапшоту (состояние до последней правки агента в сессии).",
+    { path: _P("Путь файла") },
+    ["path"],
+  ),
+  run: (root, action) => doRevertFile(root, action),
+});
+
+registerTool({
+  name: "verify_syntax",
+  schema: _toolSchema(
+    "verify_syntax",
+    "Проверить синтаксис файла (JS/JSON/HTML/CSS) после правки.",
+    { path: _P("Путь файла") },
+    ["path"],
+  ),
+  run: (root, action) => doVerifySyntax(root, action),
+});
+
+registerTool({
+  name: "run_shell",
+  schema: _toolSchema(
+    "run_shell",
+    "Выполнить shell-команду (Windows cmd, таймаут 120с). Destructive-команды блокируются.",
+    { command: _P("Команда для выполнения") },
+    ["command"],
+  ),
+  run: (root, action, ctx) => doRunShell(root, action, ctx.signal),
+});
+
+registerTool({
+  name: "selftest",
+  schema: _toolSchema(
+    "selftest",
+    "Запустить самопроверку AICH (только при само-правках AICH).",
+    { only: _P("Только указанная проверка") },
+  ),
+  run: (root, action, ctx) => doSelftest(root, ctx.appRoot, action),
+});
+
+registerTool({
+  name: "plan",
+  schema: _toolSchema(
+    "plan",
+    "Вернуть план задачи (режим PLAN): список шагов. НЕ выполняй действия — пользователь подтвердит план.",
+    {
+      steps: {
+        type: "array",
+        description: "Список шагов плана",
+        items: { type: "string" },
+      },
+    },
+    ["steps"],
+  ),
+  // run отсутствует: plan обрабатывает фронтенд (карточка подтверждения).
+});
+
+registerTool({
+  name: "done",
+  schema: _toolSchema(
+    "done",
+    "Завершить задачу с готовым ответом/отчётом.",
+    { message: _P("Готовый ответ или отчёт о проделанной работе") },
+    ["message"],
+  ),
+  // run отсутствует: done обрабатывает фронтенд.
+});

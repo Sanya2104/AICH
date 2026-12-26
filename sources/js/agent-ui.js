@@ -83,7 +83,23 @@ function describeActionCompact(msg) {
   let verbPending = action;
   let target = base || path;
 
-  if (action === "read_file" || action === "recall_file") {
+  if (
+    action === "smart_read" ||
+    action === "code_outline" ||
+    action === "smart_search" ||
+    action === "token_stats"
+  ) {
+    icon =
+      action === "smart_search"
+        ? "search"
+        : action === "token_stats"
+          ? "microscope"
+          : "file-text";
+    verbDone = action + " \u2713";
+    verbRunning = action + " \u2026";
+    verbPending = action;
+    target = base || path;
+  } else if (action === "read_file" || action === "recall_file") {
     icon = "file-text";
     verbDone = "Прочитал";
     verbRunning = "Читаю";

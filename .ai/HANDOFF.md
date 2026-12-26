@@ -165,6 +165,51 @@ WebView2, Node.js 24+, ES-модули. Гибрид IDE + чат + агент �
 
 ## 4. Что сделано в этой ветке разработки
 
+- [2026-12-26] **Реестр инструментов агента (tool-registry.js) — ядро, без плагина**
+  (вторая итерация: модульность + умные инструменты как в Koda-плагине, но в ядре):
+
+  - `sources/server/tool-registry.js` (НОВЫЙ): `registerTool({name, schema?, run?, validate?})`,
+    `getToolSchemas()`, `dispatchAgentAction()`, `validateToolAction()`, `toolNames()` +
+    хелперы `_toolSchema`/`_strProp`. Контракт инструмента единый; `validate` — проверка
+    формы действия самим инструментом (вызывается из `validateActionShape` до общих
+    проверок ядра; ядро про конкретные инструменты не знает).
+  - `agent-tools.js`: switch-диспетчер `agentExecute` ЗАМЕНЁН на `dispatchAgentAction`;
+    все 14 встроенных инструментов зарегистрированы в конце файла одной записью каждый
+    (схемы переехали из `agent.js`). `plan`/`done` — схемы без `run` (обрабатывает
+    фронтенд до agentExecute). Новый инструмент = одна запись registerTool, switch не
+    правится.
+  - `agent.js`: `AGENT_TOOL_SCHEMAS = getToolSchemas()` (лениво — нативные tools
+    собираются при каждом agentStep); side-effect импорт `./agent-tools-smart.js`;
+    `validateToolAction(action)` в `validateActionShape`; подсказки режимов ask/plan:
+    «smart_read / smart_search / code_outline / grep / list_dir / find_files» (2 места).
+  - `agent-tools-smart.js` (НОВЫЙ, ~770 строк): умные инструменты Token Saver —
+    `smart_read` (формат «N|строка», `[unchanged]` по сигнатуре mtime:size —
+    персистентно в `.data/token-saver-reads.json`, `[diff]` по памяти сессии, outline
+    больших файлов >30K симв / >600 строк в auto-режиме, `mode=slice` со start/end);
+    `code_outline` (символы по расширениям js/py/jvm/go/rust/cpp/css + СПЕЦИАЛЬНЫЙ
+    smali-парсер `.class`/`.method`; для папки — карта файлов ≤150 записей);
+    `smart_search` (≤60 совпадений, строки ≤200 симв, группировка по файлам,
+    include/exclude-фильтры, кэш повторных запросов по отпечатку path:size:mtime →
+    `[cached]`; ReDoS-предохранители как у grep); `token_stats` (накопительная сводка +
+    журнал recent ≤30 в `.data/token-stats.json`, debounce-запись БЕЗ unref — иначе
+    короткие процессы теряли flush). У каждого инструмента свой `validate`.
+    Статистика savedChars — ОЦЕНОЧНАЯ модель «наивной» стоимости (не биллинг API).
+  - `config.js`: секция «TOKEN SAVER — умные инструменты экономии токенов» в
+    AGENT_SYSTEM_PROMPT (приоритет smart_read/code_outline/smart_search + token_stats)
+    + 4 строки в списке ИНСТРУМЕНТЫ. Секция собрана из unicode-escapes (защита от
+    порчи кодировки: первая версия патча дала mojibake из-за копипаста кириллицы из
+    вывода терминала; config.js откатан git checkout и перепатчен чисто).
+  - `agent-ui.js`: карточки действий smart_read/code_outline/smart_search/token_stats
+    (иконки file-text/search/microscope, глаголы «action ✓»/«action …»); версия
+    ассета в index.html поднята до v=29.
+  - Проверки: `node --check` всех файлов; `npm test` 41/41; `npm run check` 12/12;
+    живой прогон `.test/ts-live-core.mjs` (18 инструментов в реестре; unchanged/diff/
+    outline/cached/include/stats/неизвестное действие/read_file-регресс) — ALL OK.
+  - ask_cheap НЕ сделан осознанно — нужна политика выбора дешёвой модели (обсудить
+    отдельно). UI-панель индикации экономии НЕ делалась (по решению пользователя —
+    только расширение функционала инструментов).
+
+
 - [2026-12-26] **Таблицы в ответе чата не вылезают за границы / без
   горизонтального скролла** (`sources/styles/chat.css`, `.chat-message.assistant
   .content table`). Причина: у `.inline-code` стоит `white-space: nowrap`, поэтому

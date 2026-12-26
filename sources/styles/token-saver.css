@@ -1,0 +1,455 @@
+/* sources/styles/token-saver.css
+   Слайд-панель статистики Token Saver.
+   Выезжает из правой границы области чата при нажатии кнопки в тулбаре.
+   Стили по дизайн-токенам проекта (tokens.css): шрифты, отступы, радиусы. */
+
+.ts-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 300px;
+  height: 100vh;
+  background: var(--bg-opaque);
+  border-left: 1px solid var(--glass-border);
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    transform 0.24s cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 0.2s ease,
+    visibility 0.24s;
+  overflow: hidden;
+}
+
+.ts-panel.ts-panel--open {
+  transform: translateX(0);
+  opacity: 1;
+  visibility: visible;
+}
+
+/* ─── Шапка (как .agent-chat-header: compact, mono-заголовок) ─── */
+.ts-panel-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--glass-border);
+  flex-shrink: 0;
+}
+
+.ts-panel-title {
+  font-size: 12px;
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.ts-panel-title i {
+  color: var(--accent);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+/* Кнопка-иконка в шапке (сброс) — как .btn-icon, но компактная */
+.ts-head-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: transparent;
+  color: var(--text-soft);
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  flex-shrink: 0;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.ts-head-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+
+.ts-head-btn--danger {
+  color: var(--text-faint);
+}
+
+.ts-head-btn--danger:hover {
+  background: var(--accent-red-soft);
+  color: var(--accent-red);
+  border-color: rgba(239, 83, 80, 0.3);
+}
+
+/* ─── Тело (скролл колесом, но БЕЗ видимого скроллбара) ─── */
+.ts-panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--sp-4);
+  min-height: 0;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none;
+}
+
+.ts-panel-body::-webkit-scrollbar {
+  display: none; /* Chrome/WebView2 */
+}
+
+/* ─── Сворачиваемые секции ─── */
+.ts-section {
+  margin-bottom: var(--sp-4);
+}
+
+.ts-section:last-child {
+  margin-bottom: 0;
+}
+
+.ts-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  margin-bottom: var(--sp-2);
+  cursor: pointer;
+  user-select: none;
+}
+
+.ts-section-title {
+  font-size: 10px;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  color: var(--text-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  transition: color 0.12s ease;
+}
+
+.ts-section-head:hover .ts-section-title {
+  color: var(--text-main);
+}
+
+.ts-chev {
+  font-size: 12px;
+  color: var(--text-faint);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+
+.ts-section--collapsed .ts-chev {
+  transform: rotate(-90deg);
+}
+
+.ts-section--collapsed .ts-section-body {
+  display: none;
+}
+
+.ts-section--collapsed .ts-section-head {
+  margin-bottom: 0;
+}
+
+/* ─── Карточки метрик ─── */
+.ts-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--sp-2);
+}
+
+.ts-metric {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ts-metric-label {
+  font-size: 10px;
+  font-family: var(--font-ui);
+  color: var(--text-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  line-height: 1.2;
+}
+
+.ts-metric-value {
+  font-size: 17px;
+  font-weight: 700;
+  font-family: var(--font-ui);
+  color: var(--text-strong);
+  line-height: 1.2;
+}
+
+.ts-metric-value--accent {
+  color: var(--accent-green);
+}
+
+.ts-metric-value--blue {
+  color: var(--accent);
+}
+
+.ts-metric-value--orange {
+  color: var(--accent-orange);
+}
+
+.ts-metric-sub {
+  font-size: 10px;
+  font-family: var(--font-ui);
+  color: var(--text-faint);
+  line-height: 1.2;
+}
+
+/* ─── Эффективность ─── */
+.ts-efficiency {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--sp-3) var(--sp-4);
+  text-align: center;
+}
+
+.ts-efficiency-value {
+  font-size: 20px;
+  font-weight: 700;
+  font-family: var(--font-ui);
+  color: var(--accent-green);
+  line-height: 1.2;
+}
+
+.ts-efficiency-label {
+  font-size: 10px;
+  font-family: var(--font-ui);
+  color: var(--text-soft);
+  margin-top: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.ts-efficiency-bar {
+  height: 4px;
+  background: var(--bg-input);
+  border-radius: var(--r-full);
+  margin-top: var(--sp-2);
+  overflow: hidden;
+}
+
+.ts-efficiency-bar-fill {
+  height: 100%;
+  background: var(--accent-green);
+  border-radius: var(--r-full);
+  transition: width 0.4s ease;
+}
+
+/* ─── Таблица инструментов (единая сетка, всё выровнено) ─── */
+.ts-tool-grid {
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+
+.ts-tool-head,
+.ts-tool-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px 56px 36px;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+}
+
+.ts-tool-head {
+  font-size: 9px;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  color: var(--text-faint);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ts-tool-head span {
+  text-align: right;
+}
+
+.ts-tool-head span:first-child {
+  text-align: left;
+}
+
+.ts-tool-row {
+  border-bottom: 1px solid var(--border);
+}
+
+.ts-tool-row:last-child {
+  border-bottom: none;
+}
+
+.ts-tool-name {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ts-tool-name i {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.ts-tool-name--empty {
+  color: var(--text-faint);
+  font-family: var(--font-ui);
+  font-style: italic;
+}
+
+.ts-tool-num {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-main);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ts-tool-num--green {
+  color: var(--accent-green);
+}
+
+/* Цветные маркеры умных инструментов */
+.ts-marker--read {
+  color: var(--accent);
+}
+
+.ts-marker--search {
+  color: var(--accent-green);
+}
+
+.ts-marker--outline {
+  color: var(--accent-orange);
+}
+
+.ts-marker--stats {
+  color: var(--accent-purple);
+}
+
+/* ─── Последние вызовы ─── */
+.ts-recent-list {
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ts-recent-list::-webkit-scrollbar {
+  display: none;
+}
+
+.ts-recent-item {
+  display: grid;
+  grid-template-columns: 16px 84px minmax(0, 1fr) 44px 58px;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-xs);
+  font-size: 11px;
+  font-family: var(--font-ui);
+  color: var(--text-main);
+  margin-bottom: 2px;
+  background: var(--bg-raised);
+}
+
+.ts-recent-item i {
+  font-size: 12px;
+}
+
+.ts-recent-tool {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ts-recent-detail {
+  color: var(--text-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.ts-recent-saved {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  color: var(--accent-green);
+  font-weight: 600;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.ts-recent-time {
+  font-size: 9px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ─── Пустое состояние ─── */
+.ts-empty {
+  text-align: center;
+  padding: var(--sp-7) var(--sp-5);
+  color: var(--text-faint);
+  font-size: 12px;
+  font-family: var(--font-ui);
+  line-height: 1.5;
+}
+
+.ts-empty--inline {
+  padding: var(--sp-4);
+}
+
+.ts-empty i {
+  font-size: 26px;
+  margin-bottom: var(--sp-3);
+  display: block;
+  opacity: 0.5;
+}
+
+/* ─── Кнопка вызова в тулбаре: активное состояние ─── */
+#tsPanelBtn.ts-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--border-accent);
+}
+
+#tsPanelBtn.ts-active:hover {
+  background: var(--accent-soft-2);
+  color: var(--accent);
+  border-color: var(--border-accent);
+}

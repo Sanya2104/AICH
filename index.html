@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="sources/styles/modals.css?v=13" />
     <link rel="stylesheet" href="sources/styles/settings.css?v=18" />
     <link rel="stylesheet" href="sources/styles/themes.css?v=30" />
+    <link rel="stylesheet" href="sources/styles/token-saver.css?v=6" />
     <link rel="stylesheet" href="sources/styles/splash.css?v=6" />
   </head>
   <body class="splash-active">
@@ -385,6 +386,14 @@
                   <div class="toolbar-sep"></div>
                   <button
                     class="btn-icon"
+                    id="tsPanelBtn"
+                    onclick="toggleTokenSaverPanel()"
+                    title="Экономия токенов"
+                  >
+                    <i class="ti ti-report-analytics"></i>
+                  </button>
+                  <button
+                    class="btn-icon"
                     onclick="summarizeHistory()"
                     title="Сжать историю в summary"
                   >
@@ -745,7 +754,8 @@
     <script src="sources/js/chat-actions.js?v=15"></script>
     <script src="sources/js/chat.js?v=37"></script>
     <script src="sources/js/agent-context.js?v=3"></script>
-    <script src="sources/js/agent-ui.js?v=28"></script>
+    <script src="sources/js/agent-ui.js?v=30"></script>
+    <script src="sources/js/token-saver-panel.js?v=12"></script>
     <script src="sources/js/actions.js?v=20"></script>
     <script src="sources/js/agent-run-queue.js?v=3"></script>
     <script src="sources/js/agent-run-guards.js?v=2"></script>
